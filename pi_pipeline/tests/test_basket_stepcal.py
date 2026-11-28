@@ -18,11 +18,13 @@ def test_measure_forward_and_sideways_signs():
 
 def test_pick_trial_keeps_the_puck_in_the_band():
     q = [("fwd", 1.2), ("back", 1.5)]
-    assert sc.pick_trial(q, 16.0, 0.0) == (0, None)               # room for a 1.2 s step
-    assert sc.pick_trial(q, 10.0, 0.0) == (1, None)               # too near for it: the back-up
-    assert sc.pick_trial(q, 16.0, 9.0)[1] == ("turn", 9.0)        # a step waits for the puck near straight ahead
-    assert sc.pick_trial([("turn", 8.0)], 12.0, 10.0) == (0, None)  # a turn toward an off-centre puck is a trial and re-centres it
-    i, fix = sc.pick_trial([("turn", -8.0)], 12.0, 25.0)
+    assert sc.pick_trial(q, 18.0, 0.0) == (0, None)               # room for a 1.2 s step
+    assert sc.pick_trial(q, 12.0, 0.0) == (1, None)               # too near for it: the back-up
+    assert sc.pick_trial(q, 16.0, 14.0)[1] == ("turn", 14.0)      # a step waits for the puck near straight ahead
+    assert sc.pick_trial(q, 11.0, 14.0)[1] == ("back", 1.0)        # near and off to the side: back off before turning
+    assert sc.pick_trial([("turn", 8.0)], 14.0, 10.0) == (0, None)  # a turn toward an off-centre puck is a trial and re-centres it
+    assert sc.pick_trial([("turn", 8.0), ("back", 0.6)], 14.0, 0.0) == (1, None)   # turns wait until the steps are done
+    i, fix = sc.pick_trial([("turn", -8.0)], 14.0, 25.0)
     assert i is None and fix == ("turn", 25.0)
 
 
@@ -36,7 +38,7 @@ class _World:
 
     def __init__(self):
         self.x, self.y, self.h = 0.0, 0.0, 0.0       # G2's claw position and heading (rad, + right)
-        self.px, self.py = 13.0, 0.0                 # the puck, ahead along x
+        self.px, self.py = 15.0, 0.0                 # the puck, ahead along x
 
     def reading(self):
         dx, dy = self.px - self.x, self.py - self.y
