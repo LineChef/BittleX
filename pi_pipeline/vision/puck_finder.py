@@ -34,6 +34,19 @@ RELAXED_WIDTH_RATIO = 0.5                   # the relaxed pass keeps a blob only
 YELLOW_HUES, YELLOW_MIN_BRIGHT = (31.0, 60.0), 125.0   # the puck's yellow face reads 30 to 49 in the camera, the same hues as the grain, but bright (brightest channel 150 or more; the grain's false blobs peak at 88 to 105): accepted only when this bright
 ROW_HORIZON_CD, ROW_K_CD = 72.0, 288.0      # a picture with the claw DOWN (the quick picture the basket goal takes): distance past the floor line = ROW_K_CD / (the blob's centre row - ROW_HORIZON_CD). Fitted to the puck centred at 6, 8, 9, 10, 12 and 20 inches (rows 120, 108, 104, 100, 96, 86), within 1 inch; the old width formula read 8 inches as 5
 BEARING_FOCAL_PX = 140.0                   # the basket finder's horizontal focal length
+# The green-face pass (2026-11-28): the last try in a claw-down picture when the passes above find nothing. The puck's green face reads colour strength 0.13 to 0.27 in this room's normal light (the camera meters every picture to the same
+# brightness, so this is the face, not the light), under the passes' 0.26 to 0.40 limits, so it was missed at 15 inches, at 8 inches 2 right, at 12 inches 3 right and in every picture of the 2026-11-28 morning's step calibration.
+# Green is safe where saturation alone is not: the hardwood reads hue 33 to 70 and never green, so a pixel counts by its HUE (GREEN_HUES) at a low strength, and the blob by its own mean and 90th percentile strength (the false green
+# reads on 840 run pictures, a floor tint and furniture at the wall's base, read 0.14 to 0.16; the real green faces 0.17 to 0.33). Checked 2026-11-28: no reading of the other passes changes (960 pictures); on the run pictures of
+# 2026-11-26 and 27 it adds 37 reads where they read nothing, each looked at, all the puck (some in a hand); the claw-down calibration pucks on the floor now read 14 of 17 (was 12: the green face at 15 inches and at 8 inches 2 right
+# are new), still missed: the faint green face at 12 inches 3 right and 15 inches 4 right (strength 0.15 to 0.16, the false reads' band) and the puck hidden behind the tub. CLAW-DOWN PICTURES ONLY: in a claw-raised picture
+# the wall's base and the furniture fall in these rows and read green (6 false reads on 70 claw-raised calibration pictures), so `by="row"` never runs it. Its readings are `relaxed`, so the retrieval asks a second picture to agree.
+GREEN_HUES, GREEN_PX_SAT, GREEN_VALUE_MIN = (80.0, 165.0), 0.13, 55.0
+GREEN_BLOB_SAT_MEAN, GREEN_BLOB_SAT_P90 = 0.17, 0.20
+GREEN_MIN_PX, GREEN_MAX_ASPECT = 10, 3.6           # a face seen edge-on is a narrow strip, upright or across
+GREEN_WIDTH_RATIO = (0.35, 1.8)                    # its width against a whole puck's at that row (WIDTH_K / distance), plus 4 px at the top
+GREEN_MAX_HEIGHT_RATIO = 1.4                       # and its height at most this times a whole puck's width, plus 4 px
+GREEN_TUB_PAD_PX = 6                               # nothing inside the tub's whole box or this close to it: a puck in the tub is the in-tub finder's (four run pictures read one as a floor puck by the footprint test alone)
 
 
 @dataclass(frozen=True)
@@ -156,6 +169,55 @@ def _best_blob(a, mx, sat, basket, by, sat_min, min_px, blob_mean_min, blob_p90_
     return best
 
 
+def _near_tub(basket, x: float, y: float) -> bool:
+    """Inside the tub's whole box (the band's ends, from above the band to under the base), padded by GREEN_TUB_PAD_PX."""
+    if basket is None or getattr(basket, "right", 0) <= getattr(basket, "left", 0):
+        return False
+    pad = GREEN_TUB_PAD_PX
+    return basket.left - pad <= x <= basket.right + pad and basket.rim_row - basket.height_px - pad <= y <= basket.base_row + pad
+
+
+def _green_blob(a, basket, trace=None):
+    """The green-face pass (see GREEN_HUES): the biggest green blob shaped and sized like the puck, or part of it, for its row. Same tuple as `_best_blob`."""
+    mx, mn = a.max(2), a.min(2)
+    sat = (mx - mn) / (mx + 1)
+    d = mx - mn + 1e-6
+    r, g, b = a[..., 0], a[..., 1], a[..., 2]
+    hue = np.where(mx == r, (60.0 * ((g - b) / d)) % 360.0, np.where(mx == g, 60.0 * ((b - r) / d) + 120.0, 60.0 * ((r - g) / d) + 240.0))
+    m = (hue >= GREEN_HUES[0]) & (hue <= GREEN_HUES[1]) & (sat >= GREEN_PX_SAT) & (mx >= GREEN_VALUE_MIN)
+    m[:TOP_ROW_CLAW_DOWN, :] = False
+    m[BOTTOM_ROW:, :] = False
+    m[:, :EDGE_COLS] = False
+    m[:, -EDGE_COLS:] = False
+    best, seen = None, []
+    for ys, xs in _blobs(m):
+        n = len(xs)
+        w, h = int(xs.max() - xs.min() + 1), int(ys.max() - ys.min() + 1)
+        cx, cy = float(xs.mean()), float(ys.mean())
+        whole = WIDTH_K / max(ROW_K_CD / max(cy - ROW_HORIZON_CD, 1.0), 1.0)          # a whole puck's width at this row
+        bs = sat[ys, xs]
+        why = None
+        if n < GREEN_MIN_PX:
+            why = "too few pixels"
+        elif max(w / h, h / w) > GREEN_MAX_ASPECT:
+            why = "sliver (aspect)"
+        elif not GREEN_WIDTH_RATIO[0] * whole <= w <= GREEN_WIDTH_RATIO[1] * whole + 4:
+            why = f"width {w} px against a puck's {whole:.0f} at its row"
+        elif h > GREEN_MAX_HEIGHT_RATIO * whole + 4:
+            why = f"height {h} px against a puck's {whole:.0f} at its row"
+        elif _near_tub(basket, cx, cy):
+            why = "in or at the tub"
+        elif float(bs.mean()) < GREEN_BLOB_SAT_MEAN or float(np.percentile(bs, 90)) < GREEN_BLOB_SAT_P90:
+            why = "pale green (blob saturation)"
+        if trace is not None and n >= TRACE_MIN_PX:
+            trace.append({"n": n, "x": round(cx), "y": round(cy), "w": w, "h": h, "why": why or "candidate", "sat_mean": round(float(bs.mean()), 2)})
+        if why is None and (best is None or n > best[0]):
+            best = (n, cx, cy, w, h, bool(ys.max() >= BOTTOM_ROW - 1))
+    if trace is not None:
+        trace[:] = sorted(trace, key=lambda t: -t["n"])[:TRACE_KEEP]
+    return best
+
+
 def find_puck_array(rgb: np.ndarray, basket=None, by: str = "row", trace: list | None = None) -> PuckReading | None:
     """The puck in a decoded picture, or None. `basket`: the basket finder's reading in the same picture (a BasketReading or None); blobs inside its box are the basket, not the puck. `by`: "row" for a picture taken with the claw
     raised to 120 in the attention pose (the fit above), "width" for a quick picture with the claw down. `trace`: a list that gets, per pass, the biggest blobs and why each was turned down (or "candidate"), for the picture log."""
@@ -172,6 +234,12 @@ def find_puck_array(rgb: np.ndarray, basket=None, by: str = "row", trace: list |
         if best is not None:
             relaxed = i > 0
             break
+    if best is None and by == "width":
+        sub = [] if trace is not None else None
+        best = _green_blob(a, basket, trace=sub)
+        if trace is not None:
+            trace.append({"pass": "green", "blobs": sub})
+        relaxed = best is not None
     if best is None:
         return None
     n, cx, cy, w, h, clipped = best

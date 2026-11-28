@@ -130,3 +130,37 @@ def test_the_picture_log_gets_the_close_reading_its_colour_and_the_brightness():
     close = pc.find_close_array(rgb)
     d = br.picture_diag(rgb, close, None, [], [])
     assert d["close"]["puck_sized"] and d["close"]["colour"]["sat_mean"] > 0.5 and d["exposure"]["mean"] > 100 and d["why"] == {"puck": [], "tub": []}
+
+
+def _wood(green=None, at=(120, 100), size=(8, 10)):
+    """A claw-down picture of the hardwood (faint orange, hue about 40, strength about 0.18) with, optionally, a green patch."""
+    rgb = np.zeros((240, 240, 3), dtype=np.uint8)
+    rgb[...] = (104, 96, 85)
+    if green is not None:
+        x, y = at
+        w, h = size
+        rgb[y - h // 2:y + h // 2, x - w // 2:x + w // 2] = green
+    return rgb
+
+
+def test_the_green_face_is_read_in_a_claw_down_picture_only():
+    rgb = _wood((80, 104, 82))                                      # the green face as the 2026-11-28 pictures read it: hue about 125, strength about 0.21
+    r = pf.find_puck_array(rgb, None, by="width")
+    assert r is not None and r.relaxed and abs(r.x - 120) < 2 and 9.0 < r.claw_in < 12.0        # relaxed: the retrieval asks a second picture to agree
+    assert pf.find_puck_array(rgb, None, by="row") is None          # the claw-raised looks are unchanged (their wall base sits in these rows)
+
+
+def test_a_pale_green_tint_or_a_green_thing_at_the_tub_is_not_the_puck():
+    assert pf.find_puck_array(_wood((96, 108, 98)), None, by="width") is None       # strength about 0.11: a floor tint
+    tub = SimpleNamespace(left=100, right=140, rim_row=92.0, height_px=6, base_row=110.0)
+    assert pf.find_puck_array(_wood((80, 104, 82), at=(120, 100)), tub, by="width") is None   # in the tub: the in-tub finder's job
+    tr: list = []
+    pf.find_puck_array(_wood((96, 108, 98)), None, by="width", trace=tr)
+    assert any(q.get("pass") == "green" for q in tr)
+
+
+def test_the_green_pass_runs_only_when_the_others_find_nothing():
+    rgb = _wood((200, 40, 30), at=(120, 100), size=(10, 8))        # a strong red face: the first pass reads it
+    rgb[96:106, 60:68] = (80, 104, 82)                              # and a green patch elsewhere
+    r = pf.find_puck_array(rgb, None, by="width")
+    assert r is not None and not r.relaxed and abs(r.x - 120) < 2
