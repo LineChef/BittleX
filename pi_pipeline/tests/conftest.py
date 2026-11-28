@@ -154,6 +154,13 @@ def _no_floor_question(monkeypatch):
 
 
 @pytest.fixture(autouse=True)
+def _basket_v1_unless_asked(monkeypatch):
+    """The basket tests written before 2026-11-28 check the version 1 moves and approach; the version 2 tests (test_basket_v2.py) set version 2 themselves."""
+    monkeypatch.setenv("G2_BASKET_MOVES", "v1")
+    monkeypatch.setenv("G2_RETRIEVAL_APPROACH", "v1")
+
+
+@pytest.fixture(autouse=True)
 def _no_basket_ledgers(monkeypatch, tmp_path):
     """Tests never write the real basket move and pick ledgers or the owner's verdicts (behavior/basket_ledger.py, basket_verdicts.py)."""
     monkeypatch.setenv("G2_BASKET_LEDGER_DIR", str(tmp_path / "basket_ledger"))

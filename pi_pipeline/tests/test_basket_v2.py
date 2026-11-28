@@ -1,0 +1,153 @@
+"""Version 2 of the basket moves and the retrieval's approach (2026-11-28, plan item 3): the measured step tables, timed small turns, and the approach by reach, near and mid zones."""
+from __future__ import annotations
+
+from types import SimpleNamespace
+
+import pytest
+
+from pi_pipeline.behavior import ball_chase as chase
+from pi_pipeline.behavior import basket_movers as bm
+from pi_pipeline.behavior import basket_run as br
+from pi_pipeline.vision import puck_close
+
+
+@pytest.fixture(autouse=True)
+def _v2(monkeypatch):
+    monkeypatch.setenv("G2_BASKET_MOVES", "v2")
+    monkeypatch.setenv("G2_RETRIEVAL_APPROACH", "v2")
+
+
+class _Robot:
+    def __init__(self):
+        self.calls = []
+        self.turn_tokens = ("kwkR", "kwkL")
+        self.last_turn_deg = None
+
+    def walk_scripted(self, s):
+        self.calls.append(("walk", s))
+        return "ok"
+
+    def back(self, s):
+        self.calls.append(("back", s))
+        return "ok"
+
+    def turn(self, deg, secs, stop_deg=0.0):
+        self.calls.append(("turn", deg, secs, stop_deg))
+        return "ok"
+
+
+def test_the_step_tables_are_the_measured_ones():
+    assert bm.forward_seconds_v2(1.0) == 0.4 and bm.forward_seconds_v2(4.3) == 0.6 and bm.forward_seconds_v2(0.2) == 0.4
+    assert 0.4 < bm.forward_seconds_v2(3.0) < 0.6 and bm.forward_seconds_v2(10.0) == 2.0
+    assert bm.back_seconds_v2(2.2) == 0.6 and bm.back_seconds_v2(3.1) == 1.0 and bm.back_seconds_v2(1.0) == 0.6
+    r = _Robot()
+    m = bm.BasketMover(r)
+    m.forward(1.0)
+    m.back(3.1)
+    assert r.calls == [("walk", 0.4), ("back", 1.0)]                 # no more 1.2 s floor on a forward step
+
+
+def test_a_small_turn_is_timed_and_a_big_one_is_not_changed():
+    r = _Robot()
+    m = bm.BasketMover(r)
+    m.nudge(8.0)
+    _name, deg, secs, stop = r.calls[-1]
+    assert deg == 8.0 and stop == 0.0 and abs(secs - 8.0 / bm.ARC_RATE_DEG_S) < 1e-9          # timed, never gyro-stopped (a right pulse ran 13 s on the gyro)
+    m.nudge(2.0)
+    assert r.calls[-1][2] == bm.NUDGE_MIN_S
+    assert r.turn_tokens == ("kwkR", "kwkL")                          # the turn gait is put back after the pulse
+    m.nudge(25.0)
+    assert r.calls[-1][3] == 25.0                                     # a pivot-sized turn keeps its gyro stop, as before
+    assert chase.PIVOT_MIN_DEG > 8.0
+
+
+def _puck(d, b=0.0, x=None, clipped=False):
+    return SimpleNamespace(claw_in=d, bearing_deg=b, x=puck_close.PICK_COL if x is None else x, clipped=clipped, relaxed=False, width_px=30)
+
+
+def test_the_approach_by_zone():
+    nxt = br._next_retrieval_action
+    assert nxt(_puck(0.4), None, br.RState()).kind == "pick"                                     # in reach and centred: pick, no walk
+    a = nxt(_puck(0.8, x=puck_close.PICK_COL + 24), None, br.RState())
+    assert a.kind == "back" and a.value == br.REALIGN_BACK_IN                                     # in reach but beside the claw (1 inch to the side pushed it away)
+    a = nxt(_puck(2.0), None, br.RState())
+    assert a.kind == "forward" and a.value == br.SMALL_STEP_IN                                    # near: a 0.4 s step straight in
+    assert nxt(_puck(2.5, b=6.0, x=puck_close.PICK_COL + 24), None, br.RState()).kind == "back"   # near and off to the side: no turn this close
+    a = nxt(_puck(6.0, b=8.0), None, br.RState())
+    assert a.kind == "nudge" and a.value == 8.0                                                   # mid: line up first
+    assert nxt(_puck(6.0, b=2.0), None, br.RState()).value == br.SMALL_STEP_IN                     # mid, lined up, under 7.5: the small step
+    assert nxt(_puck(6.0, b=4.0), None, br.RState()).kind == "nudge"                             # mid: lined up means within 3 degrees
+    assert nxt(_puck(8.0, b=2.0), None, br.RState()).value == br.BIG_STEP_IN                       # mid, 7.5 or more: the 0.6 s step
+    assert nxt(_puck(9.0, b=25.0), None, br.RState()).kind == "pivot"
+    a = nxt(_puck(16.0, b=2.0), None, br.RState())
+    assert a.kind == "forward" and abs(a.value - (16.0 - br.FORWARD_LEAVES_IN)) < 1e-9             # far: the walk-up as before
+
+
+def test_a_puck_at_the_claw_never_gets_a_back_up_for_being_too_near():
+    for d in (0.0, 0.5, 1.0):
+        assert br._next_retrieval_action(_puck(d), None, br.RState()).kind == "pick"
+    for d in (1.5, 2.5, 3.0):
+        assert br._next_retrieval_action(_puck(d), None, br.RState()).kind == "forward"           # v1 backed off from 3 to 4.5 inches
+
+
+def test_a_centred_puck_that_vanishes_at_the_claw_is_picked_once():
+    st = br.RState()
+    br._next_retrieval_action(_puck(1.2), None, st)                                                # forward, centred
+    a = br._next_retrieval_action(None, None, st)
+    assert a.kind == "pick"
+    a = br._next_retrieval_action(None, None, st)
+    assert a.kind in ("back", "scan")                                                               # only once: then the old search
+
+
+def test_the_held_check_takes_a_puck_held_high_in_the_jaw():
+    reading = SimpleNamespace(puck_sized=False, width_px=98, base_row=211, col_err_px=0)
+    env = SimpleNamespace(close_reading=lambda: reading, mover=SimpleNamespace(back=lambda i: (_ for _ in ()).throw(AssertionError("no back-up"))))
+    assert br.held_check(env) == "held"
+
+
+def test_a_v2_pick_skips_the_close_look_and_the_last_walk():
+    picked, moves = [], []
+
+    class Env:
+        def __init__(self):
+            self.mover = SimpleNamespace(forward=lambda i: moves.append(("forward", i)) or "ok", back=lambda i: moves.append(("back", i)) or "ok")
+            self.looks = [(None, _puck(0.5)), (None, None)]
+
+        def look(self):
+            return self.looks.pop(0) if self.looks else (None, None)
+
+        def pick(self):
+            picked.append(1)
+            return "ok"
+
+        def close_reading(self):
+            return SimpleNamespace(puck_sized=True, width_px=60, base_row=211, col_err_px=0)
+    res = br.retrieve(Env(), say=lambda *_: None)
+    assert res["outcome"] == "retrieved" and picked == [1] and moves == []
+
+
+def test_the_made_up_floor_runs_both_versions():
+    from pi_pipeline.behavior import retrieval_sim as rs
+    out = rs.compare(trials=40, seed=2)
+    assert set(out) == {"v1", "v2"} and all(0.0 <= r["picked"] <= 1.0 for r in out.values())
+    assert out["v2"]["plows_mean"] < out["v1"]["plows_mean"]          # version 2 walks into the puck less (the point of it)
+
+
+def test_the_replay_tool_compares_the_two_decisions(tmp_path):
+    import importlib.util
+    import json
+    import os
+
+    import numpy as np
+    from PIL import Image
+    spec = importlib.util.spec_from_file_location("replay", os.path.join(os.path.dirname(__file__), "..", "..", "tools", "g2_retrieval_replay.py"))
+    rp = importlib.util.module_from_spec(spec)
+    spec.loader.exec_module(rp)
+    rgb = np.zeros((240, 240, 3), dtype=np.uint8)
+    rgb[...] = (104, 96, 85)
+    rgb[170:186, 104:132] = (200, 40, 30)                                    # a puck at the claw, about 1 inch out
+    Image.fromarray(rgb).save(tmp_path / "a01_quick01.jpg", quality=95)
+    (tmp_path / "pictures.jsonl").write_text(json.dumps({"file": "a01_quick01.jpg", "label": "quick01", "floor_puck": {"claw_in": 3.4, "bearing_deg": 0.0, "x": 118.0}}) + "\n")
+    (row,) = rp.replay([str(tmp_path)])
+    _p, v1, v2, old, new = row
+    assert v1.kind == "back" and v2.kind == "pick" and new.claw_in <= 1.0            # the old reading backed away; the new one picks

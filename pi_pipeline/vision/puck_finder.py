@@ -46,6 +46,14 @@ GREEN_BLOB_SAT_MEAN, GREEN_BLOB_SAT_P90 = 0.17, 0.20
 GREEN_MIN_PX, GREEN_MAX_ASPECT = 10, 3.6           # a face seen edge-on is a narrow strip, upright or across
 GREEN_WIDTH_RATIO = (0.35, 1.8)                    # its width against a whole puck's at that row (WIDTH_K / distance), plus 4 px at the top
 GREEN_MAX_HEIGHT_RATIO = 2.0                       # and its height at most this times a whole puck's width, plus 4 px (the puck and its reflection in the glossy floor read 8 by 18 px at 10 inches, 2026-11-28; 2.0 added no read on the 840 run pictures)
+# Near the claw (2026-11-28, plan item 2): the row formula above was fitted from 6 to 20 inches and squeezes everything nearer (a puck 1 inch past the floor line read 3.2, 3 read 3.6, so the retrieval backed away from pucks pickF
+# reaches: pickF picked 3 of 3 at 0 and at 1 inch, 2 of 3 at 1.5, 0 of 3 at 2, the reach test of 2026-11-28). A claw-down reading whose base is at NEAR_TABLE_ROW or lower takes its distance from the base row by the close finder's
+# calibrated table (`puck_close.ROW_TABLE`, the owner's 1, 3, 4 and 6 inch pictures and the 0 inch pick spot). The near pass, run only when every other pass finds nothing, looks down to NEAR_BOTTOM_ROW (the jaw tip is near row 205;
+# the held puck in the jaw shows at rows 200 and lower during the line-up, so nothing reaching NEAR_BOTTOM_ROW counts: it would read as a dropped puck) with the strict colour tests and room for a puck 1 inch away (up to NEAR_MAX_SIDE_PX).
+NEAR_TABLE_ROW = 133                               # the table's 6 inch row
+NEAR_TOP_ROW, NEAR_BOTTOM_ROW = 140, 207          # the near pass's rows: blobs whose base reaches row NEAR_BOTTOM_ROW - 1 are cut off by the window and skipped
+NEAR_MAX_SIDE_PX = 60                              # the puck 0 to 1 inch past the floor line reads 38 to 48 px wide
+
 GREEN_TUB_PAD_PX = 6                               # nothing inside the tub's whole box or this close to it: a puck in the tub is the in-tub finder's (four run pictures read one as a floor puck by the footprint test alone)
 
 
@@ -60,6 +68,7 @@ class PuckReading:
     claw_in: float              # distance from the claw tip along the floor (by the blob's row)
     relaxed: bool = False       # found only by the relaxed second pass (a small or pale puck): the basket goal's look asks a second picture to agree before it trusts such a reading (`readings_agree`)
     clipped: bool = False       # the blob runs down to the picture's lowest floor row: the puck is at the claw tip, partly hidden by the jaws, so its width and row understate how near it is
+    base_row: int = 0           # the blob's lowest row (its base on the floor): near the claw the distance comes from it (NEAR_TABLE_ROW)
 
 
 def distance_from_row(row: float) -> float:
@@ -116,10 +125,10 @@ def _on_tape(basket, x: float, y: float, pad: float = 4.0) -> bool:
 TRACE_MIN_PX, TRACE_KEEP = 6, 4                # the trace keeps blobs of at least this many pixels, the biggest this many per pass
 
 
-def _best_blob(a, mx, sat, basket, by, sat_min, min_px, blob_mean_min, blob_p90_min, relaxed=False, trace=None):
+def _best_blob(a, mx, sat, basket, by, sat_min, min_px, blob_mean_min, blob_p90_min, relaxed=False, trace=None, near=False):
     m = (sat > sat_min) & (mx > VALUE_MIN)
-    m[:(TOP_ROW_CLAW_DOWN if by == "width" else TOP_ROW), :] = False
-    m[BOTTOM_ROW:, :] = False
+    m[:(NEAR_TOP_ROW if near else (TOP_ROW_CLAW_DOWN if by == "width" else TOP_ROW)), :] = False
+    m[(NEAR_BOTTOM_ROW if near else BOTTOM_ROW):, :] = False
     m[:, :EDGE_COLS] = False
     m[:, -EDGE_COLS:] = False
     best = None
@@ -137,7 +146,13 @@ def _best_blob(a, mx, sat, basket, by, sat_min, min_px, blob_mean_min, blob_p90_
         if max(w / h, h / w) > MAX_ASPECT:
             why("sliver (aspect)", n, xs, ys, w, h)
             continue
-        if max(w, h) > MAX_SIDE_PX and not (by == "width" and max(w, h) <= MAX_SIDE_CLAW_DOWN_PX and ROW_K_CD / max(float(ys.mean()) - ROW_HORIZON_CD, 1.0) <= BIG_PUCK_MAX_IN and (not relaxed or h <= BIG_RELAXED_MAX_TALL * w)):
+        if near and int(ys.max()) >= NEAR_BOTTOM_ROW - 1:
+            why("reaches the jaw rows (a held puck)", n, xs, ys, w, h)
+            continue
+        if near and max(w, h) > NEAR_MAX_SIDE_PX:
+            why("too big even near the claw", n, xs, ys, w, h)
+            continue
+        if not near and max(w, h) > MAX_SIDE_PX and not (by == "width" and max(w, h) <= MAX_SIDE_CLAW_DOWN_PX and ROW_K_CD / max(float(ys.mean()) - ROW_HORIZON_CD, 1.0) <= BIG_PUCK_MAX_IN and (not relaxed or h <= BIG_RELAXED_MAX_TALL * w)):
             why("too big for its distance", n, xs, ys, w, h)
             continue                                                                   # a big blob is a puck only close up: a claw-down picture, the puck within BIG_PUCK_MAX_IN by its row (the room's rugs and clothes at 11 to 14 inches were read as one)
         cx, cy = float(xs.mean()), float(ys.mean())
@@ -163,7 +178,7 @@ def _best_blob(a, mx, sat, basket, by, sat_min, min_px, blob_mean_min, blob_p90_
             continue                                                                   # the relaxed pass: a speck narrower than half a puck at its row's distance (the room's clutter, 6 by 4 pixels at 7.6 inches, read as a puck in 8 of the red tub's pictures)
         why("candidate", n, xs, ys, w, h)
         if best is None or n > best[0]:
-            best = (n, cx, cy, w, h, bool(ys.max() >= BOTTOM_ROW - 1))
+            best = (n, cx, cy, w, h, bool(ys.max() >= BOTTOM_ROW - 1) and not near, int(ys.max()))
     if trace is not None:
         trace.extend(sorted(seen, key=lambda b: -b["n"])[:TRACE_KEEP])
     return best
@@ -212,7 +227,7 @@ def _green_blob(a, basket, trace=None):
         if trace is not None and n >= TRACE_MIN_PX:
             trace.append({"n": n, "x": round(cx), "y": round(cy), "w": w, "h": h, "why": why or "candidate", "sat_mean": round(float(bs.mean()), 2)})
         if why is None and (best is None or n > best[0]):
-            best = (n, cx, cy, w, h, bool(ys.max() >= BOTTOM_ROW - 1))
+            best = (n, cx, cy, w, h, bool(ys.max() >= BOTTOM_ROW - 1), int(ys.max()))
     if trace is not None:
         trace[:] = sorted(trace, key=lambda t: -t["n"])[:TRACE_KEEP]
     return best
@@ -240,11 +255,47 @@ def find_puck_array(rgb: np.ndarray, basket=None, by: str = "row", trace: list |
         if trace is not None:
             trace.append({"pass": "green", "blobs": sub})
         relaxed = best is not None
+    if best is None and by == "width":
+        sub = [] if trace is not None else None
+        best = _best_blob(a, mx, sat, basket, by, SAT_MIN, MIN_PX, BLOB_SAT_MEAN_MIN, BLOB_SAT_P90_MIN, trace=sub, near=True)
+        if trace is not None:
+            trace.append({"pass": "near", "blobs": sub})
     if best is None:
         return None
-    n, cx, cy, w, h, clipped = best
+    n, cx, cy, w, h, clipped, base = best
     dist = (min(ROW_K_CD / (cy - ROW_HORIZON_CD), 60.0) if cy > ROW_HORIZON_CD + 4 else 60.0) if by == "width" else distance_from_row(cy)
-    return PuckReading(cx, cy, w, h, n, math.degrees(math.atan2(cx - rgb.shape[1] / 2, BEARING_FOCAL_PX)), dist, relaxed=relaxed, clipped=clipped)
+    if by == "width" and base >= NEAR_TABLE_ROW:
+        base = near_base(int(base - h + 1), w, h, base, _box_hue(a, sat, cx, cy, w, h) if h < NEAR_FLAT_RATIO * w else None)
+        dist = near_distance(base)
+    return PuckReading(cx, cy, w, h, n, math.degrees(math.atan2(cx - rgb.shape[1] / 2, BEARING_FOCAL_PX)), dist, relaxed=relaxed, clipped=clipped, base_row=base)
+
+
+NEAR_FLAT_RATIO = 0.5                              # a near blob less than this tall for its width is only the puck's upper bands (a puck on the floor line read 42 by 13 px, base row 163, so 3.1 inches); a whole near puck reads 0.69 to 1.9 (its reflection included)
+
+
+def near_base(top: int, w: int, h: int, base: int, hue: float | None = None) -> int:
+    """The base row of a near puck: its own lowest row, except for a flat GREEN strip (under NEAR_FLAT_RATIO tall for its width, hue in GREEN_HUES), which is only the puck's top band (green is the top band; red is the bottom): then where a whole puck's base would be,
+    one width under its top. A flat strip of any other colour keeps its own base (a beige 33 by 13 px strip of grain in front of the tub, hue 30, would otherwise have read as a puck 0.8 inches away).
+    (Taking the close finder's base row instead was tried and dropped, 2026-11-28: it ran into the puck's reflection and the grain under farther pucks and read them 2 to 4 inches too near in about 15 run pictures.)"""
+    if h < NEAR_FLAT_RATIO * w and hue is not None and GREEN_HUES[0] <= hue <= GREEN_HUES[1]:
+        return min(int(top + w), NEAR_BOTTOM_ROW - 1)
+    return base
+
+
+def _box_hue(a: np.ndarray, sat: np.ndarray, cx: float, cy: float, w: int, h: int) -> float | None:
+    """The hue (as `_hue` reads it) of the coloured pixels (strength over 0.22) in a blob's box, or None."""
+    y0, y1 = max(int(cy - h / 2), 0), int(cy + h / 2) + 1
+    x0, x1 = max(int(cx - w / 2), 0), int(cx + w / 2) + 1
+    s = sat[y0:y1, x0:x1]
+    m = s > 0.22
+    return _hue(a[y0:y1, x0:x1][m], s[m]) if m.any() else None
+
+
+def near_distance(base_row: float) -> float:
+    """Inches past the floor line for a puck whose base is at `base_row` in a claw-down picture, by the close finder's calibrated table (0 to 6 inches)."""
+    from .puck_close import ROW_TABLE
+    rows, inches = zip(*ROW_TABLE)
+    return float(np.interp(base_row, rows, inches))
 
 
 def readings_agree(a, b, bearing_deg: float = 8.0) -> bool:

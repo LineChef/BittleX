@@ -12,6 +12,8 @@ Paces (hardwood, the arm fitted, the claw at its carry height):
 """
 from __future__ import annotations
 
+import os
+
 from ..link import opencat
 from . import ball_chase as chase
 from . import chase_pace
@@ -26,6 +28,49 @@ PIVOT_MIN_IN, PIVOT_MAX_IN, PIVOT_DISTANCE_IN = 8.0, 40.0, 20.0    # every baske
 ARC_RATE_DEG_S = 9.5                                     # the walking arc's real turn rate, the same each way (measured 2026-11-24 with a ruler, five arcs of 90 degrees asked: about 90 degrees in 10 s)
 ARC_MAX_DEG = 57.0                                       # a safety cap on one wide arc (the circling search asks for 45): 57 degrees is 6 s, the longest turn the robot runs
 TURN_MAX_DEG = 60.0                                      # a safety cap on one turn step (the line-up asks for 54 at most: two pivot cycles)
+
+
+# Version 2 (2026-11-28, plan item 3, measured that morning with the basket step calibration, g2basketrun --step-cal, the puck 9 to 20 inches out): the scripted forward walk moved 0.5 to 1.5 inches in 0.4 s (median 1.0), 2.8 to 7.0 in 0.6 s
+# (median 4.3: whole footfalls, so the size jumps), 5.7 in 0.9 s; the old table's 1.2 s floor (the policy walk's start) made every forward step 4.4 to 9.1 inches whatever was asked. The back-up moved 0.2 to 2.4 inches in 0.6 s (median 2.2), 1.7 to 7.7 in
+# 1.0 s (median 3.1), 3.8 to 5.8 in 1.5 s, and always left the puck to his right (about 3, 10 and 12 degrees). Small turns: the gyro-stopped arc pulse ran a right turn of 8 degrees for 13 s (the gyro counted 0.1) and walked him onto the puck, so a
+# turn under PIVOT_MIN_DEG is the TIMED walking arc (`arc`), never gyro-stopped; it creeps 0.6 to 3 inches forward, so the retrieval does no turning inside 3 inches. G2_BASKET_MOVES=v1 brings back the old tables and turns.
+FWD_POINTS = ((0.4, 1.0), (0.6, 4.3), (0.9, 5.7), (1.2, 7.0), (2.0, 10.0))    # (commanded seconds, median inches): the 2026-11-28 calibration, 1.2 s from the 2026-11-27 logs (4.4 to 9.1, mean 7) and 2.0 s from 2026-11-23
+FWD_TAIL_IN_S = 3.75                                                        # past 2 s: the slope between the last two points
+BACK_POINTS_V2 = ((0.6, 2.2), (1.0, 3.1), (1.5, 4.8), (2.0, 9.3), (3.0, 15.3))
+NUDGE_MIN_S = 0.4                                                           # the shortest timed turn pulse (a gait run shorter moves him hardly at all)
+
+
+def moves_version() -> str:
+    """'v2' (default: the measured tables and timed small turns) or 'v1' (G2_BASKET_MOVES=v1: the tables and gyro-stopped turns before 2026-11-28)."""
+    return "v1" if os.environ.get("G2_BASKET_MOVES", "v2").strip().lower() == "v1" else "v2"
+
+
+def _interp(points, x: float) -> float:
+    xs, ys = zip(*points)
+    if x <= xs[0]:
+        return ys[0]
+    for (x0, y0), (x1, y1) in zip(points, points[1:]):
+        if x <= x1:
+            return y0 + (x - x0) / (x1 - x0) * (y1 - y0)
+    return ys[-1]
+
+
+def forward_seconds_v2(inches: float) -> float:
+    """Commanded seconds for a forward walk of about `inches` by the measured table (never under its 0.4 s; past 10 inches the tail slope; capped at FWD_MAX_IN)."""
+    inches = min(max(inches, 0.0), FWD_MAX_IN)
+    (s_last, d_last) = FWD_POINTS[-1]
+    if inches > d_last:
+        return s_last + (inches - d_last) / FWD_TAIL_IN_S
+    return _interp([(d, t) for t, d in FWD_POINTS], inches)
+
+
+def back_seconds_v2(inches: float) -> float:
+    """Commanded seconds for a back-up of about `inches` by the measured table (never under its 0.6 s; past 15.3 inches the old tail slope; capped at BACK_MAX_IN)."""
+    inches = min(max(inches, 0.0), BACK_MAX_IN)
+    (s_last, d_last) = BACK_POINTS_V2[-1]
+    if inches > d_last:
+        return s_last + (inches - d_last) / BACK_TAIL_IN_S
+    return _interp([(d, t) for t, d in BACK_POINTS_V2], inches)
 
 
 def back_seconds(inches: float) -> float:
@@ -106,9 +151,11 @@ class BasketMover:
     pivot = scan
 
     def nudge(self, degrees: float) -> str:
+        if moves_version() == "v2" and 0 < abs(degrees) < chase.PIVOT_MIN_DEG:
+            return self.arc(degrees, min_s=NUDGE_MIN_S)                      # timed: a gyro-stopped right pulse never stops (the gyro reads about 0.15 of a real right turn)
         return self._turn(degrees, pulse=abs(degrees) < chase.PIVOT_MIN_DEG)
 
-    def arc(self, degrees: float) -> str:
+    def arc(self, degrees: float, min_s: float = 0.0) -> str:
         """A wide turn: the firmware's walking arc (`kwkL` / `kwkR`), TIMED, not gyro-stopped (the circling search, owner 2026-11-24). Measured the same day with a ruler (g2turncal, two 90 degree arcs a run): the arc turns about ARC_RATE_DEG_S degrees a second on a radius near 15 inches and about 2.5 inches a second,
         the same to the right and to the left, while the gyro counted 0.13 to 0.16 of a real right turn and 1.8 times a real left turn, so a gyro stop never fired on the right and cut the left short. The arc runs `degrees / ARC_RATE_DEG_S` seconds (the whole-cycle stop may add a little), with the firmware walking-turn skills forced
         (never the pivot). `last_arc_deg` is what was ASKED (the lap is counted from it), `last_arc_s` the commanded seconds, `last_arc_gyro_deg` what the gyro said (logged, not used)."""
@@ -117,7 +164,7 @@ class BasketMover:
             return self.state
         self.robot.lineup_ball_in = None
         signed = want if degrees > 0 else -want
-        secs = want / ARC_RATE_DEG_S
+        secs = max(want / ARC_RATE_DEG_S, min_s)
         saved = getattr(self.robot, "turn_tokens", None)
         if saved is not None:
             self.robot.turn_tokens = tuple(opencat.ARCS)                  # (right, left): the firmware arcs, whatever G2_TURN_GAIT says
@@ -132,11 +179,11 @@ class BasketMover:
         return self.state
 
     def forward(self, inches: float) -> str:
-        secs = forward_seconds(inches, self.book.walk_in_s() if self.book is not None else None)
+        secs = forward_seconds_v2(inches) if moves_version() == "v2" else forward_seconds(inches, self.book.walk_in_s() if self.book is not None else None)
         walk = self.robot.walk_scripted if hasattr(self.robot, "walk_scripted") else self.robot.walk
         self.state = walk(secs)
         return self.state
 
     def back(self, inches: float) -> str:
-        self.state = self.robot.back(back_seconds(inches))
+        self.state = self.robot.back(back_seconds_v2(inches) if moves_version() == "v2" else back_seconds(inches))
         return self.state

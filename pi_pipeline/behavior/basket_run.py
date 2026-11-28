@@ -51,6 +51,7 @@ PICK_UNDERSHOOT_IN = 1.5             # the last walk stops this short of the fin
 VANISH_NEAR_IN, VANISH_BACKS_MAX = 22.0, 3       # a puck seen in one look and not in the next (after a turn or a walk) is lost from view, not gone: back up and look again, up to VANISH_BACKS_MAX times a retrieval, before any pivot scan (owner, 2026-11-27: "if he sees the puck, moves forward, then doesn't see the puck, the answer is to back up and re-acquire"). Was 5.5 inches (under the claw, 2026-11-27 9:34 run: lost at 3.0 inches after a small turn, then 14 scans); the 16:18 basket run lost it at 10.4 inches after a nudge and scanned blind seven times, about 45 seconds standing. 22 inches is the finder's far limit; the basket goal and the pick-up drill share this retrieval
 CLOSE_FLOOR_BEARING_DEG = 8.0               # the floor finder's bearing, in the picture the close finder calls "at the spot", is not to be this far off
 CLOSE_REAPPROACH_MAX, CLOSE_REAPPROACH_BACK_IN = 2, 4.0   # the puck is not at the spot after the close look's tries (or not seen there): back up this far and look again instead of picking blind, this many times a retrieval (2026-11-27 run: blind picks left the puck beside the claw)
+HELD_WIDTH_PX = (28, 110)            # (v2) a puck held higher in the jaw reads 95 to 100 px wide (the 2026-11-28 reach test: all six held at 1 and 1.5 inches read so, against the 66 the close finder calls puck-sized)
 HELD_BASE_ROW_MIN, HELD_CHECK_BACK_IN = 200, 3.0   # after the pick-up a puck in the jaw reads 57 to 65 px wide with its base at row 200 or lower; otherwise he backs off this far and looks, and a puck seen on the floor means it was missed
 CLOSE_ALIGN_TRIES = 2               # after the last walk: look at the puck against the pick-up spot (vision/puck_close.py, from the owner's 2 inch pictures) and correct at most this many times before the pick-up (each look is time on his feet; owner, 2026-11-26: "this is how he should try to get aligned")
 CLOSE_FORWARD_IN, CLOSE_BACK_IN = 0.0, 1.0   # the corrections for a puck farther or nearer than the spot. A back-up of 1 second moves about 2 inches. No forward correction yet (0): a forward walk moves about 8 inches whatever is asked, which would push the puck away; it needs the rows-to-inches pictures (1, 3, 4 and 6 inches) and a measured short step
@@ -126,6 +127,8 @@ class RState:
     over: dict = field(default_factory=lambda: {"lost_after_forward": 0, "lost_after_turn": 0, "refound_after_back": 0, "pick_missed_puck_seen": 0})   # the overshoot count (owner, 2026-11-27: "keep track of how many times we overshoot")
     over_events: list = field(default_factory=list)
     log: list = field(default_factory=list)
+    last_centred: bool = False       # (v2) the last reading had the puck within PICK_COL_TOL_PX of the pick column
+    picks_blind: int = 0             # (v2) picks made for a centred puck that went out of view at the claw
 
 
 def next_retrieval_action(puck, basket, st: RState) -> RAction:
@@ -147,9 +150,75 @@ def next_retrieval_action(puck, basket, st: RState) -> RAction:
     return act
 
 
-def _next_retrieval_action(puck, basket, st: RState) -> RAction:
+# Approach version 2 (2026-11-28, plan item 3), from that morning's measurements. pickF picked the puck 3 of 3 times at 0 and at 1 inch past the floor line (its base at row 183 or lower in the claw-down picture), 2 of 3 at 1.5, 0 of 3 at 2 (each miss
+# pushed it farther), and at 1 inch with half an inch to the side most of the time, never with 1 inch (the claw tip pushed it away). The forward walk moves about 1 inch in 0.4 s and 2.8 to 7 in 0.6 s; small turns creep him 0.6 to 3 inches forward;
+# back-ups curve him (the puck ends 3 to 12 degrees to his right). The puck's distance near the claw now comes from the calibrated close table (puck_finder.near_distance: 1 inch reads 1.0, it read 3.2), so the old rule that backed away
+# from a puck 3 to 4.5 inches out, which pickF partly reaches, and the blind last walk are gone. Zones by the puck's distance: in REACH (pick when within PICK_COL_TOL_PX of the pick column, else back off to line up again); NEAR (0.4 s steps
+# straight in, no turns: a turn there creeps onto the puck; off to the side, back off); MID (turn onto it, then a step that cannot overshoot: 0.6 s only with at least MID_BIG_STEP_MIN_IN left); beyond MID the old walk-up.
+# G2_RETRIEVAL_APPROACH=v1 brings back the decision before 2026-11-28.
+REACH_IN = 1.0                       # pick from here (row 183 or lower)
+NEAR_IN = 3.0                        # inside this, 0.4 s steps straight in, no turns
+MID_IN = 10.0                        # inside this, line up and step in
+MID_ALIGN_DEG = 3.0                  # in MID the puck's bearing must be inside this before a step (on the made-up floor, retrieval_sim, 5 degrees left the puck about an inch to the side at the claw, so he backed off and lined up again over and over: 36 to 40 percent picked; 3 with PICK_COL_TOL_PX 18: 72 to 74)
+SMALL_STEP_IN = 1.0                  # the 0.4 s step's median (0.5 to 1.5)
+BIG_STEP_IN, MID_BIG_STEP_MIN_IN = 4.3, 7.5      # the 0.6 s step's median, and the least distance it is used from (it moved up to 7.0)
+PICK_COL_TOL_PX = 18                 # the puck's centre column within this of the pick column (puck_close.PICK_COL) to pick: about 0.8 inch at the spot (the reach test: half an inch, 10 px, held most of the time; an inch, 28 px, was pushed away)
+REALIGN_BACK_IN = 3.1                # a near puck off to the side: back off about this much (1 s) and line up from MID
+
+
+def approach_version() -> str:
+    """'v2' (default) or 'v1' (G2_RETRIEVAL_APPROACH=v1: the approach before 2026-11-28)."""
+    return "v1" if os.environ.get("G2_RETRIEVAL_APPROACH", "v2").strip().lower() == "v1" else "v2"
+
+
+def _next_retrieval_action_v2(puck, basket, st: RState) -> RAction:
+    """Version 2 of the next step toward the puck (see REACH_IN): pure, from a fresh look."""
+    if st.steps >= MAX_RETRIEVAL_STEPS:
+        return RAction("give_up", 0.0, "could_not_reach_puck")
+    if puck is None:
+        if st.last_seen_in is not None and st.last_seen_in <= REACH_IN + 0.5 and st.last_centred and st.picks_blind < 1:
+            st.picks_blind += 1
+            st.last_seen_in = None
+            return RAction("pick", 0.0, "the puck was centred at the claw and is out of view now: under the jaw, pick it up")
+        return _next_retrieval_action(puck, basket, st, v1=True)          # lost from view: the back-up and scan as before
+    st.scanned_deg = 0.0
+    d, b = float(puck.claw_in), float(puck.bearing_deg)
+    col_err = float(getattr(puck, "x", 120.0)) - puck_close.PICK_COL
+    st.last_seen_in = d
+    st.last_centred = abs(col_err) <= PICK_COL_TOL_PX
+    if abs(b) > MID_ALIGN_DEG:
+        st.scan_dir = 1 if b > 0 else -1
+    if d <= NEAR_IN or getattr(puck, "clipped", False):
+        if st.last_centred and (d <= REACH_IN or getattr(puck, "clipped", False)):
+            return RAction("pick", 0.0, f"the puck is {d:.1f} in out and {col_err:+.0f} px off the pick column: in reach, pick it up")
+        if not st.last_centred:
+            st.steps += 1
+            return RAction("back", REALIGN_BACK_IN, f"the puck is {d:.1f} in out but {col_err:+.0f} px to the side: back off and line up again (a turn this close creeps onto it)")
+        st.steps += 1
+        return RAction("forward", SMALL_STEP_IN, f"the puck is {d:.1f} in out and centred: a 0.4 s step straight in")
+    if abs(b) >= bl.PIVOT_MIN_DEG:
+        st.steps += 1
+        return RAction("pivot", bl._pivot_for(b), "puck far off to the side: pivot toward it")
+    if d <= MID_IN:
+        if abs(b) > MID_ALIGN_DEG:
+            st.steps += 1
+            return RAction("nudge", b, f"the puck is {d:.1f} in out, {b:+.0f} deg off: a timed turn onto it before stepping in")
+        st.steps += 1
+        if d >= MID_BIG_STEP_MIN_IN:
+            return RAction("forward", BIG_STEP_IN, f"the puck is {d:.1f} in out and lined up: a 0.6 s step")
+        return RAction("forward", SMALL_STEP_IN, f"the puck is {d:.1f} in out and lined up: a 0.4 s step")
+    if abs(b) > ALIGN_DEG:
+        st.steps += 1
+        return RAction("nudge", b, "small turn onto the puck")
+    st.steps += 1
+    return RAction("forward", min(APPROACH_STEP_MAX_IN, d - FORWARD_LEAVES_IN), "walk up to the puck")
+
+
+def _next_retrieval_action(puck, basket, st: RState, v1: bool = False) -> RAction:
     """The next step toward the puck from a fresh look (a PuckReading or None, and the basket reading or None in the same picture).
     The tub's nearness never ends the retrieval (owner, 2026-11-27: two runs gave up with the puck a few inches from the claw and the tub 11 inches off; the puck is never dangerously close to it): the basket reading is only logged."""
+    if not v1 and approach_version() == "v2":
+        return _next_retrieval_action_v2(puck, basket, st)
     if st.steps >= MAX_RETRIEVAL_STEPS:
         return RAction("give_up", 0.0, "could_not_reach_puck")
     if puck is None and st.last_seen_in is not None and st.last_seen_in <= VANISH_NEAR_IN and st.vanish_backs < VANISH_BACKS_MAX:
@@ -699,7 +768,8 @@ def watch_for_drop(env):
 def held_check(env) -> str:
     """After the pick-up: "held" when the picture just taken shows a puck-sized blob in the jaw (base row HELD_BASE_ROW_MIN or lower), "not_held" when the puck is seen on the floor after a short back-up, else "held" (nothing seen anywhere: 2026-11-27 run, two misses read as picked up because a puck beside the claw is cropped out of the frame, and one held puck read as a big blob at the bottom centre). "fell" when the back-up ends in a fall."""
     reading = env.close_reading()
-    if reading is not None and reading.puck_sized and reading.base_row >= HELD_BASE_ROW_MIN and abs(reading.col_err_px) <= 2 * 10:
+    wide_ok = approach_version() == "v2" and reading is not None and HELD_WIDTH_PX[0] <= reading.width_px <= HELD_WIDTH_PX[1]
+    if reading is not None and (reading.puck_sized or wide_ok) and reading.base_row >= HELD_BASE_ROW_MIN and abs(reading.col_err_px) <= 2 * 10:
         return "held"
     if env.mover.back(HELD_CHECK_BACK_IN) == "fell":
         return "fell"
@@ -791,7 +861,7 @@ def retrieve(env, say=print, on_step=None, first=None, announce=None) -> dict:
             state = env.mover.forward(act.value) if act.value >= 0.5 else "ok"
             if state == "fell":
                 return {"outcome": "fell", "steps": st.log}
-            ca = close_align(env, st, say)
+            ca = close_align(env, st, say) if approach_version() == "v1" else "aligned"      # v2 decided the pick from this picture's near reading (the close look's loose colour test read grain as a puck)
             if ca == "fell":
                 return {"outcome": "fell", "steps": st.log}
             if ca in ("unread", "tries") and close_align_on() and hasattr(env, "close_reading") and st.reapproach < CLOSE_REAPPROACH_MAX:

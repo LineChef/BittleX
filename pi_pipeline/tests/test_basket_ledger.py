@@ -193,3 +193,23 @@ def test_the_pick_reach_test_logs_the_placement_and_the_jaw_picture():
     assert out["outcome"] == "held" and out["jaw"]["base_row"] == 205 and len(looks) == 2
     (rec,) = _lines("picks.jsonl")
     assert rec["placed_in"] == 2.0 and rec["side_in"] == -1.0 and rec["test"] == "pick_reach" and rec["outcome"] == "held"
+
+
+def test_a_near_puck_takes_its_distance_from_the_calibrated_close_table():
+    rgb = _wood((200, 40, 30), at=(120, 172), size=(30, 22))         # a red puck whose base is at row 182: about 1 inch past the floor line
+    r = pf.find_puck_array(rgb, None, by="width")
+    assert r is not None and r.base_row == 182 and abs(r.claw_in - 1.1) < 0.3
+    far = pf.find_puck_array(_wood((200, 40, 30), at=(120, 100), size=(10, 8)), None, by="width")
+    assert far is not None and far.base_row < pf.NEAR_TABLE_ROW and abs(far.claw_in - pf.ROW_K_CD / (far.y - pf.ROW_HORIZON_CD)) < 1e-6   # far readings keep the row formula
+
+
+def test_a_flat_green_strip_near_the_claw_is_the_top_band_and_a_flat_beige_one_is_not():
+    assert pf.near_base(150, 40, 12, 161, hue=130.0) == 190            # green top band only: the base is a whole puck's width under its top
+    assert pf.near_base(150, 40, 12, 161, hue=30.0) == 161             # grain-coloured strip: its own base
+    assert pf.near_base(150, 30, 28, 177, hue=130.0) == 177            # a whole puck: its own base
+
+
+def test_the_held_puck_in_the_jaw_is_never_a_puck_on_the_floor():
+    rgb = _wood()
+    rgb[196:240, 90:150] = (200, 40, 30)                               # the held puck at the bottom of a line-up picture
+    assert pf.find_puck_array(rgb, None, by="width") is None
