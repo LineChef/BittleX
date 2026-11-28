@@ -105,3 +105,11 @@ def test_not_level_after_the_stand_up_runs_nothing():
     env.tilt_now = lambda: (40.0, 0.0)
     res = sc.run(env, repeats=1, say=lambda *_: None, sleep=lambda s: None)
     assert res["ended"] == "fell" and res["rows"] == []
+
+
+def test_a_turns_only_calibration_runs_only_the_timed_turns():
+    p = sc.plan(5, "turns")
+    assert len(p) == 20 and all(k == "turn" for k, _v in p)
+    w = _World()
+    res = sc.run(_env(w), repeats=2, say=lambda *_: None, sleep=lambda s: None, kinds="turns")
+    assert res["ended"] == "done" and {r["kind"] for r in res["rows"]} == {"turn"} and len(res["rows"]) == 8

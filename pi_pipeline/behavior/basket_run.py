@@ -1551,6 +1551,7 @@ def main(argv: list | None = None) -> None:
     ap.add_argument("--show-picture", action="store_true", help="after each throw print the picture of the floor (JPEG, base64, one line) for the person running it; never saved on the Pi")
     ap.add_argument("--step-cal", action="store_true", help="no throw: the basket step calibration (behavior/basket_stepcal.py): stand up from rest and measure the forward steps, back-ups and small turns against the puck (placed about 12 inches straight ahead), then lie down")
     ap.add_argument("--repeats", type=int, default=3, help="with --step-cal: trials of each move")
+    ap.add_argument("--turns-only", action="store_true", help="with --step-cal: only the small timed turns (5 and 10 degrees each way), --repeats of each, the puck kept 10 to 20 inches out")
     ap.add_argument("--pick-test", action="store_true", help="no throw: the pick-up reach test (plan item 8): stand up from rest, one claw-down picture, pickF, a picture of the jaw, lie down; the pick goes to the pick ledger with where the puck was placed (--placed, --side). Give your verdict with g2verdict afterwards")
     ap.add_argument("--placed", type=float, default=None, help="with --pick-test: inches from the claw tip at rest (the floor line) to the puck's centre, straight ahead")
     ap.add_argument("--side", type=float, default=0.0, help="with --pick-test: inches to the right of the body line (negative = left)")
@@ -1604,7 +1605,7 @@ def main(argv: list | None = None) -> None:
             env.attempt = 0
             if env.stand_up_warm() == "fell":
                 raise Fell()
-            sc = basket_stepcal.run(env, repeats=max(1, a.repeats), say=print)
+            sc = basket_stepcal.run(env, repeats=max(1, a.repeats), say=print, kinds="turns" if a.turns_only else "all")
             ok2, pct_end, _v = battery.motion_gate(link)
             if sc["ended"] != "fell":
                 env.lie_down()

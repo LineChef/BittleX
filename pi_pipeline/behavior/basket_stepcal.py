@@ -32,8 +32,11 @@ def ahead_side(d_in: float, bearing_deg: float) -> tuple[float, float]:
     return d_in * math.cos(r), d_in * math.sin(r)
 
 
-def plan(repeats: int) -> list:
-    """The trials to run: (kind, value), kind "fwd" / "back" (seconds) or "turn" (degrees, + right)."""
+def plan(repeats: int, kinds: str = "all") -> list:
+    """The trials to run: (kind, value), kind "fwd" / "back" (seconds) or "turn" (degrees, + right). `kinds`: "all" (steps, back-ups, then turns) or "turns" (turns only, `repeats` of each: the 2026-11-28 runs measured the steps
+    and back-ups but only four turns, and the turn's real share of the ask decides whether retrieval version 2 beats version 1 on the made-up floor)."""
+    if kinds == "turns":
+        return [("turn", t) for t in TURN_DEG for _ in range(repeats)]
     out = [("fwd", s) for s in FORWARD_S for _ in range(repeats)] + [("back", s) for s in BACK_S for _ in range(repeats)]
     return out + [("turn", t) for t in TURN_DEG for _ in range(max(1, repeats - 1))]
 
@@ -109,12 +112,12 @@ def fallen(env) -> bool:
     return t is not None and max(abs(float(t[0])), abs(float(t[1]))) > FALLEN_DEG
 
 
-def run(env, repeats: int = 3, say=print, stopped=lambda: False, sleep=None) -> dict:
+def run(env, repeats: int = 3, say=print, stopped=lambda: False, sleep=None, kinds: str = "all") -> dict:
     """Run the trials on `env` (the basket run's RealEnv: `look()`, `robot.walk_scripted`, `robot.back`, `mover`). He must be standing. Returns {"ended", "rows", "moves", "summary"}."""
     import time
     from .basket_run import Fell
     pause = time.sleep if sleep is None else sleep
-    queue = plan(repeats)
+    queue = plan(repeats, kinds)
     max_fixes = len(queue) + EXTRA_FIXES
     rows, moves, ended = [], [], "done"
 
