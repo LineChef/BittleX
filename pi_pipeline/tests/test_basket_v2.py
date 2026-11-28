@@ -151,3 +151,34 @@ def test_the_replay_tool_compares_the_two_decisions(tmp_path):
     (row,) = rp.replay([str(tmp_path)])
     _p, v1, v2, old, new = row
     assert v1.kind == "back" and v2.kind == "pick" and new.claw_in <= 1.0            # the old reading backed away; the new one picks
+
+
+def test_the_claw_down_tub_reading_is_true_inches_and_the_targets_keep_the_spot():
+    import numpy as np
+    from pi_pipeline.behavior import basket_lineup as bl
+    from pi_pipeline.vision import basket_finder as bf
+    assert abs(bf.true_from_old(16.0) - 13.29) < 0.02 and abs(bf.true_span(2.5) - 2.36) < 0.01
+    assert abs(bl.TARGET_IN - bf.true_from_old(16.0)) < 1e-9 and abs(bl.CONFIRM_READING_IN - bf.true_from_old(10.0)) < 1e-9
+    assert abs(br.CIRCLE_RADIUS_IN - bf.true_from_old(16.0)) < 1e-9
+    for w in (21, 40, 63):                                                     # the same width: the old reading and the new one are the conversion of each other
+        old = bf.BLUE_K / w + bf.BLUE_C
+        new = bf.BLUE_K_DOWN / w + bf.BLUE_C_DOWN
+        assert abs(bf.true_from_old(old) - new) < 1e-9
+    rgb = np.zeros((240, 240, 3), dtype=np.uint8)
+    rgb[...] = (104, 96, 85)
+    rgb[76:86, 88:151] = (60, 80, 130)                                        # a blue band 63 px wide: the 8 inch tub of the owner's afternoon set
+    up, down = bf.find_basket_array(rgb), bf.find_basket_array(rgb, pose="down")
+    assert up is not None and down is not None and abs(down.claw_in - 8.0) < 0.3 and up.claw_in > down.claw_in + 2.0
+
+
+def test_the_learned_standoff_is_converted_and_now_takes_effect():
+    from pi_pipeline.behavior import basket_lineup as bl
+    from pi_pipeline.goals import basket as bg
+    from pi_pipeline.vision import basket_finder as bf
+    assert abs(bg.applied_value("standoff_in", 16.0) - bf.true_from_old(16.0)) < 1e-9 and bg.applied_value("aim_offset_deg", 2.0) == 2.0
+    reading = SimpleNamespace(claw_in=bf.true_from_old(17.0), bearing_deg=0.0, width_px=40)
+    assert bl.next_action(reading, bl.LineupState()).kind == "shoot"           # 17 as read is inside 16's window
+    with bg.applied({"standoff_in": 14.0}):                                     # the goal's learned value: before the fix the default argument kept 16
+        assert abs(bl.TARGET_IN - bf.true_from_old(14.0)) < 1e-9
+        assert bl.next_action(reading, bl.LineupState()).kind == "forward"
+    assert abs(bl.TARGET_IN - bf.true_from_old(16.0)) < 1e-9                    # put back after the attempt

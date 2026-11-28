@@ -69,6 +69,16 @@ def env_restored(names=("G2_GYRO_BALANCE", "G2_STAND_GYRO")):
                 os.environ[n] = v
 
 
+OLD_SCALE = {"standoff_in": "distance", "dist_tol_in": "span"}     # these two are learned in the old claw-down tub reading's scale (the records on the Pi: 16 inches over 31 attempts); they are converted to true inches when applied (owner, 2026-11-28: keep the spot, convert the targets)
+
+
+def applied_value(name: str, value: float) -> float:
+    """A knob's value as the behaviour module uses it: the OLD_SCALE knobs converted to the true inches the claw-down tub reading now gives (vision/basket_finder.true_from_old, true_span); every other knob as it is."""
+    from ..vision.basket_finder import true_from_old, true_span
+    kind = OLD_SCALE.get(name)
+    return true_from_old(value) if kind == "distance" else (true_span(value) if kind == "span" else value)
+
+
 @contextlib.contextmanager
 def applied(settings: dict):
     """The attempt's settings put into the behavior modules' constants and put back afterwards, however it ends (the goal never leaves a learned value behind in the running service)."""
@@ -77,7 +87,7 @@ def applied(settings: dict):
         for name, (mod, const, *_rest) in KNOBS.items():
             if name in settings:
                 was.append((mods[mod], const, getattr(mods[mod], const)))
-                setattr(mods[mod], const, float(settings[name]))
+                setattr(mods[mod], const, applied_value(name, float(settings[name])))
         yield
     finally:
         for m, const, val in reversed(was):

@@ -23,6 +23,9 @@ TAPE_LOOSE = (110, 40, 30)           # the same test for finding the tape's ends
 BLUE_STRICT = (14, 55, 16)           # the new basket's BLUE tape (owner, 2026-11-26: red is too close to the puck's colour; the puck is red, green and yellow, never blue). A pixel is tape when blue exceeds the mean of red and green by the first, blue is at least the second and exceeds red by the third. The tape is dark and uneven in average light, about (79, 100, 126) on its bright side and (70, 90, 85) on its far side at 12 inches: a fixed difference from red failed on the dim side, blue over the other two together found the whole band on all 8 face-on distances (8 to 22 inches, `basket-blue`)
 BLUE_LOOSE = (10, 50, 10)            # the same test for the tape's ends along its rows
 BLUE_PURITY = 0.2                    # blue exceeds red by at least this fraction of blue: the tape is 0.37 (79, 100, 126), the pale blue-grey of the wall, the window and the sky is 0.11 to 0.17 (187, 201, 211 and 136, 148, 159 on the saved negatives)
+BLUE_K_DOWN, BLUE_C_DOWN = 385.8, 1.89   # the CLAW-DOWN quick picture (the line-up, the confirm walk-up, the circle): claw tip at rest (the floor line) to the tub's centre = BLUE_K_DOWN / width + BLUE_C_DOWN, least squares over the owner's basket-puck set
+# (2026-11-26 afternoon, taken in this pose: band at rows 82 to 87 at 8 inches, 73 to 75 at 20, like the run pictures' 68 to 77), within 0.6 inch on all 13 pictures; the owner chose it over the morning basket-blue set (2026-11-28), which BLUE_K and
+# BLUE_C still read for the claw-raised looks (its band sat at rows 104 to 119). In the claw-down pose the old fit read the 8 inch tub as 10.3 and the 20 inch tub as 23.4.
 BLUE_K, BLUE_C = 409.0, 3.91         # claw tip to the tub's centre in inches = BLUE_K / the tape's width in pixels + BLUE_C (least squares over the 8 face-on distances and 3 of the 4 off-centre pictures: within 1.5 inches everywhere; the owner's distances run from the claw tip to the tub's centre). A first fit: to be checked against the pictures still to come
 BLUE_MIN_ROW = 67                    # the blue band's bottom row. 104 to 114 in the first session's 12 pictures, 82 to 87 in the 10 tub-at-8-inches pictures, but 71 to 75 for the tub 12 to 18 inches out in the 2026-11-26 goal run (the band rises as the tub goes back; the wall's base sits at row 70). 85 and then 82 hid every tub farther than about 9 inches. The grey-blue wall and sofa blobs end at rows 0 to 66 and are told from the tape by colour below
 BLUE_BLOB_PURITY = 0.24              # the whole blue blob's mean (blue - red) / blue, at least this: the tape reads 0.26 to 0.39 (darker light gives the lower numbers), the pale pet bed and wall 0.22 to 0.26 but BRIGHT
@@ -105,12 +108,25 @@ def _tape_groups(blobs) -> list:
     return out
 
 
-def find_basket_array(rgb: np.ndarray, trace: list | None = None) -> BasketReading | None:
+def true_from_old(old_in: float) -> float:
+    """A claw-down tub distance as the old fit (BLUE_K, BLUE_C) read it, in the true inches the claw-down fit reads: the two fits are both K / width + C of the same width, so this is a straight line. The line-up's and the circle's targets,
+    tuned against the old readings, are written through it (owner, 2026-11-28: keep where he stands, convert the targets)."""
+    a = BLUE_K_DOWN / BLUE_K
+    return a * old_in + (BLUE_C_DOWN - a * BLUE_C)
+
+
+def true_span(old_in: float) -> float:
+    """A difference of two claw-down tub distances (a tolerance or a margin) as the old fit read it, in true inches."""
+    return (BLUE_K_DOWN / BLUE_K) * old_in
+
+
+def find_basket_array(rgb: np.ndarray, trace: list | None = None, pose: str = "up") -> BasketReading | None:
     """The tub in a picture: the strict tape test first (the calibrated colour: every reading it gave is unchanged), and only when that finds no tape the dimmer test (TAPE_DIM), under the same shape rules (a thin wide strip).
-    `trace`: a list that gets, per test tried, the biggest seed blobs and why each was turned down (or "candidate"), for the picture log."""
+    `trace`: a list that gets, per test tried, the biggest seed blobs and why each was turned down (or "candidate"), for the picture log. `pose`: "down" for the claw-down quick picture (the blue band's distance by BLUE_K_DOWN), "up" (default) for the
+    claw-raised looks (BLUE_K): only the blue band's distance differs."""
     for name, thr, blue in (("red", TAPE_STRICT, False), ("red dim", TAPE_DIM, False), ("blue", BLUE_STRICT, True)):
         sub = [] if trace is not None else None
-        r = _find_basket(rgb, thr, blue=blue, trace=sub)
+        r = _find_basket(rgb, thr, blue=blue, trace=sub, pose=pose)
         if trace is not None and sub:
             trace.append({"test": name, "blobs": sub})
         if r is not None:
@@ -121,7 +137,7 @@ def find_basket_array(rgb: np.ndarray, trace: list | None = None) -> BasketReadi
 TRACE_MIN_PX, TRACE_KEEP = 15, 3            # the trace keeps seed blobs of at least this many pixels, the biggest this many per test
 
 
-def _find_basket(rgb: np.ndarray, seed_thr: tuple, blue: bool = False, trace: list | None = None) -> BasketReading | None:
+def _find_basket(rgb: np.ndarray, seed_thr: tuple, blue: bool = False, trace: list | None = None, pose: str = "up") -> BasketReading | None:
     h, w_img = rgb.shape[:2]
     m = _tape_mask(rgb, seed_thr, blue)
     m[h - IGNORE_BOTTOM_PX:, :] = False
@@ -185,7 +201,10 @@ def _find_basket(rgb: np.ndarray, seed_thr: tuple, blue: bool = False, trace: li
                 trace.append({"why": f"band {width} px wide, {bh} rows, bottom row {bottom}: too wide and high, or too thin for its width"})
             return None
     cx, cy = (left + right) / 2.0, (top + bottom) / 2.0
-    lens = (BLUE_K / width + BLUE_C + LENS_OFFSET_IN) if blue else distance_from_width(width)
+    if blue:
+        lens = (BLUE_K_DOWN / width + BLUE_C_DOWN if pose == "down" else BLUE_K / width + BLUE_C) + LENS_OFFSET_IN
+    else:
+        lens = distance_from_width(width)
     edge = bool(left <= 0 or right >= w_img - 1)
     return BasketReading(cx, cy, width, bh, math.degrees(math.atan2(cx - w_img / 2, BEARING_FOCAL_PX)), lens, lens - LENS_OFFSET_IN, edge,
                          left, right, float(bottom), float(bottom + (BLUE_BASE_RATIO if blue else BASE_RATIO) * width), blue)

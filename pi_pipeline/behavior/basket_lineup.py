@@ -12,11 +12,17 @@ from __future__ import annotations
 import math
 from dataclasses import dataclass, field
 
-TARGET_IN = 16.0              # the shot distance
-DIST_TOL_IN = 2.5             # provisional: the basket finder's distance is good to about 1 to 3 inches at this range (vision/basket_finder.py); tighten after calibration
-BUFFER_IN = 6.0               # never closer than this to the basket (owner: he can get within 6 inches without pushing it)
-CLOSE_MARGIN_IN = 2.0         # inside BUFFER_IN + this he backs up before anything else (no turning next to the basket)
-FWD_STEP_MAX_IN, BACK_STEP_MAX_IN, FAR_STEP_MAX_IN, FAR_IN = 6.0, 12.0, 12.0, 30.0     # a back-up is ONE move all the way to the shot distance (the mover caps it at 12)
+from ..vision.basket_finder import true_from_old as _T
+from ..vision.basket_finder import true_span as _S
+
+# Distances to the tub are in TRUE inches from the claw tip at rest (the claw-down quick picture's reading since 2026-11-28, vision/basket_finder.BLUE_K_DOWN). The ones tuned against the old readings are written as the old value converted
+# (_T a distance, _S a difference), so he stands where he did (owner, 2026-11-28: keep the spot, convert the targets): the shot at 13.3 true (16 as the old fit read it), the confirm walk-up at 7.6 (10).
+
+TARGET_IN = _T(16.0)          # the shot distance (13.3 inches true; the goal's learned standoff_in keeps the old scale and is converted where it is applied, goals/basket.py)
+DIST_TOL_IN = _S(2.5)         # provisional: the basket finder's distance is good to about 1 to 3 inches at this range (vision/basket_finder.py); tighten after calibration
+BUFFER_IN = _T(6.0)           # never closer than this to the basket (owner: he can get within 6 inches without pushing it)
+CLOSE_MARGIN_IN = _S(2.0)     # inside BUFFER_IN + this he backs up before anything else (no turning next to the basket)
+FWD_STEP_MAX_IN, BACK_STEP_MAX_IN, FAR_STEP_MAX_IN, FAR_IN = 6.0, 12.0, 12.0, _T(30.0)     # a back-up is ONE move all the way to the shot distance (the mover caps it at 12)
 BACK_DRIFT_RATIO = 0.33       # a backward walk drifts to his right by this fraction of its length (nine timed runs 2026-11-23: 1 of 2, 3 of 9, 3 to 5 of 16 inches; docs/rl/real-walk-log.md)
 MIN_STEP_IN = 1.5
 ALIGN_TOL_DEG = 3.0          # about 0.8 inch sideways at 16 inches, the sideways spread of the lob
@@ -24,8 +30,8 @@ PIVOT_MIN_DEG, PIVOT_CYCLE_DEG = 18.0, 27.0
 SCAN_STEP_DEG, SCAN_MAX_DEG = 54.0, 864.0            # the line-up's pivot scan for the tub: two pivot cycles a step (about 45 degrees really, inside the camera's 70 degree view) and 16 steps, two full circles really (owner, 2026-11-25: the attempt was cut off before he could finish aligning a shot after recovering the puck: one circle, 8 steps, was not enough when the tub was far or read badly from a corner); one pivot move turns about 0.83 of what is asked
 AIM_OFFSET_DEG = 0.0           # + = aim this far to the right of the basket's centre (the goal learns it): the basket is lined up at this far left of straight ahead, so it reads at minus this bearing
 MAX_CORRECTIONS = 60
-CONFIRM_READING_IN = 10.0      # the confirm look's walk-up target, as the finder READS it (8 inches from the claw tip really: the finder reads 1.8 inches long at 8 inches in the attention pose); a look from 7 to 13 inches is fine (owner, 2026-11-24)
-CONFIRM_TOL_IN = 3.0           # 7 to 13 inches: a forward walk moves him 5 to 10 inches (about 8) whatever is asked, 12 logged walks (2026-11-25), so a window narrower than that overshot, backed up and re-aligned; a puck inside the tub read 49 coloured pixels at 12.6 inches
+CONFIRM_READING_IN = _T(10.0)  # the confirm look's walk-up target, as the finder READS it (8 inches from the claw tip really: the finder reads 1.8 inches long at 8 inches in the attention pose); a look from 7 to 13 inches is fine (owner, 2026-11-24)
+CONFIRM_TOL_IN = _S(3.0)       # 7 to 13 inches: a forward walk moves him 5 to 10 inches (about 8) whatever is asked, 12 logged walks (2026-11-25), so a window narrower than that overshot, backed up and re-aligned; a puck inside the tub read 49 coloured pixels at 12.6 inches
 CORNER_WIDTH_JUMP, CORNER_BEARING_DEG = 1.15, 8.0   # a back-up that makes the strip wider by this much, seen this far off his nose, means he is looking at a corner of the tub (two faces make the strip wider and the distance read short: 51 pixels at 18.6 inches became 72 at "12.6" after a back-up, 2026-11-25): face it squarely before trusting the distance
 CONFIRM_ALIGN_TOL_DEG = 8.0     # the tub only has to be well inside the frame at 8 inches (89 pixels wide, 3 degrees is 7 pixels)
 
@@ -51,9 +57,10 @@ def _pivot_for(bearing: float) -> float:
     return cycles * PIVOT_CYCLE_DEG * (1 if bearing > 0 else -1)
 
 
-def back_inches_to_target(d: float, bearing_deg: float, target_in: float = TARGET_IN) -> float:
+def back_inches_to_target(d: float, bearing_deg: float, target_in: float | None = None) -> float:
     """How far to back up so the claw tip ends `target_in` (the shot distance unless given) from the basket after the backward walk's sideways drift. Straight back would end `target_in - d` inches further; the walk also slides him to his right by BACK_DRIFT_RATIO of its length, which puts
     the basket off to the side and lengthens the straight line to it, so the line is solved from the basket's position (d and the bearing, + right) after a back-up of b inches: sqrt((d cos(bearing) + b)^2 + (d sin(bearing) - ratio b)^2) = target_in."""
+    target_in = TARGET_IN if target_in is None else target_in
     th = math.radians(bearing_deg)
     ahead, right = d * math.cos(th), d * math.sin(th)
 
@@ -69,8 +76,12 @@ def back_inches_to_target(d: float, bearing_deg: float, target_in: float = TARGE
     return max(MIN_STEP_IN, min(BACK_STEP_MAX_IN, (lo + hi) / 2))
 
 
-def next_action(reading, st: LineupState, target_in: float = TARGET_IN, dist_tol: float = DIST_TOL_IN, align_tol: float = ALIGN_TOL_DEG) -> Action:
-    """The next step from a fresh reading (a BasketReading-like object with `claw_in` and `bearing_deg`, or None when the basket is not in the picture). `target_in`, `dist_tol` and `align_tol` default to the shot; the confirm look's walk-up gives its own (CONFIRM_*): the same function, so the same buffer and the same pivots."""
+def next_action(reading, st: LineupState, target_in: float | None = None, dist_tol: float | None = None, align_tol: float | None = None) -> Action:
+    """The next step from a fresh reading (a BasketReading-like object with `claw_in` and `bearing_deg`, or None when the basket is not in the picture). `target_in`, `dist_tol` and `align_tol` default to the shot's (TARGET_IN, DIST_TOL_IN, ALIGN_TOL_DEG as they
+    are NOW: the basket goal sets them for each attempt; as default arguments they were frozen at import, so the learned standoff and tolerances never took effect until 2026-11-28); the confirm look's walk-up gives its own (CONFIRM_*)."""
+    target_in = TARGET_IN if target_in is None else target_in
+    dist_tol = DIST_TOL_IN if dist_tol is None else dist_tol
+    align_tol = ALIGN_TOL_DEG if align_tol is None else align_tol
     if reading is None:
         if st.scanned_deg >= SCAN_MAX_DEG:
             return Action("give_up", 0.0, "basket_not_found")
@@ -123,7 +134,7 @@ def stop_requested() -> bool:
     return any(os.path.exists(os.path.expanduser(f)) for f in STOP_FILES)
 
 
-def lineup(look, mover, max_steps: int = 120, say=print, target_in: float = TARGET_IN, dist_tol: float = DIST_TOL_IN, align_tol: float = ALIGN_TOL_DEG, first=None, announce=None) -> dict:
+def lineup(look, mover, max_steps: int = 120, say=print, target_in: float | None = None, dist_tol: float | None = None, align_tol: float | None = None, first=None, announce=None) -> dict:
     """Run the line-up. `look()` takes a fresh picture and returns a reading or None; `mover` has scan(deg), pivot(deg), nudge(deg), forward(inches), back(inches) (each one step, then still, and answering "fell" when he went over). Returns
     {"outcome": "aligned" | "basket_not_found" | "could_not_align" | "too_many_steps" | "fell", "steps": [...], "last": reading}."""
     st, reading = LineupState(), None

@@ -19,12 +19,17 @@ import os
 import time
 from dataclasses import dataclass, field
 
+from ..vision.basket_finder import true_from_old as bf_true_from_old
+from ..vision.basket_finder import true_span as bf_true_span
 from . import basket_ledger
 from . import basket_lineup as bl
 from ..goals import basket_outcome as bo
 from ..vision import puck_close
 from ..vision.object_finder import ObjectReading
 
+# The circle's tub distances below were tuned against the old claw-down tub readings; since 2026-11-28 the claw-down reading is true inches (vision/basket_finder.BLUE_K_DOWN), so each is written as its old value converted (_T for a distance,
+# _S for a difference): he circles exactly where he did (owner, 2026-11-28: keep the spot, convert the targets).
+_T, _S = bf_true_from_old, bf_true_span
 MAX_ATTEMPTS = 5
 MAX_RETRIEVAL_STEPS = 30             # walking steps (pivots, turns, walks, pick-ups); the pivot scans have their own cap
 MAX_SCANS = 30                        # about two full circles of scan pivots in all, however often the puck is seen and lost (owner, 2026-11-23: scans must not use up the walking steps)
@@ -64,8 +69,8 @@ CLIPPED_UNDER_JAW_IN = 8.0           # a narrow blob at the bottom rows after a 
 GONE_WITHIN_IN = 12.0                # after a pick-up a puck still seen on the floor this near means the pick-up missed
 CONFIRM_LOOK = "quick"               # "quick": the walk-up's own last picture (claw down, taken at once, read at once: no attention-pose cycle, no standing about) is the confirm picture (owner, 2026-11-24: "he can just walk up and take a fast picture, but he can't be standing idle for a long time afterwards"); "claw_up": the attention-pose look as first built (`env.confirm_look()`)
 CAMERA_MISSES_MAX = 2                # this many pictures in a row with no answer while he stands in the walk-up: he lies down and the attempt stops (a stalled camera must not leave him standing: the legs sag after about 10 s)
-CIRCLE_RADIUS_IN = 16.0              # the circle's radius as the finder reads it, used at the peeks (too tight was the problem on the first arc run, never too wide: owner, 2026-11-24)
-CIRCLE_MIN_IN = 10.0                 # nearer than this (as read) he backs off before anything else (the first goal run ended a leg 4.5 inches from the tub)
+CIRCLE_RADIUS_IN = _T(16.0)              # the circle's radius as the finder reads it, used at the peeks (too tight was the problem on the first arc run, never too wide: owner, 2026-11-24)
+CIRCLE_MIN_IN = _T(10.0)                 # nearer than this (as read) he backs off before anything else (the first goal run ended a leg 4.5 inches from the tub)
 CIRCLE_ARC_DEG = 45.0                # one wide arc's heading change: 8 arcs a lap
 CIRCLE_PIVOT_CHUNK_DEG = 54.0         # one pivot move is two cycles at most and turns him about 45 degrees (owner, 2026-11-25: about 22 a cycle; docs/rl/real-walk-log.md) (ball_chase.PIVOT_MAX_CYCLES, about 45 to 52 degrees by the owner's eye) and the mover caps an ask at 60: a bigger ask is made of moves this size, one after the other (owner, 2026-11-25: the 81 degree turn to put the tub beside him only turned 45, and the arc was too tight; the peek and the turn back asked for 108 and got 54 too)
 CIRCLE_SQUARE_ASK_DEG = 108.0          # what the first pivot asks for to turn him about 90 degrees: four cycles of about 22 each (two moves of two cycles; one move of two turned only about 45)
@@ -78,25 +83,25 @@ CIRCLE_PEEK_TARGET_DEG = 25.0        # where the peek aims to put the tub, off h
 CIRCLE_PEEK_MIN_DEG, CIRCLE_PEEK_MAX_DEG = 30.0, 90.0
 CIRCLE_SEEN_TURN_DEG = 15.0        # the tub in the forward picture after an arc at all (owner, 2026-11-24: he plowed through the tub): turn outward this much; nearer his nose or near, by how far forward it stands (CIRCLE_TIGHT_MIN_TURN_DEG up to CIRCLE_TIGHT_MAX_TURN_DEG)
 CIRCLE_TIGHT_BEARING_DEG = 15.0      # the tub in the forward picture is too tight only when it is this near his nose (an arc toward the tub brings it to about 35 degrees on a good circle: 2026-11-24) or nearer than CIRCLE_TIGHT_NEAR_IN
-CIRCLE_TIGHT_NEAR_IN = 12.0
+CIRCLE_TIGHT_NEAR_IN = _T(12.0)
 BLIND_BURSTS, BLIND_BURST_IN = 4, 6.0     # no tub in the after-throw look: walk forward this many inches (a walk moves about 8 whatever is asked) and look again, up to this many times, before giving up (owner, 2026-11-25: the tub is always right in front of him at the start, he may just need to get closer to see it)
-CIRCLE_START_IN, CIRCLE_START_TOL_IN, CIRCLE_START_MIN_IN, CIRCLE_START_WALKS, CIRCLE_START_STEP_IN = 11.0, 8.0, 8.0, 5, 3.0   # CIRCLE_START_TOL_IN 3.0 to 8.0 (owner, 2026-11-27): the pivot and arc start from anywhere up to CIRCLE_START_IN + the tolerance (19 inches, was 14) so the line-up's distance need not be precise (the circle's radius is 16 inches anyway). Before that, the circle starts close (owner, 2026-11-24): face the tub, walk up to about CIRCLE_START_IN of it (within 10 to 12.5 inches), then pivot 90 degrees away and arc toward it; nearer than CIRCLE_START_MIN_IN (the finder's limit) at the start he backs off
-CIRCLE_FIND_FAR_IN, CIRCLE_FIND_BACK_IN = 22.0, 4.0     # the tub lost at the start after being read at or under this many inches: back up this far and look (walking forward closer to a tub that is too near rammed it on 2026-11-24); over it or never seen: walk forward
+CIRCLE_START_IN, CIRCLE_START_TOL_IN, CIRCLE_START_MIN_IN, CIRCLE_START_WALKS, CIRCLE_START_STEP_IN = _T(11.0), _S(8.0), _T(8.0), 5, 3.0   # CIRCLE_START_TOL_IN 3.0 to 8.0 (owner, 2026-11-27): the pivot and arc start from anywhere up to CIRCLE_START_IN + the tolerance (19 inches, was 14) so the line-up's distance need not be precise (the circle's radius is 16 inches anyway). Before that, the circle starts close (owner, 2026-11-24): face the tub, walk up to about CIRCLE_START_IN of it (within 10 to 12.5 inches), then pivot 90 degrees away and arc toward it; nearer than CIRCLE_START_MIN_IN (the finder's limit) at the start he backs off
+CIRCLE_FIND_FAR_IN, CIRCLE_FIND_BACK_IN = _T(22.0), 4.0     # the tub lost at the start after being read at or under this many inches: back up this far and look (walking forward closer to a tub that is too near rammed it on 2026-11-24); over it or never seen: walk forward
 CIRCLE_FIND_FORWARD_IN, CIRCLE_FIND_FORWARD_MAX = 6.0, 3   # the tub not in view at the start: walk forward this far and look again, up to this many times, before any pivoting (owner, 2026-11-24)
 CIRCLE_LOST_MAX_DEG = 180.0          # the most he pivots looking for a tub that is out of view (owner, 2026-11-24: no spinning round; 360 degrees of blind pivots ended two test runs), then he lies down
 CIRCLE_FACE_TOL_DEG = 8.0            # facing the tub: its bearing inside this before the circle starts
-CIRCLE_RADIUS_GAIN = 2.0             # degrees of extra turn away from (or toward) the tub per inch the radius is off (clamped)
+CIRCLE_RADIUS_GAIN = 2.0 / _S(1.0)             # degrees of extra turn away from (or toward) the tub per inch the radius is off (clamped)
 CIRCLE_CORRECTION_MAX_DEG = 25.0   # outward (too near); a circle too wide is corrected by at most CIRCLE_WIDE_MAX_DEG the other way
 CIRCLE_WIDE_MAX_DEG = 8.0
 CIRCLE_LOST_STEP_DEG = 30.0          # the tub out of view: pivot this much toward its side
 CIRCLE_TAPE_ASPECT = 2.5             # the tub's tape seen from close up is a wide thin red blob (about 4 to 1 or wider, 20 by 5 pixels on 2026-11-25); a puck is about 1 to 1 (12 by 9 and 18 by 15 pixels): only a blob this wide for its height is taken for the tape
-CIRCLE_TAPE_GUARD_IN = 12.0          # a "puck" in view with the tub out of view, when the tub was last read nearer than this, is the tub's own red tape seen from too close, not a puck (the first goal run chased it for 22 scans)
+CIRCLE_TAPE_GUARD_IN = _T(12.0)          # a "puck" in view with the tub out of view, when the tub was last read nearer than this, is the tub's own red tape seen from too close, not a puck (the first goal run chased it for 22 scans)
 CIRCLE_MAX_LAPS = 2.0                # more than two laps without the puck ends the session (owner, 2026-11-24)
 CIRCLE_MAX_STEPS = 150
 CIRCLE_STRAIGHT_GAIN = 0.0           # inches of straight walk added per inch the last peek read the radius under CIRCLE_RADIUS_IN (taken away when over). Off: on the simulated floor 0.5 and 0.8 made the circle worse with a peek every third arc (nearest 3.3 and 2.1 inches against 11) and gained nothing with a peek every arc, because the turn back after each peek (CIRCLE_RADIUS_GAIN) already steers; turn it on only if the circle test's log shows the turn back is not enough
 CIRCLE_STRAIGHT_MIN_IN, CIRCLE_STRAIGHT_MAX_IN = 2.0, 14.0
 CIRCLE_ANGLE_SCALE = 1.0             # the lap is counted from each arc's counted degrees times this: the degrees ASKED now (the arc is timed; the gyro read 0.15 of a real right turn and 1.8 of a left one, 2026-11-24), the real turn fitted from the circle test's log
-CIRCLE_BAND_IN = (12.0, 22.0)        # a peek's distance outside this is a soft failure of the circle test (22 is the finder's far limit)
+CIRCLE_BAND_IN = (_T(12.0), _T(22.0))        # a peek's distance outside this is a soft failure of the circle test (22 is the finder's far limit)
 CIRCLE_TEST_LAPS_IN_A_ROW = 3        # the circle test passes when this many clean laps follow one another (owner, 2026-11-24)
 STAND_IDLE_REST_S = 6.0               # a look that gets no picture while he has stood this long with no leg move lies him down instead of waiting for the next try (owner, 2026-11-24: standing still more than about 10 s sags the legs; the camera stalls left him standing 12 to 13 s); the next look or move stands him up from rest
 CIRCLE_TEST_MINUTES = 4.0            # the circle test's first time cap (owner, 2026-11-24)
@@ -1420,7 +1425,7 @@ class RealEnv:
         rgb = _decode(jpeg)                                              # decoded once for every finder (each used to decode it again)
         tub_why: list = []
         puck_why: list = []
-        basket = bf.find_basket_array(rgb, trace=tub_why) if rgb is not None else None
+        basket = bf.find_basket_array(rgb, trace=tub_why, pose="down") if rgb is not None else None
         puck = pf.find_puck_array(rgb, basket, by=by, trace=puck_why) if rgb is not None else None
         tub_puck = pf.find_puck_in_tub_array(rgb, basket) if rgb is not None else None
         try:
