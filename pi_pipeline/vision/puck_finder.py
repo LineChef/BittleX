@@ -365,9 +365,50 @@ def find_puck_in_tub_array(rgb: np.ndarray, basket) -> PuckInTub | None:
         if best is None or n > best[0]:
             best = (n, cx, cy, bw, bh)
     if best is None:
+        box = np.zeros_like(m)
+        box[y0:y1, x0:x1] = True
+        best = _green_in_tub(rgb, basket, box)
+    if best is None:
         return None
     n, cx, cy, bw, bh = best
     return PuckInTub(cx, cy, n, bw, bh)
+
+
+INSIDE_GREEN_SAT, INSIDE_GREEN_MIN_PX = 0.10, 20     # the green pass inside the tub (blue tub only: the old red-taped one read green through its plastic in 5 run pictures with no puck in it) (2026-11-28, plan item 6): the puck seen through the clear plastic is washed out below the spread test, but its green band keeps its hue (the floor and the clear plastic are never green).
+# On the labelled tub pictures (basket-puck, 8 inches) it reads the puck against the near, far and right walls (with the spread test, 5 of 5 inside), nothing in the empty tub or for the puck outside on the far side (an 8 px speck), and green inside
+# the footprint for the puck OUTSIDE against the near wall, which a flat picture cannot tell from one inside it: the confirm step's rule (no make while a puck is read on the floor in the same picture) covers that one.
+# On the run pictures it also read small green specks right under the rim (24 to 32 px, 9 to 24 percent of the way from the rim to the base: the far wall and baseboard through the plastic) with no puck in the tub; the real ones were 96 to
+# 183 px and 52 to 82 percent of the way down. So a blob needs INSIDE_GREEN_AREA_K times the tape's width squared in pixels (about 80 at 8 inches) and its centre INSIDE_GREEN_MIN_DEPTH of the way down.
+INSIDE_GREEN_AREA_K, INSIDE_GREEN_MIN_DEPTH = 0.02, 0.35
+
+
+def _green_in_tub(rgb: np.ndarray, basket, win: np.ndarray):
+    """The green pass inside the tub: the biggest green blob (hue GREEN_HUES, strength INSIDE_GREEN_SAT or more) of INSIDE_GREEN_MIN_PX pixels or more whose centre is in the footprint, sized for this tub like the spread test's. Same tuple as there."""
+    from .basket_finder import in_footprint
+    a = rgb.astype(float)
+    mx, mn = a.max(2), a.min(2)
+    d = mx - mn + 1e-6
+    r, g, b = a[..., 0], a[..., 1], a[..., 2]
+    hue = np.where(mx == r, (60.0 * ((g - b) / d)) % 360.0, np.where(mx == g, 60.0 * ((b - r) / d) + 120.0, 60.0 * ((r - g) / d) + 240.0))
+    if not getattr(basket, "blue", False):
+        return None
+    m = (hue >= GREEN_HUES[0]) & (hue <= GREEN_HUES[1]) & ((mx - mn) / (mx + 1) >= INSIDE_GREEN_SAT) & win
+    tape = float(getattr(basket, "width_px", 0) or 0)
+    depth = max(float(basket.base_row) - float(basket.rim_row), 1.0)
+    best = None
+    for ys, xs in _blobs(m):
+        n = len(xs)
+        if n < max(INSIDE_GREEN_MIN_PX, INSIDE_GREEN_AREA_K * tape * tape):
+            continue
+        cx, cy = float(xs.mean()), float(ys.mean())
+        if not in_footprint(basket, cx, cy) or (cy - float(basket.rim_row)) / depth < INSIDE_GREEN_MIN_DEPTH:
+            continue
+        bw, bh = int(xs.max() - xs.min() + 1), int(ys.max() - ys.min() + 1)
+        if tape > 0 and (bw / tape > INSIDE_WIDTH_RATIO[1] or bh / tape > INSIDE_HEIGHT_RATIO_MAX):
+            continue
+        if best is None or n > best[0]:
+            best = (n, cx, cy, bw, bh)
+    return best
 
 
 def find_puck_in_tub(jpeg: bytes, basket) -> PuckInTub | None:

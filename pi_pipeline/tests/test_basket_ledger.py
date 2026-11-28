@@ -213,3 +213,23 @@ def test_the_held_puck_in_the_jaw_is_never_a_puck_on_the_floor():
     rgb = _wood()
     rgb[196:240, 90:150] = (200, 40, 30)                               # the held puck at the bottom of a line-up picture
     assert pf.find_puck_array(rgb, None, by="width") is None
+
+
+def _tub_picture(puck_at=None, size=(14, 12), puck_rgb=(96, 126, 104)):
+    rgb = _wood()
+    rgb[78:86, 88:152] = (72, 92, 128)                                  # the blue band (rim row 85)
+    rgb[86:120, 92:148] = (150, 150, 152)                               # the clear tub, greyish
+    if puck_at is not None:
+        x, y = puck_at
+        w, h = size
+        rgb[y - h // 2:y + h // 2, x - w // 2:x + w // 2] = puck_rgb
+    return rgb
+
+
+def test_the_green_band_reads_a_puck_inside_the_blue_tub_low_in_it_and_not_a_speck_under_the_rim():
+    tub = SimpleNamespace(left=88, right=151, rim_row=85.0, base_row=119.0, height_px=8, width_px=64, blue=True)
+    assert pf.find_puck_in_tub_array(_tub_picture((120, 108)), tub) is not None                 # washed-out green low in the tub: inside
+    assert pf.find_puck_in_tub_array(_tub_picture(), tub) is None                                # empty
+    assert pf.find_puck_in_tub_array(_tub_picture((120, 89), size=(14, 3)), tub) is None        # a thin green speck right under the rim: the far wall through the plastic
+    red_tub = SimpleNamespace(**{**vars(tub), "blue": False})
+    assert pf.find_puck_in_tub_array(_tub_picture((120, 108)), red_tub) is None                  # the old red-taped tub keeps the spread test only
