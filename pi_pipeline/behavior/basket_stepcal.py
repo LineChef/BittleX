@@ -15,7 +15,7 @@ import statistics
 
 FORWARD_S = (0.4, 0.6, 0.9, 1.2)
 BACK_S = (0.6, 1.0, 1.5)
-TURN_DEG = (8.0, -8.0, 15.0, -15.0)
+TURN_DEG = (5.0, -5.0, 10.0, -10.0)   # TIMED walking-arc pulses (the mover's `arc`: degrees / its measured 9.5 deg/s, no gyro stop). The gyro-stopped small turn ran a right turn of 8 for 13 s to its cap (the gyro counted 0.1 degrees) and walked him onto the puck, 2026-11-28
 NEAR_IN, FAR_IN = 8.0, 18.0          # the puck is kept inside this band (as the floor finder reads it)
 GUESS_FWD_IN_S, GUESS_BACK_IN_S = 6.0, 7.0   # generous guesses, only for choosing a move that keeps the puck in the band
 TURN_MAX_BEARING_DEG = 18.0          # a turn trial runs only when the puck would sit within this of straight ahead after it (the camera sees about 35 degrees each side, so it stays in view)
@@ -129,8 +129,7 @@ def run(env, repeats: int = 3, say=print, stopped=lambda: False, sleep=None) -> 
         elif kind == "back":
             state = env.robot.back(v)
         else:
-            env.mover.set_distance(12.0)
-            state = env.mover.nudge(v)
+            state = env.mover.arc(v)
         if state != "fell":
             pause(SETTLE_S)
             if fallen(env):

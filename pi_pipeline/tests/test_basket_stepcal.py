@@ -54,7 +54,7 @@ class _World:
 
 def _env(world):
     robot = SimpleNamespace(walk_scripted=lambda s: (world.step(5.0 * s), "ok")[1], back=lambda s: (world.step(-6.0 * s, -10.0), "ok")[1], last_turn_deg=None)
-    mover = SimpleNamespace(set_distance=lambda d: None, nudge=lambda deg: (world.step(0.0, deg), "ok")[1])
+    mover = SimpleNamespace(set_distance=lambda d: None, arc=lambda deg: (world.step(0.0, deg), "ok")[1])
     return SimpleNamespace(look=lambda: (None, world.reading()), robot=robot, mover=mover)
 
 
