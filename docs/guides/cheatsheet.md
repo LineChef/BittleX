@@ -34,6 +34,10 @@ Most used
 - `g2basket`: start the basket goal (throw, look, retrieve, line up, learn)
 - `g2basketrun --look-only`: one claw look, what each picture read (test tool)
 - `g2throws summary`: the throw tally on the Mac, per script and grip
+- `g2verdict held`: your verdict on the last pick-up or throw (beside, pushed, make, miss)
+- `g2ledger`: what each basket move and pick-up really did, with your verdicts
+- `g2basketrun --pick-test --placed 1`: one pick-up reach trial, the puck placed by hand
+- `g2basketrun --step-cal --turns-only`: measure the small turns, the puck 15 in ahead
 - `g2lastrun`: what the newest run did, and whether the board took a script
 - `g2video sheet CLIP`: contact sheet of a clip's frames (Mac only, no download)
 - `g2poseedit start`: begin a pose-editing session (then `set`, `save`, `end`)
@@ -373,6 +377,7 @@ Every command on this page (generated; `python tools/gen_cheatsheet_index.py` re
 - `g2imu`: [Walk tests](#walk-tests)
 - `g2jawrange`: [Most used](#most-used)
 - `g2lastrun`: [Most used](#most-used)
+- `g2ledger`: [Most used](#most-used)
 - `g2libstatus`: [Camera model](#camera-model)
 - `g2liftcal`: [Most used](#most-used)
 - `g2lob`: [Most used](#most-used)
@@ -419,6 +424,7 @@ Every command on this page (generated; `python tools/gen_cheatsheet_index.py` re
 - `g2traits`: [Bring-up and hardware](#bring-up-and-hardware)
 - `g2turn3`: [Claw and camera](#claw-and-camera)
 - `g2turns`: [Walk tests](#walk-tests)
+- `g2verdict`: [Most used](#most-used)
 - `g2video`: [Most used](#most-used)
 - `g2vision`: [Claw and camera](#claw-and-camera)
 - `g2voice`: [Voice and mic](#voice-and-mic)
