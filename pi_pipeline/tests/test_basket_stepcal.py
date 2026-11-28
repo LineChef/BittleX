@@ -60,7 +60,7 @@ def _env(world):
 
 def test_run_on_a_made_up_floor_measures_every_trial():
     w = _World()
-    res = sc.run(_env(w), repeats=2, say=lambda *_: None)
+    res = sc.run(_env(w), repeats=2, say=lambda *_: None, sleep=lambda s: None)
     assert res["ended"] == "done"
     s = res["summary"]
     assert abs(s["fwd 0.6"]["fwd_in_median"] - 3.0) < 0.6
@@ -71,7 +71,7 @@ def test_run_on_a_made_up_floor_measures_every_trial():
 def test_run_stops_when_the_puck_is_lost():
     w = _World()
     w.px = -5.0                                                    # behind him: never in view
-    assert sc.run(_env(w), repeats=1, say=lambda *_: None)["ended"] == "puck_lost"
+    assert sc.run(_env(w), repeats=1, say=lambda *_: None, sleep=lambda s: None)["ended"] == "puck_lost"
 
 
 def test_a_missed_puck_says_why():
@@ -79,3 +79,10 @@ def test_a_missed_puck_says_why():
     line = sc.missed_why(diag)
     assert "pale" in line and "0.25" in line and "92.0" in line
     assert "no picture" in sc.missed_why(None)
+
+
+def test_he_settles_after_each_move_before_the_look():
+    w = _World()
+    waits = []
+    sc.run(_env(w), repeats=1, say=lambda *_: None, sleep=waits.append)
+    assert waits and all(x == sc.SETTLE_S for x in waits)

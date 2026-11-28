@@ -45,7 +45,7 @@ GREEN_HUES, GREEN_PX_SAT, GREEN_VALUE_MIN = (80.0, 165.0), 0.13, 55.0
 GREEN_BLOB_SAT_MEAN, GREEN_BLOB_SAT_P90 = 0.17, 0.20
 GREEN_MIN_PX, GREEN_MAX_ASPECT = 10, 3.6           # a face seen edge-on is a narrow strip, upright or across
 GREEN_WIDTH_RATIO = (0.35, 1.8)                    # its width against a whole puck's at that row (WIDTH_K / distance), plus 4 px at the top
-GREEN_MAX_HEIGHT_RATIO = 1.4                       # and its height at most this times a whole puck's width, plus 4 px
+GREEN_MAX_HEIGHT_RATIO = 2.0                       # and its height at most this times a whole puck's width, plus 4 px (the puck and its reflection in the glossy floor read 8 by 18 px at 10 inches, 2026-11-28; 2.0 added no read on the 840 run pictures)
 GREEN_TUB_PAD_PX = 6                               # nothing inside the tub's whole box or this close to it: a puck in the tub is the in-tub finder's (four run pictures read one as a floor puck by the footprint test alone)
 
 

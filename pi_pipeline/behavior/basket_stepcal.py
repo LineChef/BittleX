@@ -20,7 +20,8 @@ NEAR_IN, FAR_IN = 8.0, 18.0          # the puck is kept inside this band (as the
 GUESS_FWD_IN_S, GUESS_BACK_IN_S = 6.0, 7.0   # generous guesses, only for choosing a move that keeps the puck in the band
 TURN_MAX_BEARING_DEG = 18.0          # a turn trial runs only when the puck would sit within this of straight ahead after it (the camera sees about 35 degrees each side, so it stays in view)
 CENTRE_DEG = 6.0                     # a forward or back trial starts only with the puck this near straight ahead
-LOST_LOOKS = 2
+LOST_LOOKS = 3
+SETTLE_S = 1.0                       # the wait after each move before the look: right after a back-up two pictures of the still puck read 14.5 and 10.6 inches (he was still settling, and the distance comes from the puck's row), so neither counted
 EXTRA_FIXES = 10                     # re-centring moves (not trials) at most one per trial plus this many, so a turn that keeps missing cannot loop (every back-up curves him and needs one)
 
 
@@ -93,9 +94,11 @@ def summarize(rows: list) -> dict:
     return summ
 
 
-def run(env, repeats: int = 3, say=print, stopped=lambda: False) -> dict:
+def run(env, repeats: int = 3, say=print, stopped=lambda: False, sleep=None) -> dict:
     """Run the trials on `env` (the basket run's RealEnv: `look()`, `robot.walk_scripted`, `robot.back`, `mover`). He must be standing. Returns {"ended", "rows", "moves", "summary"}."""
+    import time
     from .basket_run import Fell
+    pause = time.sleep if sleep is None else sleep
     queue = plan(repeats)
     max_fixes = len(queue) + EXTRA_FIXES
     rows, moves, ended = [], [], "done"
@@ -109,11 +112,15 @@ def run(env, repeats: int = 3, say=print, stopped=lambda: False) -> dict:
 
     def do(kind, v) -> str:
         if kind == "fwd":
-            return env.robot.walk_scripted(v)
-        if kind == "back":
-            return env.robot.back(v)
-        env.mover.set_distance(12.0)
-        return env.mover.nudge(v)
+            state = env.robot.walk_scripted(v)
+        elif kind == "back":
+            state = env.robot.back(v)
+        else:
+            env.mover.set_distance(12.0)
+            state = env.mover.nudge(v)
+        if state != "fell":
+            pause(SETTLE_S)
+        return state
     try:
         cur = read()
         while queue:
