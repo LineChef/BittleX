@@ -1,0 +1,132 @@
+"""The basket ledgers (behavior/basket_ledger.py), the owner's verdicts (basket_verdicts.py) and the finders' rejection traces."""
+from __future__ import annotations
+
+import json
+import os
+from types import SimpleNamespace
+
+import numpy as np
+
+from pi_pipeline.behavior import basket_ledger as led
+from pi_pipeline.behavior import basket_run as br
+from pi_pipeline.behavior import basket_verdicts as bv
+from pi_pipeline.vision import basket_finder as bf
+from pi_pipeline.vision import puck_close as pc
+from pi_pipeline.vision import puck_finder as pf
+
+
+def _lines(name):
+    p = os.path.join(led.ledger_dir(), name)
+    return [json.loads(x) for x in open(p)] if os.path.exists(p) else []
+
+
+class _Mover:
+    def __init__(self):
+        self.robot = SimpleNamespace(last_turn_deg=7.5, last_turn_s=0.8, _pitch=[1.0, 3.0], _roll=[-2.0, 2.0], last_move_token="kvtR")
+        self.book = None
+        self.calls = []
+
+    def nudge(self, deg):
+        self.calls.append(("nudge", deg))
+        return "ok"
+
+    def back(self, inches):
+        self.calls.append(("back", inches))
+        return "ok"
+
+    def set_distance(self, d):
+        self.calls.append(("set_distance", d))
+
+
+def _env(puck):
+    return SimpleNamespace(last_quick=(None, puck, None), _last_close=None, _last_side=None, run_stamp="r1", attempt=1, quick_count=3)
+
+
+def test_every_move_is_written_with_the_pictures_before_and_after_it():
+    env = _env(SimpleNamespace(claw_in=12.0, bearing_deg=10.0, width_px=9))
+    m = led.RecordingMover(_Mover(), env)
+    m.set_distance(12.0)                                              # not a move: passed through, not recorded
+    assert m.nudge(10.0) == "ok"
+    assert _lines("move_effects.jsonl") == []                         # open until the next picture
+    env.last_quick = (None, SimpleNamespace(claw_in=12.0, bearing_deg=1.0, width_px=9), None)
+    m.close(led.snapshot(env))
+    (rec,) = _lines("move_effects.jsonl")
+    assert rec["kind"] == "nudge" and rec["asked"] == 10.0 and rec["gyro_deg"] == 7.5 and rec["pitch_range"] == 2.0 and rec["roll_range"] == 4.0
+    assert rec["effect"]["by"] == "puck" and rec["effect"]["dbearing"] == -9.0
+
+
+def test_a_move_with_no_picture_after_it_is_still_written():
+    env = _env(SimpleNamespace(claw_in=6.0, bearing_deg=0.0))
+    m = led.RecordingMover(_Mover(), env)
+    m.back(4.0)
+    m.back(4.0)                                                      # the second move closes the first one with no picture
+    lines = _lines("move_effects.jsonl")
+    assert len(lines) == 1 and lines[0]["no_after"] and lines[0]["cmd_s"] > 0 and lines[0]["effect"] is None
+
+
+def test_the_summary_groups_moves_by_kind_and_ask():
+    rows = [{"kind": "back", "asked": 4.0, "effect": {"fwd_in": -6.0, "side_in": 1.0, "dbearing": 10.0}}, {"kind": "back", "asked": 4.0, "effect": {"fwd_in": -8.0, "side_in": 2.0, "dbearing": 12.0}},
+            {"kind": "back", "asked": 4.0, "effect": None}]
+    assert led.summarize_moves(rows) == {"back 4": {"n": 2, "fwd_in": -7.0, "side_in": 1.5, "dbearing": 11.0}}
+
+
+def test_pick_outcomes():
+    assert led.pick_outcome(True, "held", None) == "held"
+    assert led.pick_outcome(True, None, None) == "held"
+    assert led.pick_outcome(True, "not_held", None) == "beside"
+    assert led.pick_outcome(False, None, object()) == "still_in_front"
+    assert led.pick_outcome(True, "fell", None) == "fell"
+
+
+def test_a_pick_is_logged_only_by_the_real_env():
+    st = br.RState()
+    act = br.RAction("pick", 3.5, "the last walk")
+    env = _env(None)
+    env.tilt_now = lambda: (2.0, -1.0)
+    pre = br.pick_before(env, act, st)
+    br.log_pick(env, pre, "held")
+    (rec,) = _lines("picks.jsonl")
+    assert rec["walk_in"] == 3.5 and rec["tilt"] == [2.0, -1.0] and rec["outcome"] == "held" and rec["pick_n"] == 1
+    br.log_pick(SimpleNamespace(), pre, "held")                     # a made-up env (no run stamp) writes nothing
+    assert len(_lines("picks.jsonl")) == 1
+
+
+def test_the_owner_verdict_joins_the_pick_it_follows():
+    bv.add("beside", "left of the claw", now=1000.0)
+    bv.add("make", now=1100.0)
+    bv.add("held", now=2050.0)
+    picks = [{"t": 990.0, "outcome": "held"}, {"t": 2000.0, "outcome": "held"}, {"t": 5000.0, "outcome": "held"}]
+    j = bv.join(picks, bv.read())
+    assert [p.get("verdict") for p in j] == ["beside", "held", None]
+    assert j[0]["verdict_note"] == "left of the claw"
+    try:
+        bv.add("maybe")
+        raise AssertionError("an unknown verdict must be refused")
+    except ValueError:
+        pass
+
+
+def _picture(puck_rgb=None, at=(120, 100), size=8):
+    rgb = np.full((240, 240, 3), 110, dtype=np.uint8)                # grey floor
+    if puck_rgb is not None:
+        x, y = at
+        rgb[y - size // 2:y + size // 2, x - size // 2:x + size // 2] = puck_rgb
+    return rgb
+
+
+def test_the_traces_say_why_and_never_change_a_reading():
+    for rgb in (_picture((200, 40, 30)), _picture((115, 92, 50), size=10), _picture()):
+        tr: list = []
+        assert pf.find_puck_array(rgb, None, by="width", trace=tr) == pf.find_puck_array(rgb, None, by="width")
+        assert bf.find_basket_array(rgb, trace=[]) == bf.find_basket_array(rgb)
+    tr = []
+    pf.find_puck_array(_picture((115, 92, 50), size=10), None, by="width", trace=tr)
+    reasons = [b["why"] for p in tr for b in p["blobs"]]
+    assert reasons and all(r != "candidate" for r in reasons)          # the wood-coloured blob is turned down, with a reason
+
+
+def test_the_picture_log_gets_the_close_reading_its_colour_and_the_brightness():
+    rgb = _picture((200, 40, 30), at=(118, 180), size=40)
+    close = pc.find_close_array(rgb)
+    d = br.picture_diag(rgb, close, None, [], [])
+    assert d["close"]["puck_sized"] and d["close"]["colour"]["sat_mean"] > 0.5 and d["exposure"]["mean"] > 100 and d["why"] == {"puck": [], "tub": []}

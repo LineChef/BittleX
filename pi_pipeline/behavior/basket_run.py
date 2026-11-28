@@ -19,6 +19,7 @@ import os
 import time
 from dataclasses import dataclass, field
 
+from . import basket_ledger
 from . import basket_lineup as bl
 from ..goals import basket_outcome as bo
 from ..vision import puck_close
@@ -709,6 +710,25 @@ def held_check(env) -> str:
     return "not_held" if puck is not None and float(puck.claw_in) <= GONE_WITHIN_IN else "held"
 
 
+def pick_before(env, act, st) -> dict:
+    """The pick ledger's 'before' half: the last quick picture's readings, the last walk asked, the body tilt as the pick is sent (`env.tilt_now()`, about 0.3 s, when the env has it) and the retrieval's counts so far."""
+    tilt = None
+    if hasattr(env, "tilt_now"):
+        try:
+            tilt = env.tilt_now()
+        except Exception:  # noqa: BLE001
+            tilt = None
+    return {"t": round(time.time(), 1), "time": time.strftime("%Y-%m-%d %H:%M:%S"), "run": getattr(env, "run_stamp", None), "attempt": getattr(env, "attempt", None), "pick_n": st.picks + 1,
+            "walk_in": None if act is None else round(float(act.value), 2), "why": None if act is None else act.why, "tilt": tilt, "before": basket_ledger.snapshot(env)}
+
+
+def log_pick(env, pre: dict, outcome: str, after: dict | None = None, after_back: dict | None = None) -> None:
+    """One line in the pick ledger (`basket_ledger`, picks.jsonl): the before half, the outcome (held, beside, still_in_front, not_seen or fell), the picture right after the pick and, for 'beside', the one after the held check's back-up. Only the real env writes (a made-up one has no `run_stamp`)."""
+    if getattr(env, "run_stamp", None) is None:
+        return
+    basket_ledger.append("picks.jsonl", {**pre, "outcome": outcome, "after": after, "after_back": after_back})
+
+
 def retrieve(env, say=print, on_step=None, first=None, announce=None) -> dict:
     """Search for the puck, walk to it and pick it up. Returns {"outcome": "retrieved" | a give-up reason | "fell", "steps": [...]}."""
     st = RState()
@@ -754,22 +774,29 @@ def retrieve(env, say=print, on_step=None, first=None, announce=None) -> dict:
                 if env.mover.back(CLOSE_REAPPROACH_BACK_IN) == "fell":
                     return {"outcome": "fell", "steps": st.log}
                 continue
+            pre = pick_before(env, act, st)
             got = env.pick()
             st.picks += 1
             if got == "fell":
+                log_pick(env, pre, "fell")
                 return {"outcome": "fell", "steps": st.log}
             try:
                 _b, still = env.look()
             except Fell:
+                log_pick(env, pre, "fell")
                 return {"outcome": "fell", "steps": st.log}
             gone = still is None or still.claw_in > GONE_WITHIN_IN
             note = "puck gone from the floor" if gone else "puck still on the floor"
+            after_pick = basket_ledger.snapshot(env)
+            held = None
             if gone and close_align_on() and hasattr(env, "close_reading"):
                 held = held_check(env)
                 if held == "fell":
+                    log_pick(env, pre, "fell", after_pick)
                     return {"outcome": "fell", "steps": st.log}
                 if held == "not_held":
                     gone, note = False, "puck gone from the floor but not in the claw: it lies beside him"
+            log_pick(env, pre, basket_ledger.pick_outcome(gone or held == "not_held", held, still), after_pick, basket_ledger.snapshot(env) if held == "not_held" else None)
             st.log.append({"action": "picked_check", "value": 0.0, "why": note, "puck": None if still is None else (round(still.claw_in, 1), round(still.bearing_deg, 1))})
             if not gone and still is not None:
                 st.over["pick_missed_puck_seen"] += 1                                          # the pick closed on nothing and the puck lies in view (pushed aside or never at the claw)
@@ -1061,6 +1088,23 @@ def reading_dict(r) -> dict | None:
     return {k: (round(float(v), 2) if isinstance(v, float) else v) for k, v in d.items() if isinstance(v, (int, float, bool, str))}
 
 
+def picture_diag(rgb, close, side, puck_why: list, tub_why: list) -> dict:
+    """The extra fields of a quick picture's log line (owner-approved 2026-11-28): the close and side finders' readings with the close blob's colour, the picture's brightness (mean of the brightest channel, 0 to 255, and the share of clipped pixels) and why each finder turned down what it saw."""
+    out: dict = {"close": None, "side": None, "exposure": None, "why": {"puck": puck_why, "tub": tub_why}}
+    try:
+        if close is not None:
+            out["close"] = {"base_row": close.base_row, "centre_col": close.centre_col, "width_px": close.width_px, "height_px": close.height_px, "puck_sized": bool(close.puck_sized), "at_spot": bool(close.at_spot),
+                            "colour": puck_close.colour_of(rgb, close)}
+        if side is not None:
+            out["side"] = {"side": side.side, "px": side.px, "col": side.col}
+        if rgb is not None:
+            mx = rgb.max(2)
+            out["exposure"] = {"mean": round(float(mx.mean()), 1), "clip_high": round(float((mx >= 250).mean()), 3)}
+    except Exception:  # noqa: BLE001
+        pass
+    return out
+
+
 def save_picture(run_stamp: str, attempt: int, label: str, jpeg: bytes, basket=None, floor=None, tub=None, extra: dict | None = None, log_dir: str = LOG_DIR) -> str | None:
     """Keep one look picture and what the finders read on it, for debugging and the next calibration (owner, 2026-11-24: "include the logging for each pic"). The picture goes to `<log_dir>/pictures/<run>/a<attempt>_<label>.jpg` on the Pi and one JSON line with the readings
     (the tub's tape columns, rim and base rows, width, distance, bearing; the puck on the floor; the puck inside the tub) to `pictures.jsonl` beside it. Never raises: a full disk must not stop a run. The pictures show the home: they stay on the Pi and the Mac and never go in the repository."""
@@ -1083,7 +1127,7 @@ class RealEnv:
     def __init__(self, link, robot, looker, book=None, show_picture: bool = False):
         from . import basket_movers as bm
         self.link, self.robot, self.looker = link, robot, looker
-        self.mover = bm.BasketMover(robot, book=book)
+        self.mover = basket_ledger.RecordingMover(bm.BasketMover(robot, book=book), self)   # every step goes to the move ledger with the pictures before and after it (owner-approved 2026-11-28)
         self._cam = None
         self.show_picture, self.run_stamp, self.attempt = show_picture, time.strftime("%Y%m%d_%H%M%S"), 0
         self.quick_log: list = []
@@ -1273,17 +1317,22 @@ class RealEnv:
             self.last_quick = None
             self._rest_if_idle()
             return None, None
-        basket = bf.find_basket(jpeg)
-        puck = pf.find_puck(jpeg, basket, by=by)
-        tub_puck = pf.find_puck_in_tub(jpeg, basket)
+        from ..vision.ball_finder import _decode
+        rgb = _decode(jpeg)                                              # decoded once for every finder (each used to decode it again)
+        tub_why: list = []
+        puck_why: list = []
+        basket = bf.find_basket_array(rgb, trace=tub_why) if rgb is not None else None
+        puck = pf.find_puck_array(rgb, basket, by=by, trace=puck_why) if rgb is not None else None
+        tub_puck = pf.find_puck_in_tub_array(rgb, basket) if rgb is not None else None
         try:
-            self._last_close = puck_close.find_close(jpeg)             # the puck at the pick-up spot (the floor finder above cannot read one this near)
+            self._last_close = puck_close.find_close_array(rgb) if rgb is not None else None     # the puck at the pick-up spot (the floor finder above cannot read one this near)
         except Exception:  # noqa: BLE001
             self._last_close = None
         try:
-            self._last_side = puck_close.find_side(jpeg)                # a puck cut off beside the claw (the close finder rejects its sliver as clutter)
+            self._last_side = puck_close.find_side_array(rgb) if rgb is not None else None       # a puck cut off beside the claw (the close finder rejects its sliver as clutter)
         except Exception:  # noqa: BLE001
             self._last_side = None
+        diag = picture_diag(rgb, self._last_close, self._last_side, puck_why, tub_why)
         self.last_floor_puck = puck                                      # the floor finder's reading in this picture (the close alignment and the line-up's drop watch cross-check against it)
         self.last_quick = (basket, puck, tub_puck)                       # what the confirm step reads when this was its picture (`quick_confirm`)
         self.quick_hist = (getattr(self, "quick_hist", []) + [self.last_quick])[-3:]
@@ -1296,10 +1345,13 @@ class RealEnv:
         except OSError:
             pass
         self.last_walkup = None if basket is None else (round(basket.claw_in, 1), round(basket.width_px))
-        save_picture(getattr(self, "run_stamp", "run"), getattr(self, "attempt", 0), f"quick{n:02d}", jpeg, basket, puck, tub_puck, {"by": by, "look_s": self.last_look_s, "circle": getattr(self, "circle_note", None)})
+        save_picture(getattr(self, "run_stamp", "run"), getattr(self, "attempt", 0), f"quick{n:02d}", jpeg, basket, puck, tub_puck, {"by": by, "look_s": self.last_look_s, "circle": getattr(self, "circle_note", None), **diag})
         self.quick_log.append({"n": n, "time": time.strftime("%H:%M:%S"),
                                "basket": None if basket is None else (round(basket.claw_in, 1), round(basket.bearing_deg, 1), basket.width_px),
                                "puck": None if puck is None else (round(puck.claw_in, 1), round(puck.bearing_deg, 1), puck.width_px, round(puck.y))})
+        closer = getattr(getattr(self, "mover", None), "close", None)
+        if callable(closer):
+            closer(basket_ledger.snapshot(self))                          # the move ledger's line for the step before this picture
         return basket, puck
 
     @property

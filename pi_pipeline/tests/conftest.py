@@ -154,6 +154,13 @@ def _no_floor_question(monkeypatch):
 
 
 @pytest.fixture(autouse=True)
+def _no_basket_ledgers(monkeypatch, tmp_path):
+    """Tests never write the real basket move and pick ledgers or the owner's verdicts (behavior/basket_ledger.py, basket_verdicts.py)."""
+    monkeypatch.setenv("G2_BASKET_LEDGER_DIR", str(tmp_path / "basket_ledger"))
+    monkeypatch.setenv("G2_BASKET_VERDICTS", str(tmp_path / "basket_verdicts.jsonl"))
+
+
+@pytest.fixture(autouse=True)
 def _no_detection_log(monkeypatch):
     """Tests never write detection logs into the real ~/g2_runs/detections."""
     monkeypatch.setenv("G2_DETECTION_LOG", "off")

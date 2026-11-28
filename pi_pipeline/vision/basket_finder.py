@@ -105,35 +105,59 @@ def _tape_groups(blobs) -> list:
     return out
 
 
-def find_basket_array(rgb: np.ndarray) -> BasketReading | None:
-    """The tub in a picture: the strict tape test first (the calibrated colour: every reading it gave is unchanged), and only when that finds no tape the dimmer test (TAPE_DIM), under the same shape rules (a thin wide strip)."""
-    return _find_basket(rgb, TAPE_STRICT) or _find_basket(rgb, TAPE_DIM) or _find_basket(rgb, BLUE_STRICT, blue=True)
+def find_basket_array(rgb: np.ndarray, trace: list | None = None) -> BasketReading | None:
+    """The tub in a picture: the strict tape test first (the calibrated colour: every reading it gave is unchanged), and only when that finds no tape the dimmer test (TAPE_DIM), under the same shape rules (a thin wide strip).
+    `trace`: a list that gets, per test tried, the biggest seed blobs and why each was turned down (or "candidate"), for the picture log."""
+    for name, thr, blue in (("red", TAPE_STRICT, False), ("red dim", TAPE_DIM, False), ("blue", BLUE_STRICT, True)):
+        sub = [] if trace is not None else None
+        r = _find_basket(rgb, thr, blue=blue, trace=sub)
+        if trace is not None and sub:
+            trace.append({"test": name, "blobs": sub})
+        if r is not None:
+            return r
+    return None
 
 
-def _find_basket(rgb: np.ndarray, seed_thr: tuple, blue: bool = False) -> BasketReading | None:
+TRACE_MIN_PX, TRACE_KEEP = 15, 3            # the trace keeps seed blobs of at least this many pixels, the biggest this many per test
+
+
+def _find_basket(rgb: np.ndarray, seed_thr: tuple, blue: bool = False, trace: list | None = None) -> BasketReading | None:
     h, w_img = rgb.shape[:2]
     m = _tape_mask(rgb, seed_thr, blue)
     m[h - IGNORE_BOTTOM_PX:, :] = False
     m[:HORIZON_Y, :] = False
     best = None
+    seen: list = []
+
+    def why(reason, n, xs, ys, bw, bh, **more):
+        if trace is not None and n >= TRACE_MIN_PX:
+            seen.append({"n": n, "x": round(float(xs.mean())), "y": round(float(ys.mean())), "w": bw, "h": bh, "bottom": int(ys.max()), "why": reason, **more})
     for ys, xs in _tape_groups(_blobs(m)):
         n = len(xs)
-        if n < MIN_SEED_PX:
-            continue
         bw, bh = int(xs.max() - xs.min() + 1), int(ys.max() - ys.min() + 1)
+        if n < MIN_SEED_PX:
+            why("too few pixels", n, xs, ys, bw, bh)
+            continue
         if blue and int(ys.max()) < BLUE_MIN_ROW:
+            why("above the floor rows", n, xs, ys, bw, bh)
             continue                                                     # a grey-blue sofa or wall up the picture, not tape on the floor
         if blue:
             mean = rgb[ys, xs].astype(float).mean(0)
             purity = (mean[2] - mean[0]) / max(mean[2], 1.0)
             if purity < BLUE_BLOB_PURITY or (mean[2] > BLUE_BLOB_MAX_BLUE and purity < BLUE_PALE_PURITY):
+                why("pale blue (purity or brightness)", n, xs, ys, bw, bh, purity=round(float(purity), 2), blue=round(float(mean[2])))
                 continue                                                 # a pale grey-blue pet bed or sofa: the tape is dark and deep blue (purity 0.31 to 0.39 over 14 tub pictures), those read 0.22 to 0.26 and are bright
         if bw < MIN_WIDTH_PX or bw / bh < (BLUE_MIN_ASPECT if blue else MIN_ASPECT):
+            why("not a wide strip", n, xs, ys, bw, bh)
             continue
         if blue and bh < BLUE_MIN_HEIGHT:
+            why("too thin", n, xs, ys, bw, bh)
             continue                                                     # a thin blue line at the wall's base (3 rows tall, 24 to 33 wide), static room clutter read as a tub 16 to 21 inches out in 3 goal-run pictures; the far tub's band is 5 rows or more
+        why("candidate", n, xs, ys, bw, bh)
         if best is None or n > best[0]:
             best = (n, xs, ys, bw, bh)
+    if trace is not None:
+        trace.extend(sorted(seen, key=lambda b: -b["n"])[:TRACE_KEEP])
     if best is None:
         return None
     _, xs, ys, bw, bh = best
@@ -150,11 +174,15 @@ def _find_basket(rgb: np.ndarray, seed_thr: tuple, blue: bool = False) -> Basket
         right += 1
     width = right - left + 1
     if not MIN_WIDTH_PX <= width <= MAX_WIDTH_PX:
+        if trace is not None:
+            trace.append({"why": f"band width {width} px out of range"})
         return None
     if blue:
         mean = rgb[ys, xs].astype(float).mean(0)
         deep = (mean[2] - mean[0]) / max(mean[2], 1.0) >= BLUE_PALE_PURITY and mean[2] <= BLUE_BLOB_MAX_BLUE      # deep, dark blue: the tape itself, not a pale wall or sofa
         if (width > BLUE_MAX_WIDTH_PX and bottom < BLUE_WIDE_MIN_ROW and not deep) or bh < BLUE_MIN_THICKNESS * width:
+            if trace is not None:
+                trace.append({"why": f"band {width} px wide, {bh} rows, bottom row {bottom}: too wide and high, or too thin for its width"})
             return None
     cx, cy = (left + right) / 2.0, (top + bottom) / 2.0
     lens = (BLUE_K / width + BLUE_C + LENS_OFFSET_IN) if blue else distance_from_width(width)

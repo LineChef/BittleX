@@ -597,6 +597,18 @@ g2basketrun() {
   ssh "$G2_PI" "cd ~/bittleX && PYTHONPATH=. pi_pipeline/.venv/bin/python -u -m pi_pipeline.behavior.basket_run$rest 2>&1 | grep -v 'g2.snapshot exposure unchanged'"
   _g2_voice_back
 }
+# g2verdict held|beside|pushed|whiffed|make|miss [--note TEXT] | g2verdict --list  -- your verdict on what G2 just did in a basket run or pick-up drill, saved on the Pi with the time (~/.local/share/g2/basket_verdicts.jsonl): held = the puck is in the claw, beside = the pick missed and it lies beside him, pushed = the walk or pick pushed it away, whiffed = the claw closed on nothing with the puck still in front, make / miss = a throw. Joined to the pick-up or throw it follows (within 3 minutes) by g2ledger. Moves nothing.
+g2verdict() {
+  : "${G2_PI:?set G2_PI to user@host of the Pi}"
+  local rest; rest="$(printf ' %q' "$@")"
+  ssh "$G2_PI" "cd ~/bittleX && PYTHONPATH=. pi_pipeline/.venv/bin/python -m pi_pipeline.behavior.basket_verdicts$rest"
+}
+# g2ledger [--since "YYYY-MM-DD HH:MM"]  -- the basket run's ledgers on the Pi, read-only: every move (forward, back-up, turn) with what it really did by the puck or the tub in the pictures before and after it, grouped by kind and ask, and every pick-up with the close reading before it, the body tilt, the outcome and your verdict (g2verdict). Files: ~/g2_runs/basket_run/move_effects.jsonl and picks.jsonl.
+g2ledger() {
+  : "${G2_PI:?set G2_PI to user@host of the Pi}"
+  local rest; rest="$(printf ' %q' "$@")"
+  ssh "$G2_PI" "cd ~/bittleX && PYTHONPATH=. pi_pipeline/.venv/bin/python -m pi_pipeline.behavior.basket_ledger$rest"
+}
 # g2throws add SCRIPT INCHES [--side IN] [--grip TEXT] [--grab good|marginal|bad] [--note TEXT] | g2throws summary  -- the throw tally on the Mac (~/.local/share/g2/throw_distances.csv, outside the repo): one row per throw with the distance and the sideways offset (inches right of the aim line, negative = left) you measure, and a summary per script and grip. Reads nothing from G2.
 g2throws() { (cd "$G2_ROOT" && "$_G2_PY" -m pi_pipeline.behavior.throw_tally "$@"); }
 # g2lastrun [N]  -- what the newest N (default 1) scripted, arm-skill or catapult runs on the Pi did, in one read-only look: the verdict, tilt, pack, and for a script whether the board took it (the K echo) or not; then what the Pi sent and the board did on its own (the quiet lines left out). Use it after any run, also one you started yourself.

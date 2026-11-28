@@ -81,6 +81,28 @@ def find_close_array(rgb: np.ndarray) -> CloseReading | None:
     return CloseReading(int(hi - lo + 1), int(rows.max() - rows.min() + 1), int(rows.max()), int((lo + hi) // 2))
 
 
+def colour_of(rgb: np.ndarray, reading: CloseReading | None) -> dict | None:
+    """The close finder's blob as the picture log keeps it: the mean saturation and brightness of its coloured pixels, their hue (degrees) and how many there are, so a puck can be told from the floor's grain and glare afterwards (the loose test read grain as a puck in about two of three pictures it fired on with no floor puck, 2026-11-26 and 27)."""
+    if reading is None:
+        return None
+    im = rgb.astype(float) / 255.0
+    lo, hi = reading.centre_col - reading.width_px // 2, reading.centre_col + reading.width_px // 2 + 1
+    top = max(reading.base_row - reading.height_px + 1, TOP_ROW)
+    patch = im[top:reading.base_row + 1, max(lo, 0):hi]
+    mx, mn = patch.max(2), patch.min(2)
+    sat = (mx - mn) / np.maximum(mx, 1e-6)
+    m = (sat > SAT_MIN) & (mx > VALUE_MIN)
+    if not m.any():
+        return {"px": 0}
+    px = patch[m]
+    r, g, b = (float(v) for v in px.mean(0))
+    cmx, cmn = max(r, g, b), min(r, g, b)
+    hue = None
+    if cmx - cmn > 1e-6:
+        hue = 60.0 * (((g - b) / (cmx - cmn)) % 6.0) if cmx == r else (60.0 * ((b - r) / (cmx - cmn) + 2.0) if cmx == g else 60.0 * ((r - g) / (cmx - cmn) + 4.0))
+    return {"px": int(m.sum()), "sat_mean": round(float(sat[m].mean()), 2), "bright": round(float(mx[m].mean()) * 255), "hue": None if hue is None else round(hue, 1)}
+
+
 def find_close(jpeg: bytes) -> CloseReading | None:
     rgb = _decode(jpeg)
     return None if rgb is None else find_close_array(rgb)

@@ -53,6 +53,21 @@ def distance_from_row(row: float) -> float:
     return ROW_K / (row - ROW_HORIZON_PX) if row > ROW_HORIZON_PX + 1 else float("inf")
 
 
+def _hue(rgb_patch: np.ndarray, sat_patch: np.ndarray) -> float | None:
+    """The blob's hue in degrees, read as `_hue_ok` reads it (from its most saturated 40 percent of pixels), or None for a grey blob; for the picture log."""
+    k = max(1, int(round(len(sat_patch) * 0.4)))
+    top = rgb_patch[np.argsort(sat_patch)[-k:]].mean(0)
+    mx, mn = float(top.max()), float(top.min())
+    if mx - mn < 1e-6:
+        return None
+    r, g, b = (float(v) for v in top)
+    if mx == r:
+        return round(60.0 * (((g - b) / (mx - mn)) % 6.0), 1)
+    if mx == g:
+        return round(60.0 * ((b - r) / (mx - mn) + 2.0), 1)
+    return round(60.0 * ((r - g) / (mx - mn) + 4.0), 1)
+
+
 def _hue_ok(rgb_patch: np.ndarray, sat_patch: np.ndarray) -> bool:
     """Is the blob's colour the puck's (red to orange, or green) and not the hardwood's yellow-brown? The hue is read from the blob's most saturated 40 percent of pixels."""
     k = max(1, int(round(len(sat_patch) * 0.4)))
@@ -85,52 +100,75 @@ def _on_tape(basket, x: float, y: float, pad: float = 4.0) -> bool:
     return basket.left - pad <= x <= basket.right + pad and basket.rim_row - basket.height_px - pad <= y <= basket.rim_row + pad
 
 
-def _best_blob(a, mx, sat, basket, by, sat_min, min_px, blob_mean_min, blob_p90_min, relaxed=False):
+TRACE_MIN_PX, TRACE_KEEP = 6, 4                # the trace keeps blobs of at least this many pixels, the biggest this many per pass
+
+
+def _best_blob(a, mx, sat, basket, by, sat_min, min_px, blob_mean_min, blob_p90_min, relaxed=False, trace=None):
     m = (sat > sat_min) & (mx > VALUE_MIN)
     m[:(TOP_ROW_CLAW_DOWN if by == "width" else TOP_ROW), :] = False
     m[BOTTOM_ROW:, :] = False
     m[:, :EDGE_COLS] = False
     m[:, -EDGE_COLS:] = False
     best = None
+    seen: list = []
+
+    def why(reason, n, xs, ys, w, h, **more):
+        if trace is not None and n >= TRACE_MIN_PX:
+            seen.append({"n": n, "x": round(float(xs.mean())), "y": round(float(ys.mean())), "w": w, "h": h, "why": reason, **more})
     for ys, xs in _blobs(m):
         n = len(xs)
-        if n < min_px:
-            continue
         w, h = int(xs.max() - xs.min() + 1), int(ys.max() - ys.min() + 1)
+        if n < min_px:
+            why("too few pixels", n, xs, ys, w, h)
+            continue
         if max(w / h, h / w) > MAX_ASPECT:
+            why("sliver (aspect)", n, xs, ys, w, h)
             continue
         if max(w, h) > MAX_SIDE_PX and not (by == "width" and max(w, h) <= MAX_SIDE_CLAW_DOWN_PX and ROW_K_CD / max(float(ys.mean()) - ROW_HORIZON_CD, 1.0) <= BIG_PUCK_MAX_IN and (not relaxed or h <= BIG_RELAXED_MAX_TALL * w)):
+            why("too big for its distance", n, xs, ys, w, h)
             continue                                                                   # a big blob is a puck only close up: a claw-down picture, the puck within BIG_PUCK_MAX_IN by its row (the room's rugs and clothes at 11 to 14 inches were read as one)
         cx, cy = float(xs.mean()), float(ys.mean())
         if _inside(basket, cx, cy) or _on_tape(basket, cx, cy):
+            why("inside the tub or on its tape", n, xs, ys, w, h)
             continue
         blob_sat = sat[ys, xs]
         if float(blob_sat.mean()) < blob_mean_min or float(np.percentile(blob_sat, 90)) < blob_p90_min:
+            why("pale (blob saturation)", n, xs, ys, w, h, sat_mean=round(float(blob_sat.mean()), 2), sat_p90=round(float(np.percentile(blob_sat, 90)), 2))
             continue                                                                   # glare or grain on the hardwood, not the puck's colour
         mean_rgb = a[ys, xs].mean(0)
         if mean_rgb[2] - max(mean_rgb[0], mean_rgb[1]) > BLUE_REJECT:
+            why("blue", n, xs, ys, w, h)
             continue                                                                   # blue: the new basket's tape (2026-11-26), never the puck (red, green and yellow bands)
         if not _hue_ok(a[ys, xs], blob_sat):
+            why("hue (wood)", n, xs, ys, w, h, hue=_hue(a[ys, xs], blob_sat))
             continue                                                                   # the hardwood's yellow-brown grain, not the puck's red, orange or green
         if by != "width" and w < MIN_WIDTH_RATIO * WIDTH_K / max(distance_from_row(cy), 1.0):
+            why("speck for its row", n, xs, ys, w, h)
             continue                                                                   # a speck far smaller than a puck at that row's distance
         if by == "width" and relaxed and w < RELAXED_WIDTH_RATIO * WIDTH_K / max(ROW_K_CD / max(cy - ROW_HORIZON_CD, 1.0), 1.0):
+            why("speck for its row (relaxed)", n, xs, ys, w, h)
             continue                                                                   # the relaxed pass: a speck narrower than half a puck at its row's distance (the room's clutter, 6 by 4 pixels at 7.6 inches, read as a puck in 8 of the red tub's pictures)
+        why("candidate", n, xs, ys, w, h)
         if best is None or n > best[0]:
             best = (n, cx, cy, w, h, bool(ys.max() >= BOTTOM_ROW - 1))
+    if trace is not None:
+        trace.extend(sorted(seen, key=lambda b: -b["n"])[:TRACE_KEEP])
     return best
 
 
-def find_puck_array(rgb: np.ndarray, basket=None, by: str = "row") -> PuckReading | None:
+def find_puck_array(rgb: np.ndarray, basket=None, by: str = "row", trace: list | None = None) -> PuckReading | None:
     """The puck in a decoded picture, or None. `basket`: the basket finder's reading in the same picture (a BasketReading or None); blobs inside its box are the basket, not the puck. `by`: "row" for a picture taken with the claw
-    raised to 120 in the attention pose (the fit above), "width" for a quick picture with the claw down."""
+    raised to 120 in the attention pose (the fit above), "width" for a quick picture with the claw down. `trace`: a list that gets, per pass, the biggest blobs and why each was turned down (or "candidate"), for the picture log."""
     a = rgb.astype(float)
     mx, mn = a.max(2), a.min(2)
     sat = (mx - mn) / (mx + 1)
     best, relaxed = None, False
     passes = [(SAT_MIN, MIN_PX, BLOB_SAT_MEAN_MIN, BLOB_SAT_P90_MIN)] + (list(RELAXED_PASSES) if by == "width" else [])      # the relaxed pass is for the claw-down quick picture the 28 calibration pictures were taken in; the claw-120 look keeps the strict one
     for i, (sat_min, min_px, blob_mean_min, blob_p90_min) in enumerate(passes):
-        best = _best_blob(a, mx, sat, basket, by, sat_min, min_px, blob_mean_min, blob_p90_min, relaxed=i > 0)
+        sub = [] if trace is not None else None
+        best = _best_blob(a, mx, sat, basket, by, sat_min, min_px, blob_mean_min, blob_p90_min, relaxed=i > 0, trace=sub)
+        if trace is not None:
+            trace.append({"pass": i, "blobs": sub})
         if best is not None:
             relaxed = i > 0
             break
