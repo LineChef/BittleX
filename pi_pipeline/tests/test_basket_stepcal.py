@@ -72,3 +72,10 @@ def test_run_stops_when_the_puck_is_lost():
     w = _World()
     w.px = -5.0                                                    # behind him: never in view
     assert sc.run(_env(w), repeats=1, say=lambda *_: None)["ended"] == "puck_lost"
+
+
+def test_a_missed_puck_says_why():
+    diag = {"why": {"puck": [{"pass": 2, "blobs": [{"n": 24, "x": 124, "y": 99, "w": 6, "h": 6, "why": "pale (blob saturation)", "sat_mean": 0.25}]}]}, "exposure": {"mean": 92.0}}
+    line = sc.missed_why(diag)
+    assert "pale" in line and "0.25" in line and "92.0" in line
+    assert "no picture" in sc.missed_why(None)

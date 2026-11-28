@@ -66,6 +66,18 @@ def measure(kind: str, value: float, before, after) -> dict:
     return row
 
 
+def missed_why(diag) -> str:
+    """One line on why the last picture read no puck: the floor finder's biggest blobs and the rule that turned each down, and the picture's brightness."""
+    if not diag:
+        return "why: no picture, or nothing recorded for it"
+    blobs = [b for p in (diag.get("why") or {}).get("puck", []) for b in p.get("blobs", [])]
+    blobs = sorted(blobs, key=lambda b: -b.get("n", 0))[:3]
+    exp = diag.get("exposure") or {}
+    parts = [f"{b.get('w')}x{b.get('h')} px at column {b.get('x')} row {b.get('y')}: {b.get('why')}" + (f" (saturation {b['sat_mean']})" if "sat_mean" in b else "") + (f" (hue {b['hue']})" if "hue" in b else "") for b in blobs]
+    light = f"picture brightness {exp.get('mean')} of 255" if exp else "brightness unknown"
+    return "why: " + ("; ".join(parts) if parts else "no coloured blob on the floor at all") + f"; {light} (the puck reads reliably in good light, red face toward him)"
+
+
 def summarize(rows: list) -> dict:
     """Per kind and value: n, the median forward inches, its range, the median sideways inches and bearing change."""
     out: dict = {}
@@ -110,7 +122,8 @@ def run(env, repeats: int = 3, say=print, stopped=lambda: False) -> dict:
                 break
             if cur is None:
                 ended = "puck_lost"
-                say("the puck is not in view: stopping (put it about 12 inches straight ahead and run again)")
+                say("the puck is not in view: stopping (put it about 12 inches straight ahead, red face toward him, in good light, and run again)")
+                say(missed_why(getattr(env, "last_diag", None)))
                 break
             i, fix = pick_trial(queue, *cur)
             if i is None:

@@ -1333,6 +1333,7 @@ class RealEnv:
         except Exception:  # noqa: BLE001
             self._last_side = None
         diag = picture_diag(rgb, self._last_close, self._last_side, puck_why, tub_why)
+        self.last_diag = diag                                            # what the last picture read and why (the step calibration says it when the puck is missed)
         self.last_floor_puck = puck                                      # the floor finder's reading in this picture (the close alignment and the line-up's drop watch cross-check against it)
         self.last_quick = (basket, puck, tub_puck)                       # what the confirm step reads when this was its picture (`quick_confirm`)
         self.quick_hist = (getattr(self, "quick_hist", []) + [self.last_quick])[-3:]
