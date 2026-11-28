@@ -183,7 +183,8 @@ def main(argv: list | None = None) -> None:
     print(f"picks: {len(picks)}")
     for p in joined:
         c = (p.get("before") or {}).get("close") or {}
-        print(f"  {p.get('time')} walk {p.get('walk_in')} close row {c.get('base_row')} col {c.get('centre_col')} width {c.get('width_px')} tilt {p.get('tilt')} -> {p.get('outcome')}" + (f"  owner: {p['verdict']}" if p.get("verdict") else ""))
+        placed = "" if p.get("placed_in") is None else f"placed {p['placed_in']} in, {float(p.get('side_in') or 0):+} in right; "
+        print(f"  {p.get('time')} {placed}walk {p.get('walk_in')} close row {c.get('base_row')} col {c.get('centre_col')} width {c.get('width_px')} tilt {p.get('tilt')} -> {p.get('outcome')}" + (f"  owner: {p['verdict']}" if p.get("verdict") else ""))
 
 
 if __name__ == "__main__":

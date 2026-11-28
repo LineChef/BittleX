@@ -729,6 +729,35 @@ def log_pick(env, pre: dict, outcome: str, after: dict | None = None, after_back
     basket_ledger.append("picks.jsonl", {**pre, "outcome": outcome, "after": after, "after_back": after_back})
 
 
+def pick_test(env, placed_in, side_in, say=print) -> dict:
+    """The pick-up reach test (plan item 8, owner-approved 2026-11-28): with the puck placed by hand `placed_in` inches past the floor line and `side_in` to the right, one quick picture (the close reading of where it sits), pickF, one picture of the jaw,
+    and a line in the pick ledger with the placement, so the owner's verdict (g2verdict) maps the reach from real picks. He is standing at the start and the end; the caller lays him down."""
+    st = RState()
+    try:
+        env.look()
+    except Fell:
+        return {"outcome": "fell"}
+    pre = pick_before(env, RAction("pick", 0.0, "pick-up reach test"), st)
+    pre.update(placed_in=placed_in, side_in=side_in, test="pick_reach")
+    c = (pre.get("before") or {}).get("close") or {}
+    say(f"before the pick: close reading base row {c.get('base_row')}, column {c.get('centre_col')}, width {c.get('width_px')} (placed {placed_in} in ahead, {side_in:+} in to the right)")
+    if env.pick() == "fell":
+        log_pick(env, pre, "fell")
+        return {**pre, "outcome": "fell"}
+    try:
+        env.look()
+    except Fell:
+        log_pick(env, pre, "fell")
+        return {**pre, "outcome": "fell"}
+    after = basket_ledger.snapshot(env)
+    reading = env.close_reading()
+    in_jaw = reading is not None and reading.puck_sized and reading.base_row >= HELD_BASE_ROW_MIN
+    outcome = "held" if in_jaw else "not_in_jaw_picture"
+    log_pick(env, pre, outcome, after)
+    say(f"after the pick: {'the puck reads in the jaw' if in_jaw else 'no puck reads in the jaw'}" + ("" if reading is None else f" (close reading base row {reading.base_row}, column {reading.centre_col}, width {reading.width_px})"))
+    return {**pre, "outcome": outcome, "jaw": None if reading is None else {"base_row": reading.base_row, "centre_col": reading.centre_col, "width_px": reading.width_px}}
+
+
 def retrieve(env, say=print, on_step=None, first=None, announce=None) -> dict:
     """Search for the puck, walk to it and pick it up. Returns {"outcome": "retrieved" | a give-up reason | "fell", "steps": [...]}."""
     st = RState()
@@ -1447,6 +1476,9 @@ def main(argv: list | None = None) -> None:
     ap.add_argument("--show-picture", action="store_true", help="after each throw print the picture of the floor (JPEG, base64, one line) for the person running it; never saved on the Pi")
     ap.add_argument("--step-cal", action="store_true", help="no throw: the basket step calibration (behavior/basket_stepcal.py): stand up from rest and measure the forward steps, back-ups and small turns against the puck (placed about 12 inches straight ahead), then lie down")
     ap.add_argument("--repeats", type=int, default=3, help="with --step-cal: trials of each move")
+    ap.add_argument("--pick-test", action="store_true", help="no throw: the pick-up reach test (plan item 8): stand up from rest, one claw-down picture, pickF, a picture of the jaw, lie down; the pick goes to the pick ledger with where the puck was placed (--placed, --side). Give your verdict with g2verdict afterwards")
+    ap.add_argument("--placed", type=float, default=None, help="with --pick-test: inches from the claw tip at rest (the floor line) to the puck's centre, straight ahead")
+    ap.add_argument("--side", type=float, default=0.0, help="with --pick-test: inches to the right of the body line (negative = left)")
     a = ap.parse_args(argv)
     from . import ball_chase as chase
     from . import chase_pace
@@ -1481,6 +1513,16 @@ def main(argv: list | None = None) -> None:
                 print(f"LOOK {label}: basket {r['basket']} puck {r['puck']} picture asked at {r['t_s'][0]} s, answered at {r['t_s'][1]} s after the look began   (distance in, bearing deg, width px[, x, y])")
             print("LOOK merged: basket", None if basket is None else (round(basket.claw_in, 1), round(basket.bearing_deg, 1)), "puck", None if puck is None else (round(puck.claw_in, 1), round(puck.bearing_deg, 1)))
             env.lie_down()
+            return
+        if a.pick_test:
+            env.attempt = 0
+            if env.stand_up_warm() == "fell":
+                raise Fell()
+            rec = pick_test(env, a.placed, a.side, say=print)
+            if rec.get("outcome") != "fell":
+                env.lie_down()
+            print("PICK", json.dumps({k: rec.get(k) for k in ("placed_in", "side_in", "outcome", "jaw")}, default=str))
+            print("now take the puck out of the claw and say what happened: g2verdict held | beside | pushed | whiffed")
             return
         if a.step_cal:
             from . import basket_stepcal

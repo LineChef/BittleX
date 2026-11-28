@@ -164,3 +164,32 @@ def test_the_green_pass_runs_only_when_the_others_find_nothing():
     rgb[96:106, 60:68] = (80, 104, 82)                              # and a green patch elsewhere
     r = pf.find_puck_array(rgb, None, by="width")
     assert r is not None and not r.relaxed and abs(r.x - 120) < 2
+
+
+def test_the_pick_reach_test_logs_the_placement_and_the_jaw_picture():
+    held = SimpleNamespace(puck_sized=True, base_row=205, centre_col=118, width_px=60)
+    looks = []
+
+    class Env:
+        run_stamp, attempt, quick_count, _last_side = "r2", 0, 0, None
+        last_quick = (None, None, None)
+        _last_close = None
+
+        def look(self):
+            looks.append(1)
+            if len(looks) == 2:
+                self._last_close = held
+            return None, None
+
+        def tilt_now(self):
+            return (1.0, 0.5)
+
+        def pick(self):
+            return "ok"
+
+        def close_reading(self):
+            return self._last_close
+    out = br.pick_test(Env(), 2.0, -1.0, say=lambda *_: None)
+    assert out["outcome"] == "held" and out["jaw"]["base_row"] == 205 and len(looks) == 2
+    (rec,) = _lines("picks.jsonl")
+    assert rec["placed_in"] == 2.0 and rec["side_in"] == -1.0 and rec["test"] == "pick_reach" and rec["outcome"] == "held"
