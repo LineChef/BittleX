@@ -86,3 +86,20 @@ def test_he_settles_after_each_move_before_the_look():
     waits = []
     sc.run(_env(w), repeats=1, say=lambda *_: None, sleep=waits.append)
     assert waits and all(x == sc.SETTLE_S for x in waits)
+
+
+def test_a_fall_between_pictures_stops_the_run():
+    w = _World()
+    env = _env(w)
+    tilts = iter([(0.0, 0.0), (0.0, 0.0), (5.0, 85.0)])           # level after the stand-up and the first move, then on his side
+    env.tilt_now = lambda: next(tilts, (5.0, 85.0))
+    res = sc.run(env, repeats=1, say=lambda *_: None, sleep=lambda s: None)
+    assert res["ended"] == "fell" and len(res["rows"]) == 1
+
+
+def test_not_level_after_the_stand_up_runs_nothing():
+    w = _World()
+    env = _env(w)
+    env.tilt_now = lambda: (40.0, 0.0)
+    res = sc.run(env, repeats=1, say=lambda *_: None, sleep=lambda s: None)
+    assert res["ended"] == "fell" and res["rows"] == []

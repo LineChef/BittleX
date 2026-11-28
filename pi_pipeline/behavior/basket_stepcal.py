@@ -21,7 +21,8 @@ GUESS_FWD_IN_S, GUESS_BACK_IN_S = 6.0, 7.0   # generous guesses, only for choosi
 TURN_MAX_BEARING_DEG = 18.0          # a turn trial runs only when the puck would sit within this of straight ahead after it (the camera sees about 35 degrees each side, so it stays in view)
 CENTRE_DEG = 6.0                     # a forward or back trial starts only with the puck this near straight ahead
 LOST_LOOKS = 3
-SETTLE_S = 1.0                       # the wait after each move before the look: right after a back-up two pictures of the still puck read 14.5 and 10.6 inches (he was still settling, and the distance comes from the puck's row), so neither counted
+SETTLE_S = 1.0                       # the wait after each move before the look (the distance comes from the puck's row, so a body still moving reads it wrong)
+FALLEN_DEG = 30.0                    # after each move his tilt is read: more than this off level on pitch or roll and the run stops as a fall (2026-11-28: he went over between two pictures, was set back up by hand, and the run went on measuring)
 EXTRA_FIXES = 10                     # re-centring moves (not trials) at most one per trial plus this many, so a turn that keeps missing cannot loop (every back-up curves him and needs one)
 
 
@@ -94,6 +95,18 @@ def summarize(rows: list) -> dict:
     return summ
 
 
+def fallen(env) -> bool:
+    """Is he more than FALLEN_DEG off level on pitch or roll by a fresh read (`env.tilt_now()`)? False when the env cannot read it."""
+    read = getattr(env, "tilt_now", None)
+    if not callable(read):
+        return False
+    try:
+        t = read()
+    except Exception:  # noqa: BLE001
+        return False
+    return t is not None and max(abs(float(t[0])), abs(float(t[1]))) > FALLEN_DEG
+
+
 def run(env, repeats: int = 3, say=print, stopped=lambda: False, sleep=None) -> dict:
     """Run the trials on `env` (the basket run's RealEnv: `look()`, `robot.walk_scripted`, `robot.back`, `mover`). He must be standing. Returns {"ended", "rows", "moves", "summary"}."""
     import time
@@ -120,8 +133,13 @@ def run(env, repeats: int = 3, say=print, stopped=lambda: False, sleep=None) -> 
             state = env.mover.nudge(v)
         if state != "fell":
             pause(SETTLE_S)
+            if fallen(env):
+                return "fell"
         return state
     try:
+        if fallen(env):
+            say("he is not level after the stand-up: stopping")
+            return {"ended": "fell", "rows": rows, "moves": moves, "summary": {}}
         cur = read()
         while queue:
             if stopped():
@@ -149,6 +167,7 @@ def run(env, repeats: int = 3, say=print, stopped=lambda: False, sleep=None) -> 
             state = do(kind, v)
             if state == "fell":
                 ended = "fell"
+                say(f"{kind} {v:g}: he fell (or is more than {FALLEN_DEG:.0f} degrees off level): stopping")
                 break
             after = read()
             row = measure(kind, v, cur, after)
