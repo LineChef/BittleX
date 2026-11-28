@@ -1392,6 +1392,8 @@ def main(argv: list | None = None) -> None:
     ap.add_argument("--no-peek", action="store_true", help="with --circle-test: no peeks at all (the same as --peek-every 0): the tub not in the forward picture means he is still circling it (owner, 2026-11-25)")
     ap.add_argument("--laps", type=int, default=CIRCLE_TEST_LAPS_IN_A_ROW, help="with --circle-test: clean laps in a row that pass the test")
     ap.add_argument("--show-picture", action="store_true", help="after each throw print the picture of the floor (JPEG, base64, one line) for the person running it; never saved on the Pi")
+    ap.add_argument("--step-cal", action="store_true", help="no throw: the basket step calibration (behavior/basket_stepcal.py): stand up from rest and measure the forward steps, back-ups and small turns against the puck (placed about 12 inches straight ahead), then lie down")
+    ap.add_argument("--repeats", type=int, default=3, help="with --step-cal: trials of each move")
     a = ap.parse_args(argv)
     from . import ball_chase as chase
     from . import chase_pace
@@ -1426,6 +1428,19 @@ def main(argv: list | None = None) -> None:
                 print(f"LOOK {label}: basket {r['basket']} puck {r['puck']} picture asked at {r['t_s'][0]} s, answered at {r['t_s'][1]} s after the look began   (distance in, bearing deg, width px[, x, y])")
             print("LOOK merged: basket", None if basket is None else (round(basket.claw_in, 1), round(basket.bearing_deg, 1)), "puck", None if puck is None else (round(puck.claw_in, 1), round(puck.bearing_deg, 1)))
             env.lie_down()
+            return
+        if a.step_cal:
+            from . import basket_stepcal
+            env.attempt = 0
+            if env.stand_up_warm() == "fell":
+                raise Fell()
+            sc = basket_stepcal.run(env, repeats=max(1, a.repeats), say=print)
+            ok2, pct_end, _v = battery.motion_gate(link)
+            if sc["ended"] != "fell":
+                env.lie_down()
+            sc_log = write_log({"outcome": sc["ended"], "attempts": []}, {"step_cal": sc, "pack_pct_start": pct, "pack_pct_end": pct_end, "quick": env.quick_log},
+                               path=os.path.join(os.path.expanduser(LOG_DIR), time.strftime("%Y%m%d_%H%M%S") + "_step_cal.json"))
+            print("RESULT", sc["ended"], f"{len(sc['rows'])} trial(s); logged", sc_log, "; pictures kept in", os.path.join(os.path.expanduser(LOG_DIR), "pictures", env.run_stamp))
             return
         if a.circle_test:
             env.attempt = 0

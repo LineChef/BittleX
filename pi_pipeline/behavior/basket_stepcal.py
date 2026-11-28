@@ -1,0 +1,145 @@
+"""Basket step calibration (plan item 7, owner-approved 2026-11-28): how far the basket run's own moves really take G2, measured against the puck with the retrieval's claw-down quick picture.
+
+The retrieval asked forward walks of 1.5 to 6.4 inches and got 4.4 to 9.1, and back-ups of 1.6 to 4.9 and got 5 to 10, and every back-up left the puck 2 to 18 degrees to his right (22 of 22, the 2026-11-25 to 27 logs). This measures each
+move by itself: the scripted forward walk (`kwkF`, the small steps), the back-up (`kbkF`) and the mover's small turns, each read by the puck's distance and bearing in the quick picture before and after. The forward and back moves alternate,
+chosen by where the puck is, so it stays between NEAR_IN and FAR_IN, where the floor finder reads within about half an inch (the `puck-floor` calibration pictures: 8, 9, 10 and 12 inches read 8.0, 9.1, 10.3 and 12.1).
+
+Per move it logs: the forward inches (the puck's ahead distance before minus after), the sideways inches (its offset to the right, after minus before: + means he moved LEFT of it) and the bearing change. One puck cannot split a turn from a sideways shift, so the bearing change is reported as the retrieval sees it.
+
+Setup: hardwood, G2 at rest, the puck upright about 12 inches straight ahead of the claw tip, a clear foot of floor behind him. Runs only on the owner's go, hands near, through `g2basketrun --step-cal`.
+"""
+from __future__ import annotations
+
+import math
+import statistics
+
+FORWARD_S = (0.4, 0.6, 0.9, 1.2)
+BACK_S = (0.6, 1.0, 1.5)
+TURN_DEG = (8.0, -8.0, 15.0, -15.0)
+NEAR_IN, FAR_IN = 8.0, 18.0          # the puck is kept inside this band (as the floor finder reads it)
+GUESS_FWD_IN_S, GUESS_BACK_IN_S = 6.0, 7.0   # generous guesses, only for choosing a move that keeps the puck in the band
+TURN_MAX_BEARING_DEG = 18.0          # a turn trial runs only when the puck would sit within this of straight ahead after it (the camera sees about 35 degrees each side, so it stays in view)
+CENTRE_DEG = 6.0                     # a forward or back trial starts only with the puck this near straight ahead
+LOST_LOOKS = 2
+EXTRA_FIXES = 10                     # re-centring moves (not trials) at most one per trial plus this many, so a turn that keeps missing cannot loop (every back-up curves him and needs one)
+
+
+def ahead_side(d_in: float, bearing_deg: float) -> tuple[float, float]:
+    """The puck's position from the claw: (inches ahead, inches to the right)."""
+    r = math.radians(bearing_deg)
+    return d_in * math.cos(r), d_in * math.sin(r)
+
+
+def plan(repeats: int) -> list:
+    """The trials to run: (kind, value), kind "fwd" / "back" (seconds) or "turn" (degrees, + right)."""
+    out = [("fwd", s) for s in FORWARD_S for _ in range(repeats)] + [("back", s) for s in BACK_S for _ in range(repeats)]
+    return out + [("turn", t) for t in TURN_DEG for _ in range(max(1, repeats - 1))]
+
+
+def pick_trial(queue: list, d_in: float, bearing_deg: float):
+    """The next trial for a puck at `d_in` inches, `bearing_deg` off (+ right): a forward or back trial only with the puck within CENTRE_DEG of straight ahead (so each one's bearing change is its own curve, not the geometry
+    of an off-centre start) and room for it in the band; a turn trial when the puck stays within TURN_MAX_BEARING_DEG after it (a turn toward an off-centre puck re-centres it as well); else a re-centring move (not a trial).
+    Returns (index in queue or None, the move to make when it is None: ("back"/"fwd", seconds) or ("turn", degrees))."""
+    centred = abs(bearing_deg) <= CENTRE_DEG
+    for i, (kind, v) in enumerate(queue):
+        if kind == "fwd" and centred and d_in - GUESS_FWD_IN_S * v >= NEAR_IN:
+            return i, None
+        if kind == "back" and centred and d_in + GUESS_BACK_IN_S * v <= FAR_IN + 4.0:
+            return i, None
+        if kind == "turn" and abs(bearing_deg - v) <= TURN_MAX_BEARING_DEG and NEAR_IN <= d_in <= FAR_IN:
+            return i, None
+    if not centred:
+        return None, ("turn", bearing_deg)
+    if d_in < NEAR_IN + 3.0:
+        return None, ("back", 1.0)
+    return None, ("fwd", 0.9)
+
+
+def measure(kind: str, value: float, before, after) -> dict:
+    """One trial's row from the readings before and after (each (inches, bearing) or None)."""
+    row = {"kind": kind, "value": value, "before": before, "after": after, "fwd_in": None, "side_in": None, "dbearing": None}
+    if before is None or after is None:
+        return row
+    a0, s0 = ahead_side(*before)
+    a1, s1 = ahead_side(*after)
+    row.update(fwd_in=round(a0 - a1, 2), side_in=round(s1 - s0, 2), dbearing=round(after[1] - before[1], 1))
+    return row
+
+
+def summarize(rows: list) -> dict:
+    """Per kind and value: n, the median forward inches, its range, the median sideways inches and bearing change."""
+    out: dict = {}
+    for r in rows:
+        if r["fwd_in"] is None:
+            continue
+        out.setdefault(f"{r['kind']} {r['value']:g}", []).append(r)
+    summ = {}
+    for k, rs in sorted(out.items()):
+        f = [r["fwd_in"] for r in rs]
+        summ[k] = {"n": len(rs), "fwd_in_median": round(statistics.median(f), 2), "fwd_in_range": (round(min(f), 2), round(max(f), 2)),
+                   "side_in_median": round(statistics.median([r["side_in"] for r in rs]), 2), "dbearing_median": round(statistics.median([r["dbearing"] for r in rs]), 1)}
+    return summ
+
+
+def run(env, repeats: int = 3, say=print, stopped=lambda: False) -> dict:
+    """Run the trials on `env` (the basket run's RealEnv: `look()`, `robot.walk_scripted`, `robot.back`, `mover`). He must be standing. Returns {"ended", "rows", "moves", "summary"}."""
+    from .basket_run import Fell
+    queue = plan(repeats)
+    max_fixes = len(queue) + EXTRA_FIXES
+    rows, moves, ended = [], [], "done"
+
+    def read():
+        for _ in range(LOST_LOOKS):
+            _b, p = env.look()
+            if p is not None:
+                return round(float(p.claw_in), 2), round(float(p.bearing_deg), 2)
+        return None
+
+    def do(kind, v) -> str:
+        if kind == "fwd":
+            return env.robot.walk_scripted(v)
+        if kind == "back":
+            return env.robot.back(v)
+        env.mover.set_distance(12.0)
+        return env.mover.nudge(v)
+    try:
+        cur = read()
+        while queue:
+            if stopped():
+                ended = "stopped"
+                break
+            if cur is None:
+                ended = "puck_lost"
+                say("the puck is not in view: stopping (put it about 12 inches straight ahead and run again)")
+                break
+            i, fix = pick_trial(queue, *cur)
+            if i is None:
+                if len(moves) >= max_fixes:
+                    ended = "too_many_fixes"
+                    say("re-centred as often as allowed: stopping")
+                    break
+                say(f"re-centring: puck {cur[0]:.1f} in {cur[1]:+.0f} deg: {fix[0]} {fix[1]:g}")
+                moves.append({"kind": fix[0], "value": fix[1], "before": cur, "trial": False})
+                if do(*fix) == "fell":
+                    ended = "fell"
+                    break
+                cur = read()
+                continue
+            kind, v = queue.pop(i)
+            state = do(kind, v)
+            if state == "fell":
+                ended = "fell"
+                break
+            after = read()
+            row = measure(kind, v, cur, after)
+            if kind == "turn":
+                row["turn_got_gyro"] = getattr(env.robot, "last_turn_deg", None)
+            rows.append(row)
+            say(f"{kind} {v:g}: {cur} -> {after}: forward {row['fwd_in']} in, sideways {row['side_in']} in, bearing {row['dbearing']} deg")
+            cur = after
+    except Fell:
+        ended = "fell"
+    res = {"ended": ended, "rows": rows, "moves": moves, "summary": summarize(rows)}
+    for k, s in res["summary"].items():
+        say(f"SUMMARY {k}: n {s['n']}, forward {s['fwd_in_median']} in (range {s['fwd_in_range'][0]} to {s['fwd_in_range'][1]}), sideways {s['side_in_median']} in, bearing {s['dbearing_median']:+} deg")
+    return res

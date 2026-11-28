@@ -1,0 +1,74 @@
+"""The basket step calibration's planner and measurement (behavior/basket_stepcal.py), on a made-up floor."""
+from __future__ import annotations
+
+import math
+from types import SimpleNamespace
+
+from pi_pipeline.behavior import basket_stepcal as sc
+
+
+def test_measure_forward_and_sideways_signs():
+    row = sc.measure("fwd", 0.6, (12.0, 0.0), (9.0, 0.0))
+    assert row["fwd_in"] == 3.0 and row["side_in"] == 0.0
+    # he moved left: the puck now sits to his right
+    row = sc.measure("back", 1.0, (10.0, 0.0), (14.0, 10.0))
+    assert row["side_in"] > 0 and row["dbearing"] == 10.0 and row["fwd_in"] < 0
+    assert sc.measure("fwd", 0.6, None, (9.0, 0.0))["fwd_in"] is None
+
+
+def test_pick_trial_keeps_the_puck_in_the_band():
+    q = [("fwd", 1.2), ("back", 1.5)]
+    assert sc.pick_trial(q, 16.0, 0.0) == (0, None)               # room for a 1.2 s step
+    assert sc.pick_trial(q, 10.0, 0.0) == (1, None)               # too near for it: the back-up
+    assert sc.pick_trial(q, 16.0, 9.0)[1] == ("turn", 9.0)        # a step waits for the puck near straight ahead
+    assert sc.pick_trial([("turn", 8.0)], 12.0, 10.0) == (0, None)  # a turn toward an off-centre puck is a trial and re-centres it
+    i, fix = sc.pick_trial([("turn", -8.0)], 12.0, 25.0)
+    assert i is None and fix == ("turn", 25.0)
+
+
+def test_plan_counts():
+    p = sc.plan(3)
+    assert sum(k == "fwd" for k, _ in p) == 12 and sum(k == "back" for k, _ in p) == 9 and sum(k == "turn" for k, _ in p) == 8
+
+
+class _World:
+    """G2 on a floor with the puck at a point; forward walks move 5 in/s, back-ups 6 in/s with a 10 degree left curve, turns turn what is asked."""
+
+    def __init__(self):
+        self.x, self.y, self.h = 0.0, 0.0, 0.0       # G2's claw position and heading (rad, + right)
+        self.px, self.py = 13.0, 0.0                 # the puck, ahead along x
+
+    def reading(self):
+        dx, dy = self.px - self.x, self.py - self.y
+        ahead = dx * math.cos(self.h) + dy * math.sin(self.h)
+        side = -dx * math.sin(self.h) + dy * math.cos(self.h)
+        if ahead <= 1.0:
+            return None
+        return SimpleNamespace(claw_in=math.hypot(ahead, side), bearing_deg=math.degrees(math.atan2(side, ahead)))
+
+    def step(self, inches, turn_deg=0.0):
+        self.x += inches * math.cos(self.h)
+        self.y += inches * math.sin(self.h)
+        self.h += math.radians(turn_deg)
+
+
+def _env(world):
+    robot = SimpleNamespace(walk_scripted=lambda s: (world.step(5.0 * s), "ok")[1], back=lambda s: (world.step(-6.0 * s, -10.0), "ok")[1], last_turn_deg=None)
+    mover = SimpleNamespace(set_distance=lambda d: None, nudge=lambda deg: (world.step(0.0, deg), "ok")[1])
+    return SimpleNamespace(look=lambda: (None, world.reading()), robot=robot, mover=mover)
+
+
+def test_run_on_a_made_up_floor_measures_every_trial():
+    w = _World()
+    res = sc.run(_env(w), repeats=2, say=lambda *_: None)
+    assert res["ended"] == "done"
+    s = res["summary"]
+    assert abs(s["fwd 0.6"]["fwd_in_median"] - 3.0) < 0.6
+    assert s["back 1"]["dbearing_median"] > 0                     # the back-up's left curve puts the puck to his right
+    assert len(res["rows"]) == len(sc.plan(2))
+
+
+def test_run_stops_when_the_puck_is_lost():
+    w = _World()
+    w.px = -5.0                                                    # behind him: never in view
+    assert sc.run(_env(w), repeats=1, say=lambda *_: None)["ended"] == "puck_lost"
