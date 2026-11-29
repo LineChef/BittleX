@@ -111,7 +111,7 @@ BUILTIN = {
     "basket": Goal("basket", "Throw the puck into the basket", "basket", attempts=10, minutes=20.0, min_pack_pct=30, target_successes=1,
                    start_words=("basket goal", "start the basket goal", "basket shot", "start the basket shot"),
                    needs_attachment="arm", practice_words=("basket", "the basket", "throwing", "shooting"), practice_say="throwing into the basket", auto_practice=False),
-    "pickup": Goal("pickup", "Pick the puck up, over and over", "pickup", attempts=8, minutes=20.0, min_pack_pct=30, rest_between_s=1.0,
+    "pickup": Goal("pickup", "Pick the puck up", "pickup", attempts=8, minutes=20.0, min_pack_pct=30, rest_between_s=1.0,
                    start_words=("pick up drill", "pickup drill", "pick-up drill", "start the pick up drill", "start the pickup drill"),
                    needs_attachment="arm", practice_words=("picking up", "pick up", "the pick up"), practice_say="picking up the puck", auto_practice=False),
     "discover_objects": Goal("discover_objects", "Identify new objects", "discover_objects", attempts=3, minutes=10.5, min_pack_pct=40, rest_between_s=3.0,
