@@ -399,7 +399,7 @@ def test_the_reseat_is_one_eased_k_skill_that_bends_the_legs_and_comes_back_to_t
     wrote = []
     lk = _arm_link(monkeypatch, wrote)
     monkeypatch.setattr(SerialLink, "is_connected", property(lambda self: True))
-    monkeypatch.setattr(lk, "_watch_tilt", lambda seconds: [(0.0, 1.0, -20.0), (0.6, 1.0, -9.0), (1.2, 0.5, -2.0)])
+    monkeypatch.setattr(lk, "_listen_silently", lambda cap_s: _heard([(0.0, 1.0, -20.0), (0.6, 1.0, -9.0), (1.2, 0.5, -2.0)]))
     lk.last_motion_command = "kbalance"
     res = lk.reseat_eased()
     assert res and res["peak_deg"] == 20.0 and res["trace"][0] == [0.0, 1.0, -20.0]
@@ -416,17 +416,118 @@ def test_the_reseat_is_one_eased_k_skill_that_bends_the_legs_and_comes_back_to_t
     assert lk.reseat_eased() is None                                                             # only from a stand
 
 
-def test_the_eased_lie_down_keeps_the_imu_on_and_records_the_tilt_during_the_move(monkeypatch):
+def _heard(trace=(), k_at=(0.0, 2.5), interrupted=False):
+    return {"trace": list(trace), "k_at": list(k_at), "interrupted": interrupted, "ended": "interrupted" if interrupted else "echo", "silent_s": 2.5}
+
+
+def test_the_eased_lie_down_records_the_tilt_read_while_it_plays(monkeypatch):
     from pi_pipeline.link.serial_link import SerialLink
     wrote = []
     lk = _arm_link(monkeypatch, wrote)
     monkeypatch.setattr(SerialLink, "is_connected", property(lambda self: True))
     monkeypatch.setattr(kskill, "read_joints", lambda link, **kw: _legs_joints(standup.rest_pose()))
-    monkeypatch.setattr(lk, "_watch_tilt", lambda seconds: [(0.0, 1.0, -23.0), (0.6, 1.0, -60.0), (1.2, 0.5, -179.0)])
+    monkeypatch.setattr(lk, "_listen_silently", lambda cap_s: _heard([(0.0, 1.0, -23.0), (0.6, 1.0, -60.0), (1.2, 0.5, -179.0)]))
     monkeypatch.delenv("G2_REST_EASED", raising=False)
     lk.last_motion_command = "kbalance"
     assert lk._rest_eased() is True
     assert lk.last_rest_eased["peak_deg"] == 179.0 and len(lk.last_rest_eased["trace"]) == 3         # the flip is visible while the move runs
+
+
+def test_silent_eased_lie_down(monkeypatch):
+    _check_nothing_is_written_while_an_eased_move_plays(monkeypatch, "lie-down")
+
+
+def test_silent_eased_stand_up(monkeypatch):
+    _check_nothing_is_written_while_an_eased_move_plays(monkeypatch, "stand-up")
+
+
+def test_silent_eased_attention_entry(monkeypatch):
+    _check_nothing_is_written_while_an_eased_move_plays(monkeypatch, "attention entry")
+
+
+def test_silent_eased_re_seat(monkeypatch):
+    _check_nothing_is_written_while_an_eased_move_plays(monkeypatch, "re-seat")
+
+
+def _check_nothing_is_written_while_an_eased_move_plays(monkeypatch, move):
+    """2026-11-28: every eased move is a firmware behavior, and any byte on the port aborts it and the board plays its own quick up (22 of 22 lie-downs, 6 of 45 stand-ups in the
+    command log). The IMU print goes on BEFORE the skill, the K message is the last thing written until the silent wait is over, and the legs are read only after it."""
+    from pi_pipeline.link.serial_link import SerialLink
+    wrote, at_listen, reads = [], [], []
+    lk = _arm_link(monkeypatch, wrote)
+    monkeypatch.setattr(SerialLink, "is_connected", property(lambda self: True))
+    monkeypatch.delenv("G2_REST_EASED", raising=False)
+    goal = {"lie-down": standup.rest_pose(), "attention entry": standup.ATTENTION_URDF_DEG}.get(move, standup.balance_pose())
+    monkeypatch.setattr(kskill, "read_joints", lambda link, **kw: (reads.append(len(at_listen)), _legs_joints(goal))[1])
+
+    def listen(cap_s):
+        at_listen.append(list(wrote))
+        return _heard()
+    monkeypatch.setattr(lk, "_listen_silently", listen)
+    lk.imu_print_on = False
+    if move == "lie-down":
+        lk.last_motion_command = "kbalance"
+        assert lk._rest_eased() is True
+    elif move == "stand-up":
+        lk.last_motion_command = "krest"
+        lk._last_motion_t = __import__("time").monotonic()
+        assert lk._stand_up_kskill(standup) is True
+    elif move == "attention entry":
+        lk.last_motion_command = "kbalance"
+        assert lk._attention_entry_eased() is True
+    else:
+        lk.last_motion_command = "kbalance"
+        assert lk.reseat_eased() is not None
+    assert len(at_listen) == 1
+    before = at_listen[0]
+    assert before and before[-1].endswith(b"~")                                                   # the K message was the last write when the silent wait began
+    k_start = next(i for i, w in enumerate(before) if w[:1] == b"K")
+    assert all(w.strip() != b"gP" for w in before[k_start:])                                       # no gP inside or after the skill
+    if move in ("lie-down", "re-seat"):
+        assert any(w.strip() == b"gP" for w in before[:k_start])                                   # the tilt moves switch the print on BEFORE it
+    after_k = [r for r in reads if r == 0]
+    if move == "stand-up":
+        after_k = [r for r in reads[1:] if r == 0]                                                 # (the stand-up's own pose read comes before the skill is written)
+    assert not after_k                                                                             # no leg read while the skill plays
+
+
+def test_the_silent_wait_ends_on_the_completion_echo_and_flags_the_boards_own_up(monkeypatch):
+    from pi_pipeline.link import serial_link
+    from pi_pipeline.link.serial_link import SerialLink
+    lk = SerialLink("/dev/null")
+
+    class Ser:
+        in_waiting = 0
+    lk._ser = Ser()
+    clock = [0.0]
+    monkeypatch.setattr(serial_link.time, "monotonic", lambda: clock[0])
+    monkeypatch.setattr(serial_link.time, "sleep", lambda s: clock.__setitem__(0, clock[0] + s))
+    script = {}
+
+    def other():
+        return script.pop(round(clock[0], 2), [])
+    monkeypatch.setattr(lk, "poll_imu", lambda: [])
+    monkeypatch.setattr(lk, "pop_other", other)
+    script.update({0.0: ["K"], 2.0: ["K"]})                                                         # taken at once, finished at 2 s
+    h = lk._listen_silently(7.0)
+    assert h["ended"] == "echo" and not h["interrupted"] and 1.9 <= h["silent_s"] <= 2.1
+    clock[0] = 0.0
+    script.clear()
+    script.update({0.0: ["K", "up", "K"]})                                                          # aborted: the board's own up between the echoes
+    h = lk._listen_silently(7.0)
+    assert h["ended"] == "interrupted" and h["interrupted"] and h["silent_s"] < 0.1
+    clock[0] = 0.0
+    script.clear()
+    script.update({0.0: ["K", "K"]})                                                                # two echoes at once are not the completion: keep quiet to the cap
+    h = lk._listen_silently(3.0)
+    assert h["ended"] == "cap" and h["silent_s"] >= 3.0
+
+
+def test_an_eased_skill_is_logged_as_the_pis_own_move(monkeypatch, tmp_path):
+    from pi_pipeline.link import command_log
+    monkeypatch.setattr(command_log, "_last_skill_t", None)
+    command_log.sent("K lie-down (120 bytes)")
+    assert command_log.foreign_skill("up") is False                                                  # the board's echo right after it is not a move it started itself
 
 
 def test_with_the_gyro_on_by_default_the_rise_does_not_turn_it_off_afterwards(monkeypatch):

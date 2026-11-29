@@ -62,6 +62,10 @@ GYRO_GAIT_GAP_S = float(os.environ.get("G2_GYRO_GAIT_GAP_S", "0.3") or 0.3)
 # board echoes its completion token `k`: background toggles (gP, gp, gb, gB) wait and go out when it ends, background reads (P, j, ?) are dropped, a motion command goes through at once (it ends the
 # skill on purpose). 0 turns it off (G2_SKILL_QUIET_S=0).
 SKILL_QUIET_S = float(os.environ.get("G2_SKILL_QUIET_S", "10") or 0)
+# The eased K skills (the stand-up, the lie-down, the attention-pose entry, the re-seat) are behaviors too: `_play_eased` writes nothing while one plays.
+EASED_PRINT_GAP_S = 0.1        # the IMU print is switched on this long BEFORE an eased skill that records the tilt (a `gP` during it aborts it)
+EASED_ECHO_MIN_S = 0.5         # a second `K` echo this long after the skill was written is its completion (the first comes as the board takes it)
+EASED_READS_AFTER_S = 1.5      # after the silent wait, at least this long is left for the leg reads that confirm the pose
 _QUIET_TOGGLES = ("gP", "gp", "gb", "gB")
 _QUIET_READS = ("P", "j", "?")
 
@@ -566,22 +570,62 @@ class SerialLink:
         except Exception:  # noqa: BLE001
             return None
 
-    def _watch_tilt(self, seconds: float) -> list:
-        """(seconds since the call, pitch deg, roll deg) from the IMU print for `seconds` (the print is switched on first). The legs are not polled meanwhile: a `j` read stops the print, which is why the first eased
-        lie-down (2026-11-19) left no tilt for the whole move. Never raises; [] when no frames arrive."""
-        out = []
+    def _play_eased(self, data: bytes, kind: str, cap_s: float, *, tilt: bool = False) -> dict:
+        """Play one eased K skill (the stand-up, the lie-down, the attention-pose entry, the re-seat) and write NOTHING to the board while it plays.
+        Every eased move is a firmware behavior (kskill payloads have a negative period). The firmware aborts a behavior as soon as any byte reaches the serial port (skill.h `perform`) and plays its own
+        quick `up` in its place (reaction.h), which is the firmware stand-up the eased stand-up rule forbids (docs/hardware/arm-skills.md). Until 2026-11-28 the Pi's own `gP` right after the lie-down and its `j`
+        reads from 1.5 s did exactly that: 250 of 253 eased lie-downs never reached the rest pose, and in the command log the board played `up` on 22 of 22 lie-downs and 6 of 45 stand-ups.
+        `tilt`: the IMU print is switched on BEFORE the skill (never during it) and its frames are read passively. The skill is logged in the command log, so the board's echo is not taken for a move it started itself.
+        Returns `_listen_silently`'s dict; an interrupted move is logged and written as an `eased_interrupted` motion event."""
+        from . import kskill
+        if tilt and not self.imu_print_on:
+            self._write_pose("gP")
+            self.imu_print_on = True
+            time.sleep(EASED_PRINT_GAP_S)
+        if hasattr(self._ser, "in_waiting"):                 # a real port: forget what was printed before the skill, so its echoes are counted from here
+            self.poll_imu()
+            self.pop_other()
+        kskill.write_chunked(self._ser.write, data, time.sleep)
+        self._ser.flush()
+        command_log.sent(f"K {kind} ({len(data)} bytes)")
+        heard = self._listen_silently(cap_s)
+        if heard.get("interrupted"):
+            log.warning("eased %s: the board aborted it and played its own up (echoes at %s s)", kind, heard.get("k_at"))
+            motion_events.write("eased_interrupted", kind=kind, k_at=heard.get("k_at"), silent_s=heard.get("silent_s"))
+        return heard
+
+    def _listen_silently(self, cap_s: float) -> dict:
+        """What the board prints while an eased K skill plays, read without writing anything. Ends at the board's completion echo (a second `K`, at least EASED_ECHO_MIN_S after the skill was written),
+        at an `up` after the first `K` (the skill was aborted and the board's own stand-up was played), or after `cap_s`.
+        Returns {"trace": [(s, pitch deg, roll deg)], "k_at": [s of each `K`], "interrupted": bool, "ended": "echo" | "interrupted" | "cap", "silent_s": s}. Never raises."""
+        out = {"trace": [], "k_at": [], "interrupted": False, "ended": "cap", "silent_s": 0.0}
+        if not hasattr(self._ser, "in_waiting"):             # not a real port (a test's fake): nothing to read
+            return out
+        t0 = time.monotonic()
         try:
             from ..gait.imu_parse import parse_imu_line
-            self._ser.write(b"gP\n")
-            t0 = time.monotonic()
-            while time.monotonic() - t0 < seconds:
+            while time.monotonic() - t0 < cap_s:
+                now = round(time.monotonic() - t0, 2)
                 for line in self.poll_imu():
                     r = parse_imu_line(line)
                     if r is not None:
-                        out.append((round(time.monotonic() - t0, 2), round(math.degrees(r[1]), 1), round(math.degrees(r[0]), 1)))
+                        out["trace"].append((now, round(math.degrees(r[1]), 1), round(math.degrees(r[0]), 1)))
+                for ln in self.pop_other():
+                    s = ln.strip()
+                    if s == "K":
+                        out["k_at"].append(now)
+                    elif s == "up" and out["k_at"]:
+                        out["interrupted"] = True
+                if out["interrupted"] and len(out["k_at"]) >= 2:
+                    out["ended"] = "interrupted"
+                    break
+                if len(out["k_at"]) >= 2 and out["k_at"][-1] >= EASED_ECHO_MIN_S:
+                    out["ended"] = "echo"
+                    break
                 time.sleep(0.05)
         except Exception:  # noqa: BLE001
-            log.debug("tilt watch failed", exc_info=True)
+            log.debug("listening to an eased skill failed", exc_info=True)
+        out["silent_s"] = round(time.monotonic() - t0, 2)
         return out
 
     @staticmethod
@@ -634,12 +678,12 @@ class SerialLink:
                 frames.append(f)
             speed = int(motion_feel.get("RESEAT_SPEED"))
             data = kskill.message(kskill.behavior_payload(frames, [speed] * n, [0] * n))
-            kskill.write_chunked(self._ser.write, data, time.sleep)
-            self._ser.flush()
-            trace = self._watch_tilt(kskill.play_seconds(n * 0.25, n) + 1.0)
+            heard = self._play_eased(data, "re-seat", kskill.play_seconds(n * 0.25, n) + 1.0, tilt=True)
+            trace = heard["trace"]
             summary = self._trace_summary(trace)
+            summary["echo"] = {k: heard[k] for k in ("k_at", "ended", "silent_s", "interrupted")}
             self.last_motion_command, self._last_motion_t = "kbalance", time.monotonic()
-            motion_events.write("reseat", peak_deg=summary["peak_deg"], frames=len(trace))
+            motion_events.write("reseat", peak_deg=summary["peak_deg"], frames=len(trace), echo=summary["echo"])
             log.info("legs re-seated without lying down (peak tilt %s deg)", summary["peak_deg"])
             return summary
         except Exception as e:  # noqa: BLE001
@@ -673,12 +717,10 @@ class SerialLink:
             from . import kskill
             goal = list(standup.rest_pose())
             data = kskill.message(kskill.entry_payload(start, goal, steps=int(motion_feel.get("REST_STEPS")), speed_raw=int(motion_feel.get("REST_SPEED"))))
-            kskill.write_chunked(self._ser.write, data, time.sleep)
-            self._ser.flush()
-            watch = float(motion_feel.get("REST_WATCH_S"))
-            trace = self._watch_tilt(watch) if watch > 0 else []              # the first seconds: the tilt, no leg polling (a `j` read stops the IMU print)
-            waited, reached, jr, silent = watch, False, None, 0
-            limit = motion_feel.get("REST_WAIT_S")
+            heard = self._play_eased(data, "lie-down", float(motion_feel.get("REST_WATCH_S")), tilt=True)     # silent while it plays (the tilt read passively), the legs polled only after
+            trace = heard["trace"]
+            waited, reached, jr, silent = heard["silent_s"], False, None, 0
+            limit = max(motion_feel.get("REST_WAIT_S"), waited + EASED_READS_AFTER_S)
             while waited < limit:
                 time.sleep(kskill.POLL_S)
                 waited += kskill.POLL_S + 0.25
@@ -696,7 +738,8 @@ class SerialLink:
             else:
                 log.info("the rest pose was reached after about %.1f s", waited)
             self.last_motion_command, self._last_motion_t = "krest", time.monotonic()
-            ev = {"outcome": "reached" if reached else "left_to_finish", "from": last, "waited_s": round(waited, 1), "peak_deg": self.last_rest_eased["peak_deg"], "tilt": self.last_rest_eased["trace"][:8]}
+            ev = {"outcome": "reached" if reached else "left_to_finish", "from": last, "waited_s": round(waited, 1), "peak_deg": self.last_rest_eased["peak_deg"], "tilt": self.last_rest_eased["trace"][:8],
+                  "echo": {k: heard[k] for k in ("k_at", "ended", "silent_s", "interrupted")}}
             motion_events.write("rest_eased", **ev)
             return True
         except Exception as e:  # noqa: BLE001  -- fall back to the firmware krest
@@ -726,10 +769,9 @@ class SerialLink:
             from . import kskill
             goal = list(standup.ATTENTION_URDF_DEG)
             data = kskill.message(kskill.entry_payload(start, goal, steps=int(motion_feel.get("ATT_ENTRY_STEPS")), speed_raw=int(motion_feel.get("ATT_ENTRY_SPEED"))))
-            kskill.write_chunked(self._ser.write, data, time.sleep)
-            self._ser.flush()
-            waited, reached, jr, silent = 0.0, False, None, 0
-            limit = motion_feel.get("ATT_ENTRY_WAIT_S")
+            heard = self._play_eased(data, "attention entry", float(motion_feel.get("ATT_ENTRY_SILENT_MAX_S")))     # silent while it plays, the legs polled only after
+            waited, reached, jr, silent = heard["silent_s"], False, None, 0
+            limit = max(motion_feel.get("ATT_ENTRY_WAIT_S"), waited + EASED_READS_AFTER_S)
             gyro_before = self.gyro_state
             while waited < limit:
                 time.sleep(kskill.POLL_S)
@@ -751,7 +793,8 @@ class SerialLink:
                 log.info("the attention pose was reached after about %.1f s", waited)
             self.last_motion_command, self._last_motion_t = "kcalib", time.monotonic()
             log.info("moved into the attention pose as an eased K skill (%d bytes)", len(data))
-            ev = {"outcome": "reached" if reached else "left_to_finish", "from": last, "waited_s": round(waited, 1), "gyro_state_before": gyro_before}
+            ev = {"outcome": "reached" if reached else "left_to_finish", "from": last, "waited_s": round(waited, 1), "gyro_state_before": gyro_before,
+                  "echo": {k: heard[k] for k in ("k_at", "ended", "silent_s", "interrupted")}}
             self._note_leg_position("attention_entry", goal, jr, ev)
             motion_events.write("attention_entry", **ev)
             return True
@@ -865,11 +908,11 @@ class SerialLink:
             if gyro:
                 self._write_pose("gB")
                 time.sleep(0.05)
-            kskill.write_chunked(self._ser.write, data, time.sleep)          # in short pieces: a long burst can overflow the board's input while it is busy
-            self._ser.flush()
+            heard = self._play_eased(data, "stand-up", float(t["wait_s"]))  # silent while the board plays the rise (a `j` read at 1.5 s cut 6 of 45 rises short into the firmware's own up), the legs polled only after
+            ev["echo"] = {k: heard[k] for k in ("k_at", "ended", "silent_s", "interrupted")}
             goal = standup.balance_pose()
-            waited, reached, jr, silent = 0.0, False, None, 0
-            limit = max(t["wait_s"] * 2.0, 6.0)
+            waited, reached, jr, silent = heard["silent_s"], False, None, 0
+            limit = max(t["wait_s"] * 2.0, 6.0, waited + EASED_READS_AFTER_S)
             ev["gyro_state_before"] = self.gyro_state
             while waited < limit:                                            # until the board reports the stand pose (not a fixed time: the Pi once moved on while the board was still rising, 2026-11-08)
                 time.sleep(kskill.POLL_S)

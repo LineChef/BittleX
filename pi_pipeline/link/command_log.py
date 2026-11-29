@@ -96,8 +96,8 @@ def sent(command: str, source: str | None = None) -> None:
     c = (command or "").strip()
     if not c or _is_stream(c):
         return
-    if c[:1] == "k" or c == "d":
-        _last_skill_t = time.monotonic()                  # the board prints the skill's name when it starts it: a name with no recent Pi skill is not ours
+    if c[:1] in ("k", "K") or c == "d":
+        _last_skill_t = time.monotonic()                  # the board prints the skill's name when it starts it: a name with no recent Pi skill is not ours (`K ...`: an eased K skill, logged by its kind)
     try:
         _append({"t": time.strftime("%Y-%m-%d %H:%M:%S"), "dir": "pi", "cmd": c[:80], "source": source or _caller(), "origin": origin()})
     except Exception:  # noqa: BLE001

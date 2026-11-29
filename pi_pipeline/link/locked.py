@@ -62,6 +62,14 @@ class LockedLink:
         with self._lock:
             return self._link.play_data_skill(message)
 
+    def reseat_eased(self):
+        """The sag re-seat (an eased K skill) under the lock like any send: no other thread may write to the board while it plays (any byte aborts it and the board plays its own up)."""
+        fn = getattr(self._link, "reseat_eased", None)
+        if fn is None:
+            return None                                  # a link without it (a mock): the caller lies him down as before
+        with self._lock:
+            return fn()
+
     def __getattr__(self, name):
         """Everything else (the quiet-after-a-skill state `_quiet_active` and `_end_quiet`, `connect`, ...) is read through from the wrapped link, as the class promised ("pass-through otherwise"). Never for the wrapper's own fields."""
         if name in ("_link", "_lock") or name.startswith("__"):

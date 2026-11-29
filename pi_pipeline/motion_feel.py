@@ -37,6 +37,7 @@ ATT_ENTRY_STEPS = 6        # how many stages the move is cut into. More = smooth
 ATT_ENTRY_SPEED = 10       # how fast each stage moves. BIGGER = faster. 10 is gentle.
 ATT_ENTRY_WAIT_S = 7.0     # the longest the Pi waits for the legs to read as in the attention pose (3 s was too short: the wait ended with the move still playing).
 ATT_ENTRY_SILENT_WAIT_S = 3.0  # the wait for the attention pose when the board does not answer pose reads (the move normally takes 2 to 5 s): no waiting out ATT_ENTRY_WAIT_S for a reply that never comes.
+ATT_ENTRY_SILENT_MAX_S = 5.0   # (2026-11-28) the longest the Pi writes NOTHING while the move plays (it ends sooner on the board's completion echo); any byte during it aborts the move and the board plays its own quick up. The legs are read only after.
 
 # 1 the lie-down from a standing pose (the eased skill; owner, 2026-11-19: four lie-downs from a rolled or sagging stand flipped him, within a second of the firmware `krest`, which drops every joint at once at full speed)
 REST_EASED = 1             # 1 = a lie-down from a stand, the attention pose or a sit is an eased K skill. 0 = the firmware `krest` as before. A fallen body always gets the plain rest.
@@ -44,7 +45,7 @@ REST_STEPS = 8             # how many stages the lie-down is cut into. More = sm
 REST_SPEED = 8             # how fast each stage moves. BIGGER = faster. The attention-pose entry uses 10 (gentle); the lie-down is gentler.
 REST_WAIT_S = 7.0          # the longest the Pi waits for the legs to read as in the rest pose.
 REST_SILENT_WAIT_S = 3.0   # the wait when the board does not answer pose reads.
-REST_WATCH_S = 3.0         # (2026-11-19) the first seconds of the eased lie-down are spent reading the IMU, not polling the legs (`j` stops the IMU print: the first run had no tilt for the whole move); the trace goes in the motion events and the lie-down log
+REST_WATCH_S = 7.0         # (2026-11-28) the longest the Pi writes NOTHING while the eased lie-down plays (it ends sooner on the board's completion echo); the IMU is switched on before the move and read passively, the trace goes in the motion events and the lie-down log. Was 3.0 with a `gP` sent at the start, which aborted the move: the board played its own quick up on 22 of 22 lie-downs.
 REST_RELAX_SETTLE_S = 2.0  # (2026-11-20) how long every session-end rest waits after the pose reads as rest and before the servos are relaxed (`d`). `j` reports the commanded angles, so the pose reads as rest as soon as the board has been told to go there, while the legs are still arriving: `d` three seconds after `krest` let go of them part-way and they ended in odd places (the owner saw it after every arm skill run, where the lie-down is the firmware's own `krest`). 0 = relax at once, as before.
 RESEAT_STEPS = 10          # a re-seat of the legs without lying down: how many stages
 RESEAT_SPEED = 10          # ... how fast each stage moves (bigger = faster)
