@@ -371,3 +371,38 @@ def test_the_default_reask_asks_again_at_the_first_port_timeout_so_a_dropped_req
     c._open()
     t[0] = 0.0
     assert c._grab_one() is not None and cam.invokes == 2 and t[0] <= 1.6, (cam.invokes, t[0])
+
+
+def test_the_camera_port_polls_fast_so_a_dropped_request_is_asked_again_at_reask_s_and_a_line_in_pieces_is_put_together():
+    """2026-11-29: the port waited up to 1 s per read, so "asking again" came at 1.5 or 3 s (6 times in a basket run) for a picture that takes 0.3 s; it polls every PORT_POLL_S now and keeps the pieces of a long line."""
+    from pi_pipeline.vision import snapshot
+    assert snapshot.PORT_POLL_S <= 0.2
+    jpeg = make_jpeg([115.0] * 1024)
+    t = [0.0]
+    line = b'{"type": 1, "name": "INVOKE", "code": 0, "data": {"count": 1, "image": "' + base64.b64encode(jpeg) + b'", "boxes": []}}\n'
+
+    class Cam:
+        def __init__(self):
+            self.invokes, self.pieces = 0, []
+
+        def reset_input_buffer(self):
+            self.pieces = []
+
+        def write(self, b):
+            if b.startswith(b"AT+INVOKE"):
+                self.invokes += 1
+                if self.invokes >= 2:                                                           # the first request is dropped
+                    half = len(line) // 2
+                    self.pieces = [line[:half], line[half:]]                                    # the answer comes in two reads
+
+        def readline(self):
+            if self.pieces:
+                t[0] += 0.05
+                return self.pieces.pop(0)
+            t[0] += snapshot.PORT_POLL_S                                                        # a read that times out takes the poll time
+            return b""
+    cam = Cam()
+    c = CameraSnapshotter("x", exposure_check=False, serial_factory=lambda: cam, sleep=lambda s: None, clock=lambda: t[0], idle_close_s=0, timeout_s=8.0, reask_s=0.9, click=False)
+    c._open()
+    t[0] = 0.0
+    assert c._grab_one() is not None and cam.invokes == 2 and t[0] < 1.3          # asked again at 0.9 s (it was 1.5 s), the two pieces made one picture, answered by about 1 s

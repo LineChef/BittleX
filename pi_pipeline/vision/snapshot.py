@@ -109,6 +109,7 @@ def exposure_score(s: ExposureStats) -> float:
 
 
 BRIGHTEN_TARGET = 100.0
+PORT_POLL_S = 0.1                        # the camera port's read timeout: a re-ask for a dropped request is checked this often (the port waited up to 1 s per read, so "asking again" came at 1.5 or 3 s: 6 times in the 2026-11-29 basket run, each a 1.5 to 3 s wait for a picture that takes 0.3 s)
 LIFT_BELOW = 85.0                        # frames darker than this are lifted in software (a mean-54 dim-room frame shows far more detail
                                          # lifted to ~100; compared by eye 2026-10-05)
 
@@ -194,7 +195,7 @@ class CameraSnapshotter:
             return
         if self._factory is None:
             import serial
-            self._factory = lambda: serial.Serial(self._port, self._baud, timeout=1)
+            self._factory = lambda: serial.Serial(self._port, self._baud, timeout=PORT_POLL_S)
         self._ser = self._factory()
         self._sleep(2.5)                                  # opening the port resets the module: let it boot
         self._ser.reset_input_buffer()
@@ -270,14 +271,19 @@ class CameraSnapshotter:
         deadline = t0 + self._timeout_s
         reask_at = t0 + self._reask_s if 0 < self._reask_s < self._timeout_s else None
         heard = []                                                        # what came in that was not a picture: (length, start), for the log when none does
+        buf = b""                                                         # the port polls every PORT_POLL_S, so a long line comes in pieces: kept until its newline
         while self._clock() < deadline:
             if reask_at is not None and self._clock() >= reask_at:
                 reask_at = self._clock() + self._reask_s                  # and again every reask_s until the timeout (a normal answer takes 0.5 s)
                 log.info("camera: no answer after %.1f s: asking again", self._clock() - t0)
                 self._ser.write(_ONE_SHOT)                               # the buffer is not cleared: a late answer to an earlier request still counts
-            raw = self._ser.readline()
-            if not raw:
+            chunk = self._ser.readline()
+            if not chunk:
                 continue
+            buf += chunk
+            if not buf.endswith(b"\n"):
+                continue                                                  # part of a line: the rest comes with the next reads
+            raw, buf = buf, b""
             snap = parse_invoke_line(raw.decode("utf-8", "replace"), self._labels)
             if snap is None and len(heard) < 6:
                 heard.append((len(raw), raw[:60].decode("utf-8", "replace")))

@@ -62,15 +62,19 @@ def test_the_decisions_for_distance_bearing_and_the_buffer():
             assert not (a.kind == "forward" and d - a.value < bl.BUFFER_IN + bl.CLOSE_MARGIN_IN), (d, b, a)    # a step forward never ends inside the buffer
 
 
-def test_the_pivot_scan_runs_up_to_a_full_circle_and_gives_up_and_a_found_basket_resets_it():
+def test_the_search_for_the_tub_is_a_pivot_scan_round_then_an_arc_scan_round_to_his_right_and_repeats():
     st = bl.LineupState()
-    n = int(bl.SCAN_MAX_DEG // bl.SCAN_STEP_DEG)
-    kinds = [bl.next_action(None, st).kind for _ in range(n + 1)]
-    assert n == 16 and kinds[:n] == ["scan"] * n and kinds[n] == "give_up"                                     # 16 x 54 degrees asked (864): about 45 each really, two full circles
+    acts = [bl.next_action(None, st) for _ in range(bl.SEARCH_MAX_STEPS + 1)]
+    kinds = [a.kind for a in acts]
+    p = bl.SEARCH_PHASE_STEPS
+    assert p == 4 and bl.SEARCH_MAX_STEPS == 32 and kinds[-1] == "give_up"
+    assert kinds[:p] == ["scan"] * p and kinds[p:2 * p] == ["arc"] * p and kinds[2 * p:3 * p] == ["scan"] * p       # 4 pivot steps (about 180 degrees), 4 arc steps (about 180), then the pivot scan again
+    assert all(a.value > 0 for a in acts[:-1])                                                                   # all to his right (owner, 2026-11-29: it is almost always on his right after a pick-up)
+    assert acts[p].value == bl.ARC_SCAN_DEG and acts[0].value == bl.SCAN_STEP_DEG
     st = bl.LineupState()
     bl.next_action(None, st)
     bl.next_action(Read(16.0, 0.0), st)
-    assert st.scanned_deg == 0.0
+    assert st.scanned_deg == 0.0 and st.scan_steps == 0                                                          # a found basket resets the search
 
 
 def test_a_whole_line_up_in_a_simulated_room_never_bumps_the_basket_and_ends_aligned():
@@ -84,6 +88,9 @@ def test_a_whole_line_up_in_a_simulated_room_never_bumps_the_basket_and_ends_ali
         def scan(self, deg):
             self.scans += 1
             self.visible = self.scans >= self.need
+
+        def arc(self, deg):                                              # an arc scan step looks round as well
+            self.scan(deg)
 
         def pivot(self, deg):
             self.b -= deg
@@ -206,8 +213,10 @@ def test_after_a_back_up_he_squares_up_to_the_tub_before_walking_forward():
     assert back.kind == "back" and st.backed
     a = bl.next_action(NS(claw_in=22.0, bearing_deg=12.0), st)                                       # backed up, now too far and 12 degrees off: a small turn first
     assert a.kind == "nudge" and a.value == 12.0 and "re-align" in a.why and st.backed
-    a = bl.next_action(NS(claw_in=22.0, bearing_deg=-24.0), st)                                      # 24 degrees off: a pivot
-    assert a.kind == "pivot" and a.value < 0                                                         # (the line-up already pivots at 18 degrees or more)
+    a = bl.next_action(NS(claw_in=22.0, bearing_deg=-30.0), st)                                      # 30 degrees off: a pivot
+    assert a.kind == "pivot" and a.value < 0
+    a = bl.next_action(NS(claw_in=22.0, bearing_deg=-24.0), st)                                      # 24 degrees off (18 to 27): a timed turn of its bearing, not a whole 27 degree pivot cycle (2026-11-29)
+    assert a.kind == "nudge" and a.value == -24.0
     a = bl.next_action(NS(claw_in=22.0, bearing_deg=2.0), st)                                        # squared up: now the walk forward
     assert a.kind == "forward" and not st.backed
     st2 = bl.LineupState()                                                                           # no back-up first: a small bearing error does not stop the walk
