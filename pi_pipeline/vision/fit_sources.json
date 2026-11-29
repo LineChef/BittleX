@@ -13,9 +13,6 @@
    "basket-puck/shot_008",
    "basket-puck/shot_009",
    "basket-puck/shot_010",
-   "basket-puck/shot_011",
-   "basket-puck/shot_013",
-   "basket-puck/shot_014",
    "basket-puck/shot_015",
    "basket-puck/shot_016",
    "basket-puck/shot_017",
@@ -27,7 +24,7 @@
    "basket-puck/shot_026",
    "basket-puck/shot_027"
   ],
-  "note": "2026-11-29: shot_011, shot_013 and shot_014 (the 20 inch pictures) are the ones the 8 inch fit leaned on; the 4 to 16 inch pictures of that day disagree with them. Check `g2_cal_audit.py refit` with and without them before changing the constants."
+  "note": "2026-11-29: the three 20 inch pictures (taken in dim light, not reliable) were moved to the recognition set tub_far_dim_light and are not in this fit. The fit is the 8 inch pictures of 2026-11-26 and the 4 to 16 inch series of 2026-11-29."
  },
  "tub_claw_raised": {
   "constants": "pi_pipeline/vision/basket_finder.py BLUE_K, BLUE_C",

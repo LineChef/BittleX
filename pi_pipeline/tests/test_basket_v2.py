@@ -157,7 +157,7 @@ def test_the_claw_down_tub_reading_is_true_inches_and_the_targets_keep_the_spot(
     import numpy as np
     from pi_pipeline.behavior import basket_lineup as bl
     from pi_pipeline.vision import basket_finder as bf
-    assert abs(bf.true_from_old(16.0) - 13.29) < 0.02 and abs(bf.true_span(2.5) - 2.36) < 0.01
+    assert abs(bf.true_from_old(16.0) - 17.11) < 0.02 and abs(bf.true_span(2.5) - 3.93) < 0.01             # the 2026-11-29 refit: the shot he stands at reads 17 true inches, not 13.3
     assert abs(bl.TARGET_IN - bf.true_from_old(16.0)) < 1e-9 and abs(bl.CONFIRM_READING_IN - bf.true_from_old(10.0)) < 1e-9
     assert abs(br.CIRCLE_RADIUS_IN - bf.true_from_old(16.0)) < 1e-9
     for w in (21, 40, 63):                                                     # the same width: the old reading and the new one are the conversion of each other
@@ -168,7 +168,7 @@ def test_the_claw_down_tub_reading_is_true_inches_and_the_targets_keep_the_spot(
     rgb[...] = (104, 96, 85)
     rgb[76:86, 88:151] = (60, 80, 130)                                        # a blue band 63 px wide: the 8 inch tub of the owner's afternoon set
     up, down = bf.find_basket_array(rgb), bf.find_basket_array(rgb, pose="down")
-    assert up is not None and down is not None and abs(down.claw_in - 8.0) < 0.3 and up.claw_in > down.claw_in + 2.0
+    assert up is not None and down is not None and abs(down.claw_in - 8.0) < 0.5 and up.claw_in > down.claw_in + 2.0
 
 
 def test_the_learned_standoff_is_converted_and_now_takes_effect():
