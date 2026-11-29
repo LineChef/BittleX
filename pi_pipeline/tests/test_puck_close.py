@@ -203,3 +203,26 @@ def test_the_close_look_turns_toward_a_puck_beside_the_claw_instead_of_backing_u
     assert len(e.mover.moves) == 1 and e.mover.moves[0][0] == "nudge" and e.mover.moves[0][1] > 20.0 and e.looks == 2
     e = E([None, None, None], [pc.SidePuck("L", 300, 10)] * 3)                                    # still beside the claw after the allowed turns: the pick goes on
     assert br.close_align(e, br.RState(), say=lambda s: None) == "tries" and all(m[1] < 0 for m in e.mover.moves) and len(e.mover.moves) == br.CLOSE_ALIGN_TRIES
+
+
+def test_a_held_puck_that_the_floor_finder_also_reads_is_still_held():
+    """2026-11-29, the pick-up drill's fourth pick: the puck sat in the jaw (close reading row 211, 59 px wide) and the floor picture read it too, as a puck 0.0 in out, so the pick was called missed and he backed off from a puck he was holding."""
+    from pi_pipeline.tests.test_basket_run import P
+    e = Sim(pc.CloseReading(57, 30, 211, 118), [{"ok": True}], puck_after=[(8.0, 0.0)])
+    e.w.puck = (8.0, 0.0)
+    real_look, real_pick = e.look, e.pick
+    state = {"picked": False}
+
+    def pick():
+        r = real_pick()
+        state["picked"] = True
+        return r
+
+    def look():
+        b, p = real_look()
+        return (b, P(0.5, -13.0)) if state["picked"] else (b, p)                  # the floor finder reads the puck in the jaw as one on the floor
+    e.pick, e.look = pick, look
+    r = br.retrieve(e, say=lambda s: None, first=(None, P(8.0, 0.0)))
+    assert r["outcome"] == "retrieved" and e.picks == 1
+    assert any("jaw picture shows it held" in s["why"] for s in r["steps"] if s["action"] == "picked_check")
+    assert not any(b == br.HELD_CHECK_BACK_IN for b in e.backs)               # no back-up to look for a puck he is holding

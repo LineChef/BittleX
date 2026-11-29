@@ -770,11 +770,15 @@ def watch_for_drop(env):
     return look
 
 
+def jaw_shows_puck(reading) -> bool:
+    """Does this close (jaw) picture show a puck held in the claw: puck-sized, or at v2 a wider one held high in the jaw, with its base at row HELD_BASE_ROW_MIN or lower and centred."""
+    wide_ok = approach_version() == "v2" and reading is not None and HELD_WIDTH_PX[0] <= reading.width_px <= HELD_WIDTH_PX[1]
+    return bool(reading is not None and (reading.puck_sized or wide_ok) and reading.base_row >= HELD_BASE_ROW_MIN and abs(reading.col_err_px) <= 2 * 10)
+
+
 def held_check(env) -> str:
     """After the pick-up: "held" when the picture just taken shows a puck-sized blob in the jaw (base row HELD_BASE_ROW_MIN or lower), "not_held" when the puck is seen on the floor after a short back-up, else "held" (nothing seen anywhere: 2026-11-27 run, two misses read as picked up because a puck beside the claw is cropped out of the frame, and one held puck read as a big blob at the bottom centre). "fell" when the back-up ends in a fall."""
-    reading = env.close_reading()
-    wide_ok = approach_version() == "v2" and reading is not None and HELD_WIDTH_PX[0] <= reading.width_px <= HELD_WIDTH_PX[1]
-    if reading is not None and (reading.puck_sized or wide_ok) and reading.base_row >= HELD_BASE_ROW_MIN and abs(reading.col_err_px) <= 2 * 10:
+    if jaw_shows_puck(env.close_reading()):
         return "held"
     if env.mover.back(HELD_CHECK_BACK_IN) == "fell":
         return "fell"
@@ -893,7 +897,9 @@ def retrieve(env, say=print, on_step=None, first=None, announce=None) -> dict:
             note = "puck gone from the floor" if gone else "puck still on the floor"
             after_pick = basket_ledger.snapshot(env)
             held = None
-            if gone and close_align_on() and hasattr(env, "close_reading"):
+            if not gone and close_align_on() and hasattr(env, "close_reading") and jaw_shows_puck(env.close_reading()):
+                gone, held, note = True, "held", "the floor finder still reads a puck, but the jaw picture shows it held: it is the puck in the claw"      # 2026-11-29: the fourth pick of the drill was held (row 211, 59 px) and called still in front because the floor finder read the puck in the jaw as one on the floor
+            if gone and held is None and close_align_on() and hasattr(env, "close_reading"):
                 held = held_check(env)
                 if held == "fell":
                     log_pick(env, pre, "fell", after_pick)
