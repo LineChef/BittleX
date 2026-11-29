@@ -38,6 +38,7 @@ Most used
 - `g2ledger`: what each basket move and pick-up really did, with your verdicts
 - `g2basketrun --pick-test --placed 1`: one pick-up reach trial, the puck placed by hand
 - `g2basketrun --step-cal --turns-only`: measure the small turns, the puck 15 in ahead
+- `g2basketrun --step-cal --back-only`: which back-up gait goes straight back, the puck 15 in ahead
 - `g2lastrun`: what the newest run did, and whether the board took a script
 - `g2video sheet CLIP`: contact sheet of a clip's frames (Mac only, no download)
 - `g2poseedit start`: begin a pose-editing session (then `set`, `save`, `end`)

@@ -106,6 +106,7 @@ SEARCH_ORDER = "claw_scan"     # the claw look first: it sees the most for the l
 # The 3-point turn (user, 2026-11-01): back up while turning one way, then walk forward while turning the OPPOSITE way (as a car does), so he comes round in less room than a spot turn
 # (a wall close ahead, or a search turn near things). Wall turns use it (user, 2026-11-01: the hardware test works); search turns use it when SEARCH_ORDER is three_point_turn or claw_three_point, which the goal can try.
 THREE_POINT_BACK_S = 1.2       # the backing-up half
+BACK_MIX_SHARE = float(os.environ.get("G2_BACK_MIX_SHARE", "0.3") or 0.3)   # the share of a mixed back-up (variant "F+L" / "F+R") played as the turning gait; measurement only, 2026-11-29
 THREE_POINT_BACK_TOKEN = {"right": "kbkR", "left": "kbkL"}      # the firmware's backward-turning gaits; which way each rotates the body is what the test measures
 NO_WALL_TURN_BALL_IN = 12.0    # the ball this close: a wall reading never turns him away (no 3-point turn, no plain turn), it only stops him walking closer (user, 2026-11-01:
                                # the false wall readings come with the ball close, low in the picture, and a big turn there loses the ball or runs into it)
@@ -685,7 +686,7 @@ class Robot(Protocol):
     def walk(self, seconds: float) -> str: ...
     # optional: def walk_scripted(self, seconds: float) -> str   (Petoi's kwkF walk; a robot without it walks the dialing-in steps with walk())
     def turn(self, degrees: float, seconds: float, stop_deg: float = 0.0) -> str: ...
-    def back(self, seconds: float) -> str: ...
+    def back(self, seconds: float) -> str: ...      # (SerialRobot.back also takes an optional `variant`, used only by the back-up measurement)
     def punt(self) -> str: ...
     def battery_ok(self) -> bool: ...
     # optional: def claw_pose(self, pan: float, lift: float) -> str   (a robot without it never gets a claw look)
@@ -1801,10 +1802,29 @@ class SerialRobot:
             self.last_turn_signed = (1 if right else -1) * self.last_turn_deg
         return state
 
-    def back(self, seconds: float) -> str:
+    def back(self, seconds: float, variant: str | None = None) -> str:
+        """Back up for `seconds`. `variant` (None or "F": the plain `kbkF`, as every caller has always had) is only for the back-up measurement (`basket_stepcal --back-only`, 2026-11-29): backing up turns him left
+        by 3 to 12 degrees a move, and the firmware's `kbkL` / `kbkR` turn while they go back. "L" / "R" play that gait for the whole time; "F+L" / "F+R" play `kbkF` and then the turning gait for BACK_MIX_SHARE of the time
+        (the yaw of both parts is added into `last_drift_deg`)."""
         if self.stand_up() == "fell":
             return "fell"
-        return self._skill("kbkF", seconds)
+        v = (variant or "F").upper()
+        if v == "F":
+            return self._skill("kbkF", seconds)
+        if v in ("L", "R"):
+            return self._skill("kbk" + v, seconds)
+        if v in ("F+L", "F+R"):
+            share = min(0.95, max(0.05, BACK_MIX_SHARE))
+            state = self._skill("kbkF", seconds * (1.0 - share))
+            if state == "fell":
+                return state
+            d1 = self.last_drift_deg
+            state = self._skill("kbk" + v[-1], seconds * share)
+            d2 = self.last_drift_deg
+            if d1 is not None or d2 is not None:
+                self.last_drift_deg = (d1 or 0.0) + (d2 or 0.0)
+            return state
+        raise ValueError(f"unknown back-up variant {variant!r}")
 
     def three_point_turn(self, degrees: float, back_s: float, forward_s: float) -> str:
         """Back up while turning one way, then walk forward turning the OPPOSITE way, and he ends up facing `degrees` (+ = right) round (user, 2026-11-01: the forward half is the one that

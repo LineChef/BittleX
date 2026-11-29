@@ -15,6 +15,7 @@ import statistics
 
 FORWARD_S = (0.4, 0.6, 0.9, 1.2)
 BACK_S = (0.6, 1.0, 1.5)
+BACK_VARIANTS = ("F", "L", "R", "F+L", "F+R")   # `--back-only` (2026-11-29): the plain `kbkF`, the firmware's turning back gaits `kbkL` / `kbkR`, and `kbkF` then a share of the turning gait (SerialRobot.back)
 TURN_DEG = (5.0, -5.0, 10.0, -10.0)   # TIMED walking-arc pulses (the mover's `arc`: degrees / its measured 9.5 deg/s, no gyro stop). The gyro-stopped small turn ran a right turn of 8 for 13 s to its cap (the gyro counted 0.1 degrees) and walked him onto the puck, 2026-11-28
 NEAR_IN, FAR_IN = 10.0, 20.0         # the puck is kept inside this band (as the floor finder reads it): inside about 8 inches its distance reads wrong (1 inch reads 3.2), and on 2026-11-28 the turns' forward creep put it at 5.6 to 8 for most trials
 GUESS_FWD_IN_S, GUESS_BACK_IN_S = 6.0, 7.0   # generous guesses, only for choosing a move that keeps the puck in the band
@@ -32,9 +33,17 @@ def ahead_side(d_in: float, bearing_deg: float) -> tuple[float, float]:
     return d_in * math.cos(r), d_in * math.sin(r)
 
 
-def plan(repeats: int, kinds: str = "all") -> list:
+def base_kind(kind: str) -> str:
+    """"back:L" -> "back": the trial kind without its back-up variant."""
+    return kind.split(":", 1)[0]
+
+
+def plan(repeats: int, kinds: str = "all", variants=BACK_VARIANTS) -> list:
     """The trials to run: (kind, value), kind "fwd" / "back" (seconds) or "turn" (degrees, + right). `kinds`: "all" (steps, back-ups, then turns) or "turns" (turns only, `repeats` of each: the 2026-11-28 runs measured the steps
-    and back-ups but only four turns, and the turn's real share of the ask decides whether retrieval version 2 beats version 1 on the made-up floor)."""
+    and back-ups but only four turns, and the turn's real share of the ask decides whether retrieval version 2 beats version 1 on the made-up floor) or "back" (back-ups only, `repeats` rounds of every variant at
+    every duration, the variants interleaved so a drifting floor or battery does not favour one; kind "back:F" / "back:L" / ... carries the variant)."""
+    if kinds == "back":
+        return [(f"back:{var}", s) for _ in range(repeats) for var in variants for s in BACK_S]
     if kinds == "turns":
         return [("turn", t) for t in TURN_DEG for _ in range(repeats)]
     out = [("fwd", s) for s in FORWARD_S for _ in range(repeats)] + [("back", s) for s in BACK_S for _ in range(repeats)]
@@ -46,12 +55,13 @@ def pick_trial(queue: list, d_in: float, bearing_deg: float):
     of an off-centre start) and room for it in the band; a turn trial when the puck stays within TURN_MAX_BEARING_DEG after it (a turn toward an off-centre puck re-centres it as well); else a re-centring move (not a trial).
     Returns (index in queue or None, the move to make when it is None: ("back"/"fwd", seconds) or ("turn", degrees))."""
     centred = abs(bearing_deg) <= CENTRE_DEG
-    for i, (kind, v) in enumerate(queue):
+    for i, (kind_full, v) in enumerate(queue):
+        kind = base_kind(kind_full)
         if kind == "fwd" and centred and d_in - GUESS_FWD_IN_S * v >= NEAR_IN:
             return i, None
         if kind == "back" and centred and d_in + GUESS_BACK_IN_S * v <= FAR_IN + 4.0:
             return i, None
-        if kind == "turn" and abs(bearing_deg - v) <= TURN_MAX_BEARING_DEG and NEAR_IN <= d_in <= FAR_IN and not any(k in ("fwd", "back") for k, _v in queue):
+        if kind == "turn" and abs(bearing_deg - v) <= TURN_MAX_BEARING_DEG and NEAR_IN <= d_in <= FAR_IN and not any(base_kind(k) in ("fwd", "back") for k, _v in queue):
             return i, None                                               # turns last: their forward creep (1 to 3 inches a pulse) must not spoil the step measurements
     if not centred and d_in < NEAR_IN + 2.0:
         return None, ("back", 1.0)                                       # near and off to the side: back off first (a turn creeps forward)
@@ -62,9 +72,10 @@ def pick_trial(queue: list, d_in: float, bearing_deg: float):
     return None, ("fwd", 0.9)
 
 
-def measure(kind: str, value: float, before, after) -> dict:
-    """One trial's row from the readings before and after (each (inches, bearing) or None)."""
-    row = {"kind": kind, "value": value, "before": before, "after": after, "fwd_in": None, "side_in": None, "dbearing": None}
+def measure(kind: str, value: float, before, after, yaw_deg=None) -> dict:
+    """One trial's row from the readings before and after (each (inches, bearing) or None). `yaw_deg`: the board's signed yaw change over the move (`last_drift_deg`; its sign is the board's, so the turn trials'
+    own yaw sets which way is left), None when the move did not read it."""
+    row = {"kind": kind, "value": value, "before": before, "after": after, "fwd_in": None, "side_in": None, "dbearing": None, "yaw_deg": None if yaw_deg is None else round(float(yaw_deg), 1)}
     if before is None or after is None:
         return row
     a0, s0 = ahead_side(*before)
@@ -97,6 +108,9 @@ def summarize(rows: list) -> dict:
         f = [r["fwd_in"] for r in rs]
         summ[k] = {"n": len(rs), "fwd_in_median": round(statistics.median(f), 2), "fwd_in_range": (round(min(f), 2), round(max(f), 2)),
                    "side_in_median": round(statistics.median([r["side_in"] for r in rs]), 2), "dbearing_median": round(statistics.median([r["dbearing"] for r in rs]), 1)}
+        yaws = [r["yaw_deg"] for r in rs if r.get("yaw_deg") is not None]
+        if yaws:
+            summ[k]["yaw_deg_median"] = round(statistics.median(yaws), 1)
     return summ
 
 
@@ -112,13 +126,13 @@ def fallen(env) -> bool:
     return t is not None and max(abs(float(t[0])), abs(float(t[1]))) > FALLEN_DEG
 
 
-def run(env, repeats: int = 3, say=print, stopped=lambda: False, sleep=None, kinds: str = "all") -> dict:
+def run(env, repeats: int = 3, say=print, stopped=lambda: False, sleep=None, kinds: str = "all", variants=BACK_VARIANTS) -> dict:
     """Run the trials on `env` (the basket run's RealEnv: `look()`, `robot.walk_scripted`, `robot.back`, `mover`). He must be standing. Returns {"ended", "rows", "moves", "summary"}."""
     import time
     from .basket_run import Fell
     pause = time.sleep if sleep is None else sleep
-    queue = plan(repeats, kinds)
-    max_fixes = len(queue) + EXTRA_FIXES
+    queue = plan(repeats, kinds, variants)
+    max_fixes = (2 if kinds == "back" else 1) * len(queue) + EXTRA_FIXES      # a back-up curves him, so almost every back-up trial needs a re-centring move
     rows, moves, ended = [], [], "done"
 
     def read():
@@ -128,11 +142,13 @@ def run(env, repeats: int = 3, say=print, stopped=lambda: False, sleep=None, kin
                 return round(float(p.claw_in), 2), round(float(p.bearing_deg), 2)
         return None
 
-    def do(kind, v) -> str:
+    def do(kind_full, v) -> str:
+        kind = base_kind(kind_full)
+        variant = kind_full.partition(":")[2]
         if kind == "fwd":
             state = env.robot.walk_scripted(v)
         elif kind == "back":
-            state = env.robot.back(v)
+            state = env.robot.back(v, variant=variant) if variant not in ("", "F") else env.robot.back(v)
         else:
             state = env.mover.arc(v)
         if state != "fell":
@@ -168,21 +184,25 @@ def run(env, repeats: int = 3, say=print, stopped=lambda: False, sleep=None, kin
                 cur = read()
                 continue
             kind, v = queue.pop(i)
+            try:
+                env.robot.last_drift_deg = None                          # so a move that reads no yaw does not report the one before it
+            except Exception:  # noqa: BLE001
+                pass
             state = do(kind, v)
             if state == "fell":
                 ended = "fell"
                 say(f"{kind} {v:g}: he fell (or is more than {FALLEN_DEG:.0f} degrees off level): stopping")
                 break
             after = read()
-            row = measure(kind, v, cur, after)
+            row = measure(kind, v, cur, after, getattr(env.robot, "last_drift_deg", None))
             if kind == "turn":
                 row["turn_got_gyro"] = getattr(env.robot, "last_turn_deg", None)
             rows.append(row)
-            say(f"{kind} {v:g}: {cur} -> {after}: forward {row['fwd_in']} in, sideways {row['side_in']} in, bearing {row['dbearing']} deg")
+            say(f"{kind} {v:g}: {cur} -> {after}: forward {row['fwd_in']} in, sideways {row['side_in']} in, bearing {row['dbearing']} deg" + (f", body yaw {row['yaw_deg']:+} deg" if row.get("yaw_deg") is not None else ""))
             cur = after
     except Fell:
         ended = "fell"
     res = {"ended": ended, "rows": rows, "moves": moves, "summary": summarize(rows)}
     for k, s in res["summary"].items():
-        say(f"SUMMARY {k}: n {s['n']}, forward {s['fwd_in_median']} in (range {s['fwd_in_range'][0]} to {s['fwd_in_range'][1]}), sideways {s['side_in_median']} in, bearing {s['dbearing_median']:+} deg")
+        say(f"SUMMARY {k}: n {s['n']}, forward {s['fwd_in_median']} in (range {s['fwd_in_range'][0]} to {s['fwd_in_range'][1]}), sideways {s['side_in_median']} in, bearing {s['dbearing_median']:+} deg" + (f", body yaw {s['yaw_deg_median']:+} deg" if "yaw_deg_median" in s else ""))
     return res

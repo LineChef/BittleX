@@ -1571,3 +1571,22 @@ def test_a_ball_still_out_of_reach_after_the_steps_is_not_punched_he_steps_more_
     p3 = bc.ChasePlanner()
     kinds3 = [p3.decide(reading(5.5, 2)).kind for _ in range(bc.NUDGES_BEFORE_PUNT + 1)]
     assert kinds3[-1] == "punt"                                                            # switched off: punches anyway, as before
+
+
+def test_the_back_up_variants_play_the_firmware_back_gaits_and_add_the_yaw(monkeypatch):
+    """2026-11-29: `back(seconds, variant)` is for the back-up measurement. None and "F" are the plain kbkF every caller has always had; "L" / "R" the turning gaits; "F+L" / "F+R" play kbkF and then the turning gait."""
+    class FakeLink:
+        def __init__(self): self.sent = []
+        def send(self, c, read_reply=False, settle=0.0): self.sent.append(c); return ""
+        def poll_imu(self): return []
+    def toks(variant):
+        lk = FakeLink()
+        r = bc.SerialRobot(lk, sleep=lambda s: None, clock=iter(np.arange(0, 100, 0.2)).__next__)
+        assert (r.back(0.6) if variant is None else r.back(0.6, variant)) == "ok"
+        return [c for c in lk.sent if c.startswith("k") and c != "kbalance"]
+    assert toks(None) == ["kbkF"] and toks("F") == ["kbkF"]
+    assert toks("L") == ["kbkL"] and toks("R") == ["kbkR"]
+    assert toks("F+L") == ["kbkF", "kbkL"] and toks("F+R") == ["kbkF", "kbkR"]
+    import pytest
+    with pytest.raises(ValueError):
+        toks("X")

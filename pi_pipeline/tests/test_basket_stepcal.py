@@ -113,3 +113,42 @@ def test_a_turns_only_calibration_runs_only_the_timed_turns():
     w = _World()
     res = sc.run(_env(w), repeats=2, say=lambda *_: None, sleep=lambda s: None, kinds="turns")
     assert res["ended"] == "done" and {r["kind"] for r in res["rows"]} == {"turn"} and len(res["rows"]) == 8
+
+
+def test_a_back_only_plan_interleaves_every_variant_at_every_duration():
+    p = sc.plan(2, "back")
+    assert len(p) == 2 * len(sc.BACK_VARIANTS) * len(sc.BACK_S)
+    assert all(sc.base_kind(k) == "back" for k, _v in p)
+    assert [k for k, _v in p[:len(sc.BACK_VARIANTS) * len(sc.BACK_S)]][:3] == ["back:F"] * 3          # a round runs every variant in turn, each at the three durations
+    assert {k for k, _v in p} == {f"back:{v}" for v in sc.BACK_VARIANTS}
+    assert sc.plan(1, "back", ("F", "R")) == [("back:F", 0.6), ("back:F", 1.0), ("back:F", 1.5), ("back:R", 0.6), ("back:R", 1.0), ("back:R", 1.5)]
+
+
+def test_the_back_only_run_passes_the_variant_and_logs_the_signed_body_yaw():
+    w = _World()
+    calls = []
+    robot = SimpleNamespace(walk_scripted=lambda s: (w.step(5.0 * s), "ok")[1], last_turn_deg=None, last_drift_deg=None)
+
+    def back(s, variant=None):
+        calls.append(variant)
+        turn = {None: -10.0, "L": 6.0, "R": -14.0}.get(variant, 0.0)        # a made-up gait: plain curves left (yaw +), L less, R more
+        w.step(-6.0 * s, turn)
+        robot.last_drift_deg = -turn
+        return "ok"
+    robot.back = back
+    env = SimpleNamespace(look=lambda: (None, w.reading()), robot=robot, mover=SimpleNamespace(set_distance=lambda d: None, arc=lambda deg: (w.step(0.0, deg), "ok")[1]))
+    res = sc.run(env, repeats=1, say=lambda *_: None, sleep=lambda s: None, kinds="back", variants=("F", "L", "R"))
+    assert res["ended"] == "done" and len(res["rows"]) == 9
+    assert {r["kind"] for r in res["rows"]} == {"back:F", "back:L", "back:R"}
+    assert None in calls and "L" in calls and "R" in calls                            # the plain one is called without a variant, as every other caller does
+    assert all(r["yaw_deg"] is not None for r in res["rows"])
+    s = res["summary"]
+    assert s["back:F 1"]["yaw_deg_median"] == 10.0 and s["back:L 1"]["yaw_deg_median"] == -6.0 and s["back:R 1"]["yaw_deg_median"] == 14.0
+
+
+def test_a_move_that_reads_no_yaw_does_not_report_the_one_before():
+    w = _World()
+    env = _env(w)
+    env.robot.last_drift_deg = 99.0
+    res = sc.run(env, repeats=1, say=lambda *_: None, sleep=lambda s: None, kinds="turns")
+    assert all(r["yaw_deg"] is None for r in res["rows"])
