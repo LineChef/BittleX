@@ -406,3 +406,21 @@ def test_the_camera_port_polls_fast_so_a_dropped_request_is_asked_again_at_reask
     c._open()
     t[0] = 0.0
     assert c._grab_one() is not None and cam.invokes == 2 and t[0] < 1.3          # asked again at 0.9 s (it was 1.5 s), the two pieces made one picture, answered by about 1 s
+
+
+def test_a_caller_can_shorten_the_stillness_wait_for_quick_pictures():
+    """2026-11-29 run 1: after the round start's pick-up he was still swaying after the whole 6 s wait and the first two quick pictures took 6.8 s each; the basket's quick pictures now wait at most QUICK_STILL_S."""
+    import io
+
+    from PIL import Image
+
+    from pi_pipeline.vision import snapshot as sn
+    b = io.BytesIO()
+    Image.new("RGB", (16, 16), (90, 90, 90)).save(b, "JPEG")
+    asked = []
+    c = sn.CameraSnapshotter("x", exposure_check=False, wait_still=lambda *a: asked.append(a), click=False, idle_close_s=0)
+    c._open = lambda: None
+    c._grab_one = lambda: sn.Snapshot(b.getvalue(), 16, 16, [])
+    assert c.snapshot() is not None and asked == [()]                                          # the waiter's own 6 s by default
+    c.still_timeout_s = 2.0
+    assert c.snapshot() is not None and asked == [(), (2.0,)]

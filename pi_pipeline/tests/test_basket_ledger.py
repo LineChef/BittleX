@@ -233,3 +233,13 @@ def test_the_green_band_reads_a_puck_inside_the_blue_tub_low_in_it_and_not_a_spe
     assert pf.find_puck_in_tub_array(_tub_picture((120, 89), size=(14, 3)), tub) is None        # a thin green speck right under the rim: the far wall through the plastic
     red_tub = SimpleNamespace(**{**vars(tub), "blue": False})
     assert pf.find_puck_in_tub_array(_tub_picture((120, 108)), red_tub) is None                  # the old red-taped tub keeps the spread test only
+
+
+def test_a_saturated_speck_right_under_the_rim_is_not_a_puck_inside_but_the_same_blob_lower_down_is():
+    """2026-11-29 run 2: a 3 by 6 px speck 22 percent of the way from the rim to the base (the far wall through the clear plastic) was read as a puck inside the empty tub in two pictures, in the same place, and called a make; the real pucks inside sit 52 percent or more of the way down."""
+    tub = SimpleNamespace(left=88, right=151, rim_row=85.0, base_row=119.0, height_px=8, width_px=64, blue=True)
+    assert pf.INSIDE_MIN_DEPTH == 0.35
+    speck = _tub_picture((120, 91), size=(8, 6), puck_rgb=(200, 90, 60))                    # 6 rows down, 18 percent of the 34 row depth
+    assert pf.find_puck_in_tub_array(speck, tub) is None
+    low = _tub_picture((120, 108), size=(8, 6), puck_rgb=(200, 90, 60))                     # 68 percent of the way down
+    assert pf.find_puck_in_tub_array(low, tub) is not None

@@ -162,6 +162,7 @@ class CameraSnapshotter:
         self._sensor_opt, self._ae_bump, self._timeout_s = sensor_opt, ae_bump, timeout_s
         self._factory, self._sleep, self._clock = serial_factory, sleep, clock
         self._reask_s = reask_s                            # (0.9, was 1.5: the camera port's readline waits up to 1 s, so the first check came at 2 to 2.5 s and 13 pictures in two drill trials took 2.95 s instead of 0.47 s, 2026-11-27; a normal answer takes 0.5 s, so a check at about 1 s re-asks only a dropped request) no picture this long after a request: ask once more (the module drops the first request after a pause, and the second answers in about half a second: a full 8 s wait per picture left G2 standing 21 s in one look, 2026-11-25); 0 = never re-ask
+        self.still_timeout_s: float | None = None          # a caller that takes quick pictures between moves sets how long the stillness wait may last (None: the waiter's own 6 s)
         self._wait_still = wait_still                       # optional callable() -> bool | None: wait until G2's body has stopped swaying (the IMU), right before the shot
         self._ser = None
         self._lock = threading.Lock()
@@ -391,7 +392,7 @@ class CameraSnapshotter:
                     self._meter()
                 if self._wait_still is not None:
                     try:
-                        self._wait_still()
+                        self._wait_still(self.still_timeout_s) if self.still_timeout_s else self._wait_still()
                     except Exception:  # noqa: BLE001 -- never stop a picture
                         log.debug("wait for stillness failed", exc_info=True)
                 snap = self._grab_one()

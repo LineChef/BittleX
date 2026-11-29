@@ -460,12 +460,13 @@ def test_the_claw_look_waits_eight_seconds_for_a_picture_and_the_quick_looks_fou
     env.looker = Looker()
     env._picture_wait(br.AFTER_PICTURE_TIMEOUT_S)
     assert env.looker._cam._timeout_s == 8.0                                                         # the claw look: its right-hand picture was lost with 4 s on 2026-11-25
-    env._picture_wait(br.QUICK_PICTURE_TIMEOUT_S)
-    assert env.looker._cam._timeout_s == 4.0
+    assert env.looker._cam.still_timeout_s is None                                                   # the claw look keeps the waiter's own stillness wait
+    env._picture_wait(br.QUICK_PICTURE_TIMEOUT_S, br.QUICK_STILL_S)
+    assert env.looker._cam._timeout_s == 4.0 and env.looker._cam.still_timeout_s == 2.0               # the quick looks wait at most 2 s for the body to be still (2026-11-29: 6 s standing after the pick-up)
     import inspect
     assert "_picture_wait(AFTER_PICTURE_TIMEOUT_S)" in inspect.getsource(br.RealEnv.after_throw)
     assert "_picture_wait(AFTER_PICTURE_TIMEOUT_S)" in inspect.getsource(br.RealEnv.confirm_look)
-    assert "_picture_wait(QUICK_PICTURE_TIMEOUT_S)" in inspect.getsource(br.RealEnv._quick)
+    assert "_picture_wait(QUICK_PICTURE_TIMEOUT_S, QUICK_STILL_S)" in inspect.getsource(br.RealEnv._quick)
 
 
 def test_a_puck_shaped_blob_seen_with_the_tub_out_of_view_near_it_is_a_puck_and_only_a_wide_thin_one_is_the_tape():

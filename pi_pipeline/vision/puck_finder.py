@@ -354,6 +354,8 @@ def find_puck_in_tub_array(rgb: np.ndarray, basket) -> PuckInTub | None:
         cx, cy = float(xs.mean()), float(ys.mean())
         if not in_footprint(basket, cx, cy):
             continue
+        if (cy - float(basket.rim_row)) / max(float(basket.base_row) - float(basket.rim_row), 1.0) < INSIDE_MIN_DEPTH:
+            continue                                                       # right under the rim: the far wall and the baseboard through the clear plastic (2026-11-29 run 2: a 3 by 6 px speck 22 percent of the way down was read as a puck inside the empty tub twice, the same place both times, and called a make)
         bw, bh = int(xs.max() - xs.min() + 1), int(ys.max() - ys.min() + 1)
         tape = float(getattr(basket, "width_px", 0) or 0)
         if min(bw, bh) < INSIDE_MIN_SIDE_PX or not INSIDE_ASPECT[0] <= bw / bh <= INSIDE_ASPECT[1]:
@@ -380,6 +382,7 @@ INSIDE_GREEN_SAT, INSIDE_GREEN_MIN_PX = 0.10, 20     # the green pass inside the
 # On the run pictures it also read small green specks right under the rim (24 to 32 px, 9 to 24 percent of the way from the rim to the base: the far wall and baseboard through the plastic) with no puck in the tub; the real ones were 96 to
 # 183 px and 52 to 82 percent of the way down. So a blob needs INSIDE_GREEN_AREA_K times the tape's width squared in pixels (about 80 at 8 inches) and its centre INSIDE_GREEN_MIN_DEPTH of the way down.
 INSIDE_GREEN_AREA_K, INSIDE_GREEN_MIN_DEPTH = 0.02, 0.35
+INSIDE_MIN_DEPTH = 0.35      # every blob read as a puck inside the tub is at least this far (of the way from the rim to the base) down: the 11 real ones in the 2026-11-26 and 2026-11-29 calibration pictures sit at 0.52 to 0.87, the 5 false ones of the 2026-11-29 runs at 0.22 to 0.27
 
 
 def _green_in_tub(rgb: np.ndarray, basket, win: np.ndarray):
