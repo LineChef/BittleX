@@ -686,8 +686,12 @@ class BehaviorDriver:
         if self.chirper is not None:
             self.chirper.fired(now)
             steps.append((0.0, Effect(EffectKind.CHIRP, ChirpMood.HIT, why)))
-        steps += [(0.3, Effect(EffectKind.SKILL, "kbkF", "hit: back up")),
-                  (0.3 + self.HIT_BACK_S, Effect(EffectKind.SKILL, "kbalance", "hit: stop backing up")),
+        from ..gait import back_straight
+        t = 0.3
+        for token, secs in back_straight.plan(self.HIT_BACK_S):                    # the same back-up as every mode (the plain kbkF unless the straightening switch is on)
+            steps.append((t, Effect(EffectKind.SKILL, token, "hit: back up")))
+            t += secs
+        steps += [(0.3 + self.HIT_BACK_S, Effect(EffectKind.SKILL, "kbalance", "hit: stop backing up")),
                   (0.3 + self.HIT_BACK_S + 0.5, Effect(EffectKind.TURN, UrgentTurn(rad), "hit: turn around"))]
         self._choreo.start("hit", steps, now=now)
         self._hit_until = now + 0.3 + self.HIT_BACK_S + 0.5 + 9.0             # no new reaction until the turn-around should be done

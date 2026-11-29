@@ -106,7 +106,6 @@ SEARCH_ORDER = "claw_scan"     # the claw look first: it sees the most for the l
 # The 3-point turn (user, 2026-11-01): back up while turning one way, then walk forward while turning the OPPOSITE way (as a car does), so he comes round in less room than a spot turn
 # (a wall close ahead, or a search turn near things). Wall turns use it (user, 2026-11-01: the hardware test works); search turns use it when SEARCH_ORDER is three_point_turn or claw_three_point, which the goal can try.
 THREE_POINT_BACK_S = 1.2       # the backing-up half
-BACK_MIX_SHARE = float(os.environ.get("G2_BACK_MIX_SHARE", "0.3") or 0.3)   # the share of a mixed back-up (variant "F+L" / "F+R") played as the turning gait; measurement only, 2026-11-29
 THREE_POINT_BACK_TOKEN = {"right": "kbkR", "left": "kbkL"}      # the firmware's backward-turning gaits; which way each rotates the body is what the test measures
 NO_WALL_TURN_BALL_IN = 12.0    # the ball this close: a wall reading never turns him away (no 3-point turn, no plain turn), it only stops him walking closer (user, 2026-11-01:
                                # the false wall readings come with the ball close, low in the picture, and a big turn there loses the ball or runs into it)
@@ -1803,28 +1802,27 @@ class SerialRobot:
         return state
 
     def back(self, seconds: float, variant: str | None = None) -> str:
-        """Back up for `seconds`. `variant` (None or "F": the plain `kbkF`, as every caller has always had) is only for the back-up measurement (`basket_stepcal --back-only`, 2026-11-29): backing up turns him left
-        by 3 to 12 degrees a move, and the firmware's `kbkL` / `kbkR` turn while they go back. "L" / "R" play that gait for the whole time; "F+L" / "F+R" play `kbkF` and then the turning gait for BACK_MIX_SHARE of the time
-        (the yaw of both parts is added into `last_drift_deg`)."""
+        """Back up for `seconds`: the gaits of `gait.back_straight.plan(seconds, variant)`, one after another (the plain `kbkF` unless the straightening switch G2_BACK_STRAIGHT is on or a variant is asked for; the variants
+        are for the back-up measurement and `g2backtry`). The board's yaw change over all the gaits is added into `last_drift_deg`."""
+        from ..gait import back_straight
+        gaits = back_straight.plan(seconds, variant)
         if self.stand_up() == "fell":
             return "fell"
-        v = (variant or "F").upper()
-        if v == "F":
-            return self._skill("kbkF", seconds)
-        if v in ("L", "R"):
-            return self._skill("kbk" + v, seconds)
-        if v in ("F+L", "F+R"):
-            share = min(0.95, max(0.05, BACK_MIX_SHARE))
-            state = self._skill("kbkF", seconds * (1.0 - share))
+        total, state = None, "ok"
+        for token, secs in gaits:
+            state = self._skill(token, secs)
             if state == "fell":
                 return state
-            d1 = self.last_drift_deg
-            state = self._skill("kbk" + v[-1], seconds * share)
-            d2 = self.last_drift_deg
-            if d1 is not None or d2 is not None:
-                self.last_drift_deg = (d1 or 0.0) + (d2 or 0.0)
-            return state
-        raise ValueError(f"unknown back-up variant {variant!r}")
+            d = self.last_drift_deg
+            if d is not None:
+                total = (total or 0.0) + d
+        if len(gaits) > 1 and total is not None:
+            self.last_drift_deg = total
+        return state
+
+    def back_straight(self, seconds: float) -> str:
+        """The straightening back-up (kbkF then kbkL), whether or not the switch is on: the skill to call when a straight back-up matters."""
+        return self.back(seconds, variant="S")
 
     def three_point_turn(self, degrees: float, back_s: float, forward_s: float) -> str:
         """Back up while turning one way, then walk forward turning the OPPOSITE way, and he ends up facing `degrees` (+ = right) round (user, 2026-11-01: the forward half is the one that

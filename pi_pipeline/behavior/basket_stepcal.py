@@ -152,7 +152,7 @@ def run(env, repeats: int = 3, say=print, stopped=lambda: False, sleep=None, kin
         if kind == "fwd":
             state = env.robot.walk_scripted(v)
         elif kind == "back":
-            state = env.robot.back(v, variant=variant) if variant not in ("", "F") else env.robot.back(v)
+            state = env.robot.back(v, variant=variant) if variant else env.robot.back(v)       # "back:F" asks for the plain kbkF by name, so the straightening switch cannot change a measurement of it
         else:
             state = env.mover.arc(v)
         if state != "fell":

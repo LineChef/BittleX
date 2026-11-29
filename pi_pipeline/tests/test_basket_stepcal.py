@@ -131,7 +131,7 @@ def test_the_back_only_run_passes_the_variant_and_logs_the_signed_body_yaw():
 
     def back(s, variant=None):
         calls.append(variant)
-        turn = {None: -10.0, "L": 6.0, "R": -14.0}.get(variant, 0.0)        # a made-up gait: plain curves left (yaw +), L less, R more
+        turn = {None: -10.0, "F": -10.0, "L": 6.0, "R": -14.0}.get(variant, 0.0)        # a made-up gait: plain curves left (yaw +), L less, R more
         w.step(-6.0 * s, turn)
         robot.last_drift_deg = -turn
         return "ok"
@@ -140,7 +140,7 @@ def test_the_back_only_run_passes_the_variant_and_logs_the_signed_body_yaw():
     res = sc.run(env, repeats=1, say=lambda *_: None, sleep=lambda s: None, kinds="back", variants=("F", "L", "R"))
     assert res["ended"] == "done" and len(res["rows"]) == 6
     assert {r["kind"] for r in res["rows"]} == {"back:F", "back:L", "back:R"}
-    assert None in calls and "L" in calls and "R" in calls                            # the plain one is called without a variant, as every other caller does
+    assert "F" in calls and "L" in calls and "R" in calls                              # the plain one is asked for by name, so the straightening switch cannot change it
     assert all(r["yaw_deg"] is not None for r in res["rows"])
     s = res["summary"]
     assert s["back:F 1"]["yaw_deg_median"] == 10.0 and s["back:L 1"]["yaw_deg_median"] == -6.0 and s["back:R 1"]["yaw_deg_median"] == 14.0
@@ -208,7 +208,7 @@ def test_back_try_backs_up_with_the_variant_and_stops_at_a_fall():
     assert calls == [(1.0, "F+L"), (1.0, "F+L")] and [s for s, _y in out] == ["ok", "fell"] and out[0][1] == -5.0     # it stopped at the fall
     calls.clear()
     back_try.run_try(robot, "F", 0.6, 1, say=lambda *_: None, sleep=lambda s: None)
-    assert calls == [(0.6, None)]                                     # the plain back-up is called as every other caller does
+    assert calls == [(0.6, "F")]                                      # the plain back-up is asked for by name
 
 
 def test_back_try_sequence_stands_backs_up_and_rests_for_each_try_in_order():
@@ -227,3 +227,13 @@ def test_back_try_sequence_stands_backs_up_and_rests_for_each_try_in_order():
     res = back_try.run_sequence(robot, items, 1.0, lambda: log.append("stand"), lambda: log.append("rest"), shares.append, say=lambda *_: None, sleep=lambda s: None)
     assert len(res) == 3
     assert log == ["stand", ("back", "F+L", 0.3), "rest", "stand", ("back", "F+L", 0.5), "rest", "stand", ("back", "F+L", 0.7), "rest"]
+
+
+def test_back_try_sequence_backs_up_at_every_size_in_each_try():
+    from types import SimpleNamespace as NS
+    from pi_pipeline.behavior import back_try
+    log = []
+    robot = NS(last_drift_deg=None)
+    robot.back = lambda s, variant=None: (log.append((s, variant)), "ok")[1]
+    back_try.run_sequence(robot, [("F+L", 0.3), ("F+L", 0.35)], [0.6, 1.2, 2.4], lambda: log.append("stand"), lambda: log.append("rest"), lambda x: None, say=lambda *_: None, sleep=lambda s: None)
+    assert log == ["stand", (0.6, "F+L"), (1.2, "F+L"), (2.4, "F+L"), "rest", "stand", (0.6, "F+L"), (1.2, "F+L"), (2.4, "F+L"), "rest"]

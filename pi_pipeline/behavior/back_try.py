@@ -17,7 +17,7 @@ def run_try(robot, variant: str, seconds: float, times: int, say=print, sleep=ti
             robot.last_drift_deg = None
         except Exception:  # noqa: BLE001
             pass
-        state = robot.back(seconds) if variant in ("", "F") else robot.back(seconds, variant=variant)
+        state = robot.back(seconds, variant=variant or "F")
         yaw = getattr(robot, "last_drift_deg", None)
         out.append((state, yaw))
         say(f"back-up {i + 1}/{times} ({variant or 'F'}, {seconds:g} s): {state}" + (f", board yaw {yaw:+.1f} deg" if yaw is not None else ""))
@@ -39,15 +39,26 @@ def parse_sequence(text: str) -> list:
     return out
 
 
-def run_sequence(robot, items, seconds: float, stand, rest, set_share, say=print, sleep=time.sleep, gap_s: float = 4.0) -> list:
-    """Each (variant, share) in turn: say which one it is, stand him up, one back-up, lay him in rest, wait `gap_s`, so the person watching can tell them apart. Stops at a fall."""
+SIZE_NAMES = ("small", "medium", "long", "longest")
+
+
+def run_sequence(robot, items, seconds, stand, rest, set_share, say=print, sleep=time.sleep, gap_s: float = 10.0, size_gap_s: float = 3.0) -> list:
+    """Each (variant, share) in turn: say which one it is, stand him up, a back-up of each size in `seconds` (a number, or a list: small, medium, long ...), lay him in rest, wait `gap_s` (time to set him forward again),
+    so the person watching can tell the tries apart. Stops at a fall."""
+    sizes = [float(seconds)] if isinstance(seconds, (int, float)) else [float(x) for x in seconds]
     results = []
     for n, (variant, share) in enumerate(items, 1):
         say(f"TRY {n} of {len(items)}: {variant}" + (f" with {share:.0%} on the turning gait" if share is not None else ""))
         if share is not None:
             set_share(share)
         stand()
-        res = run_try(robot, variant, seconds, 1, say=say, sleep=sleep)
+        res = []
+        for k, secs in enumerate(sizes):
+            if len(sizes) > 1:
+                say(f"  {SIZE_NAMES[min(k, len(SIZE_NAMES) - 1)]} back-up ({secs:g} s)")
+            res += run_try(robot, variant, secs, 1, say=say, sleep=sleep, pause_s=size_gap_s)
+            if res[-1][0] == "fell":
+                break
         rest()
         results.append(((variant, share), res))
         if any(s == "fell" for s, _y in res):
@@ -60,15 +71,17 @@ def run_sequence(robot, items, seconds: float, stand, rest, set_share, say=print
 def main(argv=None) -> int:
     import argparse
     ap = argparse.ArgumentParser(description="Try a back-up by eye.")
-    ap.add_argument("--variant", default="F", help="F, L, R, F+L or F+R (default F)")
-    ap.add_argument("--share", type=float, default=None, help="for F+L / F+R: the share of the time on the turning gait (default 0.3)")
+    ap.add_argument("--variant", default="F", help="F, L, R, F+L, F+R or S (the straightening mix; default F)")
+    ap.add_argument("--share", type=float, default=None, help="for F+L / F+R / S: the share of the time on the turning gait (default 0.3 for the mixes, 0.4 for S)")
     ap.add_argument("--seconds", type=float, default=1.0)
+    ap.add_argument("--sizes", default=None, help="with --sequence: back-up lengths in seconds for each try, small to long, e.g. 0.6,1.2,2.4 (each try backs up once at each size)")
     ap.add_argument("--times", type=int, default=3)
     ap.add_argument("--sequence", default=None, help="several tries one after another, each: stand up, one back-up, rest, a pause: VARIANT[:SHARE],... e.g. F+L:0.3,F+L:0.5,F+L:0.7")
     a = ap.parse_args(argv)
     from ..link.serial_link import SerialLink
     from ..power import battery
     from . import ball_chase as chase
+    from ..gait import back_straight
     link = SerialLink("/dev/serial0")
     link.connect()
     ok, pct, volts = battery.motion_gate(link)
@@ -76,15 +89,15 @@ def main(argv=None) -> int:
     if not ok:
         return 1
     if a.share is not None:
-        chase.BACK_MIX_SHARE = a.share
+        back_straight.SHARE = back_straight.MIX_SHARE = a.share
     chase._stand_if_lying(link)
     robot = chase.SerialRobot(link)
     fell = False
     if a.sequence:
         def set_share(x):
-            chase.BACK_MIX_SHARE = x
+            back_straight.SHARE = back_straight.MIX_SHARE = x
         try:
-            res = run_sequence(robot, parse_sequence(a.sequence), a.seconds, lambda: chase._stand_if_lying(link), lambda: chase.ensure_rest(link), set_share)
+            res = run_sequence(robot, parse_sequence(a.sequence), [float(x) for x in a.sizes.split(",")] if a.sizes else a.seconds, lambda: chase._stand_if_lying(link), lambda: chase.ensure_rest(link), set_share)
             fell = any(s == "fell" for _it, r in res for s, _y in r)
         except KeyboardInterrupt:
             print("ended")
