@@ -175,19 +175,22 @@ def legs_reached(joints, goal_urdf, tol: float = REACHED_TOL_DEG) -> bool:
     return all(abs(joints[URDF_TO_SERVO[k]] - goal_urdf[k]) <= tol for k in range(8))
 
 
-def entry_frames(start_urdf, goal_urdf, steps: int = 6) -> list:
-    """The frames of an eased move between two leg poses (8 angles each, URDF order), all four legs together along one smooth curve. The arm joints (0-7) stay at 0: the claw is down."""
+def entry_frames(start_urdf, goal_urdf, steps: int = 6, lift0=None, lift1=None) -> list:
+    """The frames of an eased move between two leg poses (8 angles each, URDF order), all four legs together along one smooth curve. The arm joints (0-7) stay at 0 (the walking lift) unless `lift0` and `lift1`
+    are both given: then the lift servo (joint 1) eases `lift0` -> `lift1` along the same curve (the eased lie-down puts the claw on the floor with the body, 2026-11-28)."""
     frames = []
     for k in range(1, steps + 1):
         w = _smooth(k / steps)
         f = [0.0] * DOF
         for idx in range(8):
             f[URDF_TO_SERVO[idx]] = start_urdf[idx] + (goal_urdf[idx] - start_urdf[idx]) * w
+        if lift0 is not None and lift1 is not None:
+            f[1] = lift0 + (lift1 - lift0) * w
         frames.append(f)
     return frames
 
 
-def entry_payload(start_urdf, goal_urdf, *, steps: int = 6, speed_raw: int = 10) -> bytes:
-    """The `K` payload for an eased move into the attention pose (or any leg pose): `steps` frames at one speed, no pauses."""
-    frames = entry_frames(start_urdf, goal_urdf, steps)
+def entry_payload(start_urdf, goal_urdf, *, steps: int = 6, speed_raw: int = 10, lift0=None, lift1=None) -> bytes:
+    """The `K` payload for an eased move into the attention pose (or any leg pose): `steps` frames at one speed, no pauses. `lift0`/`lift1`: the lift servo's eased start and end (see `entry_frames`)."""
+    frames = entry_frames(start_urdf, goal_urdf, steps, lift0, lift1)
     return behavior_payload(frames, [speed_raw] * len(frames), [0] * len(frames))

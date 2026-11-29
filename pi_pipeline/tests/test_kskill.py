@@ -572,3 +572,39 @@ def test_a_stand_up_out_of_the_attention_pose_waits_for_the_board_to_read_rest_b
     lk.last_motion_command = "kcalib"
     assert lk._stand_up_kskill(standup) is True                                       # rest never reads: the wait ends at its cap and the rise goes ahead, it never hangs
     assert any(w[:1] == b"K" for w in wrote)
+
+
+def test_entry_frames_ease_the_lift_with_the_legs_only_when_asked():
+    goal = list(standup.rest_pose())
+    plain = kskill.entry_frames(list(standup.balance_pose()), goal, 8)
+    assert all(f[1] == 0.0 for f in plain)                                                # no lift given: the arm stays at 0 as before
+    eased = kskill.entry_frames(list(standup.balance_pose()), goal, 8, 0, 59)
+    lifts = [f[1] for f in eased]
+    assert lifts == sorted(lifts) and 0 < lifts[0] < 59 and lifts[-1] == pytest.approx(59)   # the claw goes down along the legs' own curve
+
+
+def test_the_eased_lie_down_puts_the_claw_on_the_floor_with_the_body(monkeypatch):
+    """2026-11-28: the lift used to stay at 0 until the board's `d` played its own rest seconds later; now it eases to the arm's rest (59) in the lie-down's own frames."""
+    wrote = []
+    lk = _arm_link(monkeypatch, wrote)
+    monkeypatch.setattr(type(lk), "is_connected", property(lambda self: True), raising=False)
+    monkeypatch.delenv("G2_REST_EASED", raising=False)
+    lk.last_motion_command = "kbalance"
+    assert lk._rest_eased() is True
+    k = _k_message(wrote)
+    n = (len(k) - 1 - 7 - 1) // 20
+    lifts = [(lambda b: b - 256 if b > 127 else b)(k[8 + 20 * i + 1]) for i in range(n)]
+    assert n == int(motion_feel.get("REST_STEPS")) and lifts == sorted(lifts) and lifts[0] > 0 and lifts[-1] == 59
+
+
+def test_the_eased_lie_down_leaves_the_lift_alone_without_an_arm_profile(monkeypatch):
+    wrote = []
+    lk = _arm_link(monkeypatch, wrote)
+    prof = {"stand_via": "kbalance", "rest_urdf_deg": [64, -50, 64, -50, 74, -56, 74, -56], "balance_urdf_deg": [15, 56, 15, 56, 20, 50, 20, 50]}
+    monkeypatch.setattr(standup, "_poses", lambda: prof)
+    monkeypatch.setattr(type(lk), "is_connected", property(lambda self: True), raising=False)
+    lk.last_motion_command = "kbalance"
+    assert lk._rest_eased() is True
+    k = _k_message(wrote)
+    n = (len(k) - 1 - 7 - 1) // 20
+    assert all(k[8 + 20 * i + 1] == 0 for i in range(n))

@@ -716,7 +716,8 @@ class SerialLink:
                 return False                                               # already lying, or a pose it does not know: the firmware krest as before
             from . import kskill
             goal = list(standup.rest_pose())
-            data = kskill.message(kskill.entry_payload(start, goal, steps=int(motion_feel.get("REST_STEPS")), speed_raw=int(motion_feel.get("REST_SPEED"))))
+            lift0, lift1 = p.get("arm_walk"), p.get("arm_rest")                # the claw goes down to the floor WITH the body (the firmware rest does; it used to wait for the `d` seconds later)
+            data = kskill.message(kskill.entry_payload(start, goal, steps=int(motion_feel.get("REST_STEPS")), speed_raw=int(motion_feel.get("REST_SPEED")), lift0=lift0, lift1=lift1))
             heard = self._play_eased(data, "lie-down", float(motion_feel.get("REST_WATCH_S")), tilt=True)     # silent while it plays (the tilt read passively), the legs polled only after
             trace = heard["trace"]
             waited, reached, jr, silent = heard["silent_s"], False, None, 0
