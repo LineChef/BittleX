@@ -42,7 +42,7 @@ ATT_ENTRY_SILENT_MAX_S = 5.0   # (2026-11-28) the longest the Pi writes NOTHING 
 # 1 the lie-down from a standing pose (the eased skill; owner, 2026-11-19: four lie-downs from a rolled or sagging stand flipped him, within a second of the firmware `krest`, which drops every joint at once at full speed)
 REST_EASED = 1             # 1 = a lie-down from a stand, the attention pose or a sit is an eased K skill. 0 = the firmware `krest` as before. A fallen body always gets the plain rest.
 REST_STEPS = 8             # how many stages the lie-down is cut into. More = smoother but longer.
-REST_SPEED = 8             # how fast each stage moves. BIGGER = faster. The attention-pose entry uses 10 (gentle); the lie-down is gentler.
+REST_SPEED = 9             # how fast each stage moves. BIGGER = faster. The attention-pose entry uses 10 (gentle); the lie-down is a little gentler. (2026-11-28, owner: a little faster than 8, well short of the firmware rest.)
 REST_WAIT_S = 7.0          # the longest the Pi waits for the legs to read as in the rest pose.
 REST_SILENT_WAIT_S = 3.0   # the wait when the board does not answer pose reads.
 REST_WATCH_S = 7.0         # (2026-11-28) the longest the Pi writes NOTHING while the eased lie-down plays (it ends sooner on the board's completion echo); the IMU is switched on before the move and read passively, the trace goes in the motion events and the lie-down log. Was 3.0 with a `gP` sent at the start, which aborted the move: the board played its own quick up on 22 of 22 lie-downs.
