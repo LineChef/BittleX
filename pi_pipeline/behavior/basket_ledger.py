@@ -134,11 +134,11 @@ def effect(rec: dict) -> dict | None:
 
 
 def pick_outcome(gone: bool, held: str | None, still) -> str:
-    """held (gone and seen in the jaw or not seen anywhere), beside (gone from in front, but on the floor after the back-up), still_in_front, or fell."""
+    """held (gone and seen in the jaw), unsure (gone and seen nowhere), beside (gone from in front, but on the floor after the back-up), still_in_front, or fell."""
     if held == "fell":
         return "fell"
     if gone:
-        return "beside" if held == "not_held" else "held"
+        return "beside" if held == "not_held" else "unsure" if held == "unsure" else "held"
     return "still_in_front" if still is not None else "not_seen"
 
 
@@ -179,12 +179,17 @@ def main(argv: list | None = None) -> None:
     print(f"moves: {len(moves)} ({sum(1 for m in moves if m.get('effect'))} with a measured effect)")
     for k, s in summarize_moves(moves).items():
         print(f"  {k}: n {s['n']}, forward {s['fwd_in']} in, sideways {s['side_in']} in, bearing {s['dbearing']:+} deg")
+    lost = _read("held_lost.jsonl", a.since)
+    if lost:
+        print(f"pucks seen on the floor again after a pick called held: {len(lost)}")
+        for r in lost:
+            print(f"  {r.get('time')} pick {r.get('pick_n')} ({r.get('pick_outcome')}, decided by {r.get('held_source')}) {r.get('seconds_after_pick')} s later, puck at {r.get('puck')}")
     joined = basket_verdicts.join(picks, basket_verdicts.read(a.since))
     print(f"picks: {len(picks)}")
     for p in joined:
         c = (p.get("before") or {}).get("close") or {}
         placed = "" if p.get("placed_in") is None else f"placed {p['placed_in']} in, {float(p.get('side_in') or 0):+} in right; "
-        print(f"  {p.get('time')} {placed}walk {p.get('walk_in')} close row {c.get('base_row')} col {c.get('centre_col')} width {c.get('width_px')} tilt {p.get('tilt')} -> {p.get('outcome')}" + (f"  owner: {p['verdict']}" if p.get("verdict") else ""))
+        print(f"  {p.get('time')} {placed}walk {p.get('walk_in')} close row {c.get('base_row')} col {c.get('centre_col')} width {c.get('width_px')} tilt {p.get('tilt')} -> {p.get('outcome')}" + (f" ({p['held_source']})" if p.get("held_source") else "") + (f"  owner: {p['verdict']}" if p.get("verdict") else ""))
 
 
 if __name__ == "__main__":

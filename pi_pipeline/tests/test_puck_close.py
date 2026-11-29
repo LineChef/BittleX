@@ -224,5 +224,5 @@ def test_a_held_puck_that_the_floor_finder_also_reads_is_still_held():
     e.pick, e.look = pick, look
     r = br.retrieve(e, say=lambda s: None, first=(None, P(8.0, 0.0)))
     assert r["outcome"] == "retrieved" and e.picks == 1
-    assert any("jaw picture shows it held" in s["why"] for s in r["steps"] if s["action"] == "picked_check")
+    assert any("jaw pictures show the puck held" in s["why"] for s in r["steps"] if s["action"] == "picked_check")
     assert not any(b == br.HELD_CHECK_BACK_IN for b in e.backs)               # no back-up to look for a puck he is holding

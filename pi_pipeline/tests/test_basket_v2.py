@@ -209,3 +209,67 @@ def test_a_puck_only_the_side_finder_reads_is_pivoted_toward_not_backed_away_fro
     first = r["steps"][0]
     assert first["action"] == "pivot" and "beside the claw at the right edge" in first["why"]
     assert sum(1 for s in r["steps"] if s["action"] == "pivot" and "beside the claw" in s["why"]) == br.SIDE_TURNS_MAX      # then the old search
+
+
+def _jaw(held=True):
+    return SimpleNamespace(puck_sized=held, width_px=60, base_row=211 if held else 120, col_err_px=0)
+
+
+class _HeldEnv:
+    """A made-up env for the held check: the jaw readings come in the order given, one per picture; `floor` is the puck the floor finder reads after the back-up."""
+
+    def __init__(self, jaws, floor=None, side=None):
+        self.jaws, self.floor, self.side, self.backs, self.looks = list(jaws), floor, side, [], 0
+        self.mover = SimpleNamespace(back=lambda i: self.backs.append(i) or "ok")
+        self.cur = self.jaws.pop(0)
+
+    def close_reading(self):
+        return self.cur
+
+    def look(self):
+        self.looks += 1
+        self.cur = self.jaws.pop(0) if self.jaws else None
+        return None, (self.floor if self.backs else None)
+
+    def side_puck(self):
+        return self.side
+
+
+def test_two_jaw_pictures_showing_the_puck_are_held_without_a_back_up():
+    env = _HeldEnv([_jaw(), _jaw()])
+    assert br.held_verdict(env)[:2] == ("held", "jaw_votes") and env.backs == []
+
+
+def test_disagreeing_jaw_pictures_back_up_and_a_puck_still_in_the_jaw_went_with_him():
+    env = _HeldEnv([_jaw(), _jaw(False), _jaw()])
+    v, src, detail = br.held_verdict(env)
+    assert (v, src) == ("held", "moved_with_him") and env.backs == [br.HELD_CHECK_BACK_IN] and detail["jaw_after_back"]["shows_puck"]
+
+
+def test_a_puck_left_on_the_floor_after_the_back_up_is_not_held():
+    env = _HeldEnv([_jaw(False), _jaw(False), None], floor=SimpleNamespace(claw_in=2.0, bearing_deg=0.0))
+    assert br.held_verdict(env)[:2] == ("not_held", "floor")
+
+
+def test_a_puck_cut_off_beside_the_claw_is_not_held():
+    env = _HeldEnv([_jaw(False), _jaw(False), None], side=SimpleNamespace(side="left"))
+    assert br.held_verdict(env)[:2] == ("not_held", "side")
+
+
+def test_nothing_seen_anywhere_is_unsure_and_the_ledger_says_so():
+    env = _HeldEnv([_jaw(False), _jaw(False), None])
+    assert br.held_verdict(env)[:2] == ("unsure", "silent")
+    from pi_pipeline.behavior import basket_ledger as bl
+    assert bl.pick_outcome(True, "unsure", None) == "unsure" and bl.pick_outcome(True, "held", None) == "held"
+
+
+def test_a_puck_seen_again_in_the_line_up_is_logged_against_the_pick(tmp_path, monkeypatch):
+    monkeypatch.setenv("G2_BASKET_LEDGER_DIR", str(tmp_path))
+    from pi_pipeline.behavior import basket_ledger as bl
+    rows = []
+    monkeypatch.setattr(bl, "append", lambda name, rec: rows.append((name, rec)))
+    env = SimpleNamespace(run_stamp="r1", last_pick={"t": 1.0, "pick_n": 2, "outcome": "held", "held_source": "jaw_votes"})
+    br.log_lost_after_held(env, SimpleNamespace(claw_in=6.0, bearing_deg=3.0))
+    assert rows[0][0] == "held_lost.jsonl" and rows[0][1]["pick_n"] == 2 and rows[0][1]["held_source"] == "jaw_votes"
+    br.log_lost_after_held(SimpleNamespace(run_stamp=None), SimpleNamespace(claw_in=6.0, bearing_deg=3.0))
+    assert len(rows) == 1
