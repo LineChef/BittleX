@@ -898,6 +898,14 @@ g2standup() {
   ssh "$G2_PI" "cd ~/bittleX && pi_pipeline/.venv/bin/python -m pi_pipeline.behavior.transition_drill --variant baseline --stand-only --cycles ${1:-1}"
 }
 
+# g2backtry [--variant F|L|R|F+L|F+R] [--share S] [--seconds N] [--times N]  -- try a back-up BY EYE (G2 at rest, hands near, a clear two feet behind him): `g2stop voice` first, one eased stand-up, N back-ups (default 3 of 1.0 s) with the variant (F = the plain back-up, which turns him left by 3 to 20 degrees; L / R the firmware's turning back gaits; F+L / F+R the plain back-up then S of the time on the turning gait, default 0.3), the board's yaw printed for each, then rest. You say how straight it went and the next try changes the share. The voice service starts again at the end.
+g2backtry() {
+  : "${G2_PI:?set G2_PI to user@host of the Pi}"
+  g2stop voice || return 1
+  ssh "$G2_PI" "cd ~/bittleX && PYTHONPATH=. pi_pipeline/.venv/bin/python -u -m pi_pipeline.behavior.back_try $*"
+  _g2_voice_back
+}
+
 # g2help  -- print the bare list of helpers with their one-line comments.
 g2help() { grep -E '^g2[a-z-]*\(\)' "$G2_ROOT/tools/g2_aliases.sh" | grep -v '^g2help' | sed 's/() *{.*# */\t/; s/() *{.*//'; }
 

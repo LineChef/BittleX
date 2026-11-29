@@ -14,6 +14,7 @@ Most used
 
 - `g2rest`: rest G2 now
 - `g2standup`: one eased stand-up from rest, then rest again (`g2standup 5` for five)
+- `g2backtry --variant F+L --share 0.5`: try a back-up by eye, then rest
 - `g2stop voice`: stop the voice service safely
 - `g2reset`: restart the voice loop
 - `g2floor hardwood`: set the floor before any walk
@@ -342,6 +343,7 @@ Every command on this page (generated; `python tools/gen_cheatsheet_index.py` re
 - `g2audio`: [Voice and mic](#voice-and-mic)
 - `g2auto`: [Camera model](#camera-model)
 - `g2back`: [Setup](#setup)
+- `g2backtry`: [Most used](#most-used)
 - `g2ball`: [Most used](#most-used), [Ball goal and punts](#ball-goal-and-punts)
 - `g2ballstop`: [Most used](#most-used), [Ball goal and punts](#ball-goal-and-punts)
 - `g2baseline`: [Walk tests](#walk-tests)

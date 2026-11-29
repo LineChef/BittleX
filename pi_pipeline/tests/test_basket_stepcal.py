@@ -184,3 +184,28 @@ def test_a_puck_swung_out_of_the_picture_by_a_back_up_is_looked_for_and_the_run_
     hit = [r for r in res["rows"] if r.get("recovered_arc_deg") is not None]
     assert hit and 20.0 in arcs                                       # at least one trial lost the puck and found it again with the right arc
     assert all(r["yaw_deg"] is not None and r["dbearing"] is None for r in hit)           # its yaw is kept, its bearing change is not trusted
+
+
+def test_the_back_trial_ceiling_follows_the_fastest_back_up_measured():
+    q = [("back:R", 0.6)]
+    assert sc.pick_trial(q, 14.0, 0.0)[0] == 0                          # at the guessed 4 inches a second, 14 + 2.4 stays under 18.5
+    assert sc.pick_trial(q, 14.0, 0.0, back_in_s=10.0)[0] is None       # kbkR took 6 inches in 0.6 s: the same puck would end up past 18.5
+    assert sc.pick_trial(q, 12.0, 0.0, back_in_s=10.0)[0] == 0
+
+
+def test_back_try_backs_up_with_the_variant_and_stops_at_a_fall():
+    from types import SimpleNamespace as NS
+    from pi_pipeline.behavior import back_try
+    calls = []
+    robot = NS(last_drift_deg=None)
+
+    def back(s, variant=None):
+        calls.append((s, variant))
+        robot.last_drift_deg = -5.0
+        return "fell" if len(calls) == 2 else "ok"
+    robot.back = back
+    out = back_try.run_try(robot, "F+L", 1.0, 3, say=lambda *_: None, sleep=lambda s: None)
+    assert calls == [(1.0, "F+L"), (1.0, "F+L")] and [s for s, _y in out] == ["ok", "fell"] and out[0][1] == -5.0     # it stopped at the fall
+    calls.clear()
+    back_try.run_try(robot, "F", 0.6, 1, say=lambda *_: None, sleep=lambda s: None)
+    assert calls == [(0.6, None)]                                     # the plain back-up is called as every other caller does

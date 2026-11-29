@@ -53,7 +53,7 @@ def plan(repeats: int, kinds: str = "all", variants=BACK_VARIANTS) -> list:
     return out + [("turn", t) for t in TURN_DEG for _ in range(max(1, repeats - 1))]
 
 
-def pick_trial(queue: list, d_in: float, bearing_deg: float):
+def pick_trial(queue: list, d_in: float, bearing_deg: float, back_in_s: float = GUESS_BACK_IN_S):
     """The next trial for a puck at `d_in` inches, `bearing_deg` off (+ right): a forward or back trial only with the puck within CENTRE_DEG of straight ahead (so each one's bearing change is its own curve, not the geometry
     of an off-centre start) and room for it in the band; a turn trial when the puck stays within TURN_MAX_BEARING_DEG after it (a turn toward an off-centre puck re-centres it as well); else a re-centring move (not a trial).
     Returns (index in queue or None, the move to make when it is None: ("back"/"fwd", seconds) or ("turn", degrees))."""
@@ -62,7 +62,7 @@ def pick_trial(queue: list, d_in: float, bearing_deg: float):
         kind = base_kind(kind_full)
         if kind == "fwd" and centred and d_in - GUESS_FWD_IN_S * v >= NEAR_IN:
             return i, None
-        if kind == "back" and centred and d_in + GUESS_BACK_IN_S * v <= BACK_CEILING_IN:
+        if kind == "back" and centred and d_in + back_in_s * v <= BACK_CEILING_IN:
             return i, None
         if kind == "turn" and abs(bearing_deg - v) <= TURN_MAX_BEARING_DEG and NEAR_IN <= d_in <= FAR_IN and not any(base_kind(k) in ("fwd", "back") for k, _v in queue):
             return i, None                                               # turns last: their forward creep (1 to 3 inches a pulse) must not spoil the step measurements
@@ -137,6 +137,7 @@ def run(env, repeats: int = 3, say=print, stopped=lambda: False, sleep=None, kin
     queue = plan(repeats, kinds, variants)
     max_fixes = (2 if kinds == "back" else 1) * len(queue) + EXTRA_FIXES      # a back-up curves him, so almost every back-up trial needs a re-centring move
     rows, moves, ended = [], [], "done"
+    back_rate = GUESS_BACK_IN_S                                        # inches a second he has backed up so far, at least the guess: kbkR and the mixes took 6 inches in 0.6 s (10 a second) on 2026-11-29 and pushed the puck out to 21 inches
 
     def read():
         for _ in range(LOST_LOOKS):
@@ -173,7 +174,7 @@ def run(env, repeats: int = 3, say=print, stopped=lambda: False, sleep=None, kin
                 say("the puck is not in view: stopping (put it about 12 inches straight ahead, red face toward him, in good light, and run again)")
                 say(missed_why(getattr(env, "last_diag", None)))
                 break
-            i, fix = pick_trial(queue, *cur)
+            i, fix = pick_trial(queue, *cur, back_in_s=back_rate)
             if i is None:
                 if len(moves) >= max_fixes:
                     ended = "too_many_fixes"
@@ -217,6 +218,8 @@ def run(env, repeats: int = 3, say=print, stopped=lambda: False, sleep=None, kin
             if kind == "turn":
                 row["turn_got_gyro"] = getattr(env.robot, "last_turn_deg", None)
             rows.append(row)
+            if base_kind(kind) == "back" and row["fwd_in"] is not None and v > 0:
+                back_rate = max(back_rate, -row["fwd_in"] / v)
             say(f"{kind} {v:g}: {cur} -> {after}: forward {row['fwd_in']} in, sideways {row['side_in']} in, bearing {row['dbearing']} deg" + (f", body yaw {row['yaw_deg']:+} deg" if row.get("yaw_deg") is not None else ""))
             cur = after
     except Fell:
