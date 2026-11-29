@@ -117,11 +117,11 @@ def test_a_turns_only_calibration_runs_only_the_timed_turns():
 
 def test_a_back_only_plan_interleaves_every_variant_at_every_duration():
     p = sc.plan(2, "back")
-    assert len(p) == 2 * len(sc.BACK_VARIANTS) * len(sc.BACK_S)
+    assert len(p) == 2 * len(sc.BACK_VARIANTS) * len(sc.BACK_ONLY_S)
     assert all(sc.base_kind(k) == "back" for k, _v in p)
-    assert [k for k, _v in p[:len(sc.BACK_VARIANTS) * len(sc.BACK_S)]][:3] == ["back:F"] * 3          # a round runs every variant in turn, each at the three durations
+    assert [k for k, _v in p[:len(sc.BACK_VARIANTS)]] == [f"back:{v}" for v in sc.BACK_VARIANTS] and {v for _k, v in p[:len(sc.BACK_VARIANTS)]} == {0.6}      # every variant at 0.6 s before anything longer
     assert {k for k, _v in p} == {f"back:{v}" for v in sc.BACK_VARIANTS}
-    assert sc.plan(1, "back", ("F", "R")) == [("back:F", 0.6), ("back:F", 1.0), ("back:F", 1.5), ("back:R", 0.6), ("back:R", 1.0), ("back:R", 1.5)]
+    assert sc.plan(1, "back", ("F", "R")) == [("back:F", 0.6), ("back:R", 0.6), ("back:F", 1.0), ("back:R", 1.0)]
 
 
 def test_the_back_only_run_passes_the_variant_and_logs_the_signed_body_yaw():
@@ -138,7 +138,7 @@ def test_the_back_only_run_passes_the_variant_and_logs_the_signed_body_yaw():
     robot.back = back
     env = SimpleNamespace(look=lambda: (None, w.reading()), robot=robot, mover=SimpleNamespace(set_distance=lambda d: None, arc=lambda deg: (w.step(0.0, deg), "ok")[1]))
     res = sc.run(env, repeats=1, say=lambda *_: None, sleep=lambda s: None, kinds="back", variants=("F", "L", "R"))
-    assert res["ended"] == "done" and len(res["rows"]) == 9
+    assert res["ended"] == "done" and len(res["rows"]) == 6
     assert {r["kind"] for r in res["rows"]} == {"back:F", "back:L", "back:R"}
     assert None in calls and "L" in calls and "R" in calls                            # the plain one is called without a variant, as every other caller does
     assert all(r["yaw_deg"] is not None for r in res["rows"])
@@ -172,15 +172,15 @@ def test_a_puck_swung_out_of_the_picture_by_a_back_up_is_looked_for_and_the_run_
     robot = SimpleNamespace(walk_scripted=lambda s: (w.step(5.0 * s), "ok")[1], last_turn_deg=None, last_drift_deg=None)
 
     def back(s, variant=None):
-        w.step(-4.0 * s, -25.0 * s)                                  # a hard left curve: the puck goes out to the right
-        robot.last_drift_deg = -25.0 * s
+        w.step(-4.0 * s, -40.0 * s)                                  # a hard left curve: the puck goes out to the right
+        robot.last_drift_deg = -40.0 * s
         return "ok"
     robot.back = back
     mover = SimpleNamespace(set_distance=lambda d: None, arc=lambda deg: (arcs.append(deg), w.step(0.0, deg))[1] and "ok")
     env = SimpleNamespace(look=lambda: (None, w.reading()), robot=robot, mover=mover)
     w.h = math.radians(-8.0)                                          # the puck starts 8 degrees to his right
     res = sc.run(env, repeats=1, say=lambda *_: None, sleep=lambda s: None, kinds="back", variants=("F",))
-    assert res["ended"] == "done" and len(res["rows"]) == 3
+    assert res["ended"] == "done" and len(res["rows"]) == 2
     hit = [r for r in res["rows"] if r.get("recovered_arc_deg") is not None]
-    assert hit and 25.0 in arcs                                       # at least one trial lost the puck and found it again with the right arc
+    assert hit and 20.0 in arcs                                       # at least one trial lost the puck and found it again with the right arc
     assert all(r["yaw_deg"] is not None and r["dbearing"] is None for r in hit)           # its yaw is kept, its bearing change is not trusted

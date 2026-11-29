@@ -15,6 +15,7 @@ import statistics
 
 FORWARD_S = (0.4, 0.6, 0.9, 1.2)
 BACK_S = (0.6, 1.0, 1.5)
+BACK_ONLY_S = (0.6, 1.0)             # `--back-only`: 1.5 s turns plain kbkF about 24 degrees (board yaw, 2026-11-29) and swings the puck out of the camera's view
 BACK_VARIANTS = ("F", "L", "R", "F+L", "F+R")   # `--back-only` (2026-11-29): the plain `kbkF`, the firmware's turning back gaits `kbkL` / `kbkR`, and `kbkF` then a share of the turning gait (SerialRobot.back)
 TURN_DEG = (5.0, -5.0, 10.0, -10.0)   # TIMED walking-arc pulses (the mover's `arc`: degrees / its measured 9.5 deg/s, no gyro stop). The gyro-stopped small turn ran a right turn of 8 for 13 s to its cap (the gyro counted 0.1 degrees) and walked him onto the puck, 2026-11-28
 NEAR_IN, FAR_IN = 10.0, 20.0         # the puck is kept inside this band (as the floor finder reads it): inside about 8 inches its distance reads wrong (1 inch reads 3.2), and on 2026-11-28 the turns' forward creep put it at 5.6 to 8 for most trials
@@ -23,7 +24,7 @@ BACK_CEILING_IN = FAR_IN - 1.5                # a back trial starts only if the 
 TURN_MAX_BEARING_DEG = 18.0          # a turn trial runs only when the puck would sit within this of straight ahead after it (the camera sees about 35 degrees each side, so it stays in view)
 CENTRE_DEG = 10.0                    # a forward or back trial starts only with the puck this near straight ahead; farther off, he re-centres (small arc pulses are imprecise, so not for less)
 LOST_LOOKS = 3
-RECOVER_ARCS_DEG = (25.0, -50.0)     # the puck left the picture after a trial (a back-up curves him 3 to 20 degrees and can swing it out of the camera's 35 degrees each side): arc right, look, and if still not seen arc left past where it started, look; the trial keeps its yaw but not its bearing change (2026-11-29)
+RECOVER_MOVES = (("turn", 20.0), ("turn", -40.0), ("back", 0.6))   # the puck left the picture after a trial (a back-up curves him 3 to 25 degrees and can swing it out of the camera's 35 degrees each side): arc right, look; arc left past where it started, look; then a short back-up in case it is too near to read. The trial keeps its yaw but not its bearing change (2026-11-29; arcs of 25 and 50 degrees crept him 6 inches onto the puck)
 SETTLE_S = 1.0                       # the wait after each move before the look (the distance comes from the puck's row, so a body still moving reads it wrong)
 FALLEN_DEG = 30.0                    # after each move his tilt is read: more than this off level on pitch or roll and the run stops as a fall (2026-11-28: he went over between two pictures, was set back up by hand, and the run went on measuring)
 EXTRA_FIXES = 10                     # re-centring moves (not trials) at most one per trial plus this many, so a turn that keeps missing cannot loop (every back-up curves him and needs one)
@@ -45,7 +46,7 @@ def plan(repeats: int, kinds: str = "all", variants=BACK_VARIANTS) -> list:
     and back-ups but only four turns, and the turn's real share of the ask decides whether retrieval version 2 beats version 1 on the made-up floor) or "back" (back-ups only, `repeats` rounds of every variant at
     every duration, the variants interleaved so a drifting floor or battery does not favour one; kind "back:F" / "back:L" / ... carries the variant)."""
     if kinds == "back":
-        return [(f"back:{var}", s) for _ in range(repeats) for var in variants for s in BACK_S]
+        return [(f"back:{var}", s) for _ in range(repeats) for s in BACK_ONLY_S for var in variants]       # duration first: every variant is measured at 0.6 s before anything longer
     if kinds == "turns":
         return [("turn", t) for t in TURN_DEG for _ in range(repeats)]
     out = [("fwd", s) for s in FORWARD_S for _ in range(repeats)] + [("back", s) for s in BACK_S for _ in range(repeats)]
@@ -199,14 +200,14 @@ def run(env, repeats: int = 3, say=print, stopped=lambda: False, sleep=None, kin
             yaw = getattr(env.robot, "last_drift_deg", None)
             recovered = None
             if after is None:
-                for deg in RECOVER_ARCS_DEG:
-                    say(f"{kind} {v:g}: the puck left the picture: arc {deg:+g} and look")
-                    if do("turn", deg) == "fell":
+                for rkind, rval in RECOVER_MOVES:
+                    say(f"{kind} {v:g}: the puck left the picture: {rkind} {rval:+g} and look")
+                    if do(rkind, rval) == "fell":
                         ended = "fell"
                         break
                     after = read()
                     if after is not None:
-                        recovered = deg
+                        recovered = rval if rkind == "turn" else 0.0
                         break
                 if ended == "fell":
                     break
