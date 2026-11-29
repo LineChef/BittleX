@@ -3,7 +3,7 @@
 What each move does, from the 2026-11-28 step calibration (puck 9 to 20 inches out) and the 2026-11-25 to 27 logs:
 - forward walk: 0.4 s moves 0.5 to 1.5 inches, 0.6 s 2.8 to 7.0, 0.9 s about 5.7, 1.2 s and more 4.4 to 9.1 (the logs), 2.0 s about 10; a few degrees of heading wander;
 - back-up: 0.6 s 0.2 to 2.4 inches, 1.0 s 1.7 to 7.7, 1.5 s 3.8 to 5.8, and he yaws LEFT (the puck ends 3, 10 and 12 degrees to his right);
-- small turns: version 2's timed arc pulse turns 0.2 to 1.0 of the ask and creeps 0.6 to 3 inches forward; version 1's gyro-stopped pulse turns about the ask to the left and 1 to 3.7 times it to the right (the gyro reads right turns low), creeping on;
+- small turns: version 2's timed arc pulse turns 0.5 to 0.95 of the ask (67 to 77 percent on average over the 20 trials of 2026-11-29) and creeps 1.2 to 3.7 inches forward (the same trials); version 1's gyro-stopped pulse turns about the ask to the left and 1 to 3.7 times it to the right (the gyro reads right turns low), creeping on;
 - a pivot cycle turns 27 degrees asked at 0.5 to 1.3 of it, in place;
 - pickF (the 2026-11-28 reach test): picked at 1 inch past the floor line or nearer with half an inch or less to the side; 1 to 1.5 inches about two in three; past 1.5 or 0.5 to 1 inch to the side a coin flip falling to nothing by 2 inches and 1 inch, and a miss pushes the puck 1 to 3 inches on;
 - the camera: the bearing within about a degree; the distance as the finder in that version reads it (version 1 squeezed everything nearer than 6 inches toward 3: 1 inch read 3.2; version 2 within about 0.3 inch); a puck out of the picture (more than 33 degrees off, or under the claw) is not seen, and a picture misses a puck in view one time in ten;
@@ -112,8 +112,8 @@ class SimMover:
             return self.pivot(deg)
         if bm.moves_version() == "v2":
             secs = max(abs(deg) / bm.ARC_RATE_DEG_S, bm.NUDGE_MIN_S)
-            turn = deg * random.uniform(0.2, 1.0)
-            creep = random.uniform(0.6, 3.0) * min(1.0, secs / 0.53)
+            turn = deg * random.uniform(0.5, 0.95)                                  # 67 to 77 percent of the ask, measured (the 20 small-turn trials of 2026-11-29)
+            creep = random.uniform(1.2, 3.7) * min(1.0, secs / 0.53)                # 1.2 to 3.7 inches, the same trials
         else:
             secs = max(chase.MIN_MOVE_S, abs(deg) / 4.0)
             turn = deg * (random.uniform(0.6, 1.4) if deg < 0 else random.uniform(1.0, 3.7))
