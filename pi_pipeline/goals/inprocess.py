@@ -243,6 +243,27 @@ def run_goal_inprocess(shared, goal_id: str) -> dict:
 
 
 # ---------------------------------------------------------------------------------------------------- the CLI side (`g2goal run`)
+def goal_running() -> bool:
+    """Is a goal session running inside this service (its running file is there)?"""
+    return os.path.exists(running_path())
+
+
+def end_goal_for_silent_board() -> bool:
+    """The board stopped answering while a goal runs inside this service (2026-11-29: a basket run's line-up pivoted 40 s at a board that ignored every command, because the service's guard stands aside while a goal runs and the
+    goal had no deaf-board end of its own): ask the session to stop, as the goal-stop command does, so every loop that polls for a stop ends it. True when a goal was running."""
+    if not goal_running():
+        return False
+    from ..behavior.ball_chase import STOP_FILE as CHASE_STOP
+    from .__main__ import stop_path
+    for path in (stop_path(), CHASE_STOP):
+        try:
+            os.makedirs(os.path.dirname(os.path.expanduser(path)), exist_ok=True)
+            open(os.path.expanduser(path), "w").close()
+        except OSError:
+            log.warning("could not write the stop file %s", path)
+    return True
+
+
 def service_active(unit: str = "g2-voice", run=subprocess.run) -> bool:
     try:
         return run(["systemctl", "is-active", "--quiet", unit], timeout=10).returncode == 0

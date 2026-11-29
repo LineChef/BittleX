@@ -164,9 +164,11 @@ def main() -> None:
             from ..gait import body_guards
 
             def _on_silent(seconds):
-                if exploring.is_set():
+                from ..goals import inprocess as _goals
+                goal_ended = _goals.end_goal_for_silent_board()             # a goal inside this service has no guard of its own: ask it to stop (2026-11-29), then the same response as everywhere
+                if exploring.is_set() and not goal_ended:
                     return                                # an exploration inside this service has its own guard and ends itself
-                logging.getLogger("g2.voice").error("the board is not answering (no motion data for %.0f s): laying G2 down", seconds)
+                logging.getLogger("g2.voice").error("the board is not answering (no motion data for %.0f s): %slaying G2 down", seconds, "ending the goal and " if goal_ended else "")
                 body_guards.lay_down_deaf_board(link, _say, halt=actuator.stop)
             guard = body_guards.install(link, settings=settings, new_consumer=(fan.consumer if fan is not None else (lambda: link)), release_consumer=(fan.release if fan is not None else (lambda c: None)),
                                         is_busy=lambda: getattr(actuator, "busy", False) or exploring.is_set(), on_fall=_on_fall, on_silent=_on_silent,
