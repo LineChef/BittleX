@@ -1178,7 +1178,9 @@ class SerialRobot:
             return "fell"
         return "ok"
 
-    def _skill(self, token: str, seconds: float, stop_yaw_deg: float | None = None) -> str:
+    def _skill(self, token: str, seconds: float, stop_yaw_deg: float | None = None, then: list | None = None) -> str:
+        """Play the firmware gait `token` for `seconds` and end it in the balance pose. `then`: [(token, seconds)] gaits played straight after it with nothing between (no balance, no wait): the straightened back-up is
+        kbkF then kbkL, and ending each in its own balance reset the arm twice (the claw holding a puck jerked after every pick-up, 2026-11-29) and waited 3 s between them."""
         if self._gate() == "fell":
             return "fell"
         if self._tilt_before_move() == "fell":
@@ -1204,6 +1206,11 @@ class SerialRobot:
         self._tx(token)
         t0, state = self._clock(), "ok"
         limit = seconds
+        pending = []                                      # the gaits that follow, each with its start time since t0
+        for next_token, next_s in (then or []):
+            pending.append((next_token, limit))
+            limit += float(next_s)
+        end_token = (then[-1][0] if then else token)
         if yaw0 is not None:
             limit = max(align_cap_for(token), 1.5 * seconds)
         spikes = 0
@@ -1234,11 +1241,14 @@ class SerialRobot:
                         stopped_at = dyaw
                         break
                     yaw0 = self._yaw                      # too early to be a real turn: count from this reading instead
+            if pending and self._clock() - t0 >= pending[0][1]:
+                self._tx(pending.pop(0)[0])               # straight into the next gait: no balance in between
             self._sleep(0.02 if yaw0 is not None else 0.05)
         ran = self._clock() - t0
         self._work.append((self._clock(), ran))
         n_imu = min(len(self._imu_t), len(self._roll))
         self.last_move_imu = (list(self._imu_t[-n_imu:]) if n_imu else [], list(self._roll[-n_imu:]) if n_imu else [], list(self._pitch[-n_imu:]) if n_imu else [])      # the gait's own frames, before the stop and the stillness after it (the cycle measurement reads them)
+        token = end_token                                 # the stops below are for the gait he is in now
         if state != "fell" and yaw0 is None and cycle_stop_for(token):
             state = self._finish_cycle(token, ran)
             ran = self._clock() - t0
@@ -1808,17 +1818,8 @@ class SerialRobot:
         gaits = back_straight.plan(seconds, variant)
         if self.stand_up() == "fell":
             return "fell"
-        total, state = None, "ok"
-        for token, secs in gaits:
-            state = self._skill(token, secs)
-            if state == "fell":
-                return state
-            d = self.last_drift_deg
-            if d is not None:
-                total = (total or 0.0) + d
-        if len(gaits) > 1 and total is not None:
-            self.last_drift_deg = total
-        return state
+        first, rest = gaits[0], gaits[1:]
+        return self._skill(first[0], first[1], then=rest or None)           # one move: the gaits one after another, a single balance at the end (the board's yaw over all of it)
 
     def back_straight(self, seconds: float) -> str:
         """The straightening back-up (kbkF then kbkL), whether or not the switch is on: the skill to call when a straight back-up matters."""

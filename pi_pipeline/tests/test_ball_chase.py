@@ -1635,3 +1635,18 @@ def test_the_exploration_hit_back_up_uses_the_same_plan(monkeypatch):
     import inspect
     from pi_pipeline.behavior import driver
     assert "back_straight.plan(self.HIT_BACK_S)" in inspect.getsource(driver)
+
+
+def test_the_straightened_back_up_is_one_move_with_a_single_balance_at_the_end():
+    """2026-11-29: a balance after kbkF and another after kbkL reset the arm twice (the claw holding a puck jerked after every pick-up) and waited about 3 s between them: the two gaits now play straight after each other."""
+    class FakeLink:
+        def __init__(self): self.sent = []
+        def send(self, c, read_reply=False, settle=0.0): self.sent.append(c); return ""
+        def poll_imu(self): return []
+    lk = FakeLink()
+    r = bc.SerialRobot(lk, sleep=lambda s: None, clock=iter(np.arange(0, 100, 0.05)).__next__)
+    assert r.back(1.0) == "ok"
+    assert [c for c in lk.sent if c.startswith("k")] == ["kbkF", "kbkL", "kbalance"]
+    lk2 = FakeLink()
+    r2 = bc.SerialRobot(lk2, sleep=lambda s: None, clock=iter(np.arange(0, 100, 0.05)).__next__)
+    assert r2.back(1.0, variant="F") == "ok" and [c for c in lk2.sent if c.startswith("k")] == ["kbkF", "kbalance"]
