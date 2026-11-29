@@ -36,3 +36,22 @@ def test_a_badly_exposed_picture_is_taken_again_and_the_better_one_kept():
     snap, retaken = wp.best_picture(lambda prep: ok.pop(0))
     assert retaken is False                                                                   # a good first picture is kept as it is
     assert wp.best_picture(lambda prep: None) == (None, False)
+
+
+def test_a_calibration_picture_needs_its_object_and_pose():
+    from types import SimpleNamespace as NS
+    assert wp.calibration_tags_missing(NS(calibration=None)) is None
+    assert "--object and --pose" in wp.calibration_tags_missing(NS(calibration="s", object=None, pose=None))
+    assert wp.calibration_tags_missing(NS(calibration="s", object="tub-blue", pose="claw-down")) is None
+
+
+def test_replaces_moves_the_named_pictures_of_a_calibration_set_to_its_trash(tmp_path):
+    folder = tmp_path / "g2_wall_calibration" / "s1"
+    folder.mkdir(parents=True)
+    for n in (1, 2, 3):
+        (folder / f"shot_{n:03d}.jpg").write_bytes(b"x")
+        wp.record(folder, n, {"label": "tub", "distance_in": 8.0})
+    assert wp.apply_replaces(folder, None) == []
+    moved = wp.apply_replaces(folder, "shot_001, shot_003")
+    assert sorted(moved) == ["shot_001", "shot_003"] and (folder / "shot_002.jpg").exists() and not (folder / "shot_001.jpg").exists()
+    assert "shot_002" in wp.load_labels(folder) and "shot_001" not in wp.load_labels(folder)

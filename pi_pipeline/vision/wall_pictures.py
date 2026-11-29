@@ -42,6 +42,20 @@ def record(folder, n: int, info: dict) -> None:
     (Path(folder) / "labels.json").write_text(json.dumps(labels, indent=1))
 
 
+def calibration_tags_missing(args) -> str | None:
+    """A calibration picture records its object and its pose (owner approved 2026-11-29: old and new pictures of the same thing were told apart only by their notes). The message, or None when nothing is missing."""
+    if not getattr(args, "calibration", None):
+        return None
+    missing = [n for n in ("object", "pose") if not getattr(args, n, None)]
+    return None if not missing else "a calibration picture needs " + " and ".join("--" + n for n in missing) + " (for example --object tub-blue --pose claw-down)"
+
+
+def apply_replaces(folder, replaces: str | None) -> list:
+    """The pictures a new calibration picture replaces (comma-separated names): moved to the set's trash on the owner's instruction. [] when none."""
+    names = [n.strip() for n in (replaces or "").split(",") if n.strip()]
+    return trash(folder, names, owner_instructed=True) if names else []
+
+
 def _refuse_calibration(folder, owner_instructed: bool = False) -> bool:
     """Refuse a calibration set unless the owner instructed this move (owner, 2026-11-26: trash and restore are allowed on his instruction, `--owner-instructed`; delete and empty-trash never are).
     Returns True when the set is a calibration set and the move is allowed: the caller then unlocks the set's files first and re-seals it (manifest and read-only) after."""
@@ -194,6 +208,9 @@ def best_picture(take, still=None):
 
 
 def shot(args) -> int:
+    bad = calibration_tags_missing(args)
+    if bad:
+        raise SystemExit(bad)                          # before anything moves: a stand-up for a picture that cannot be saved is wasted
     if subprocess.run(["systemctl", "is-active", "--quiet", "g2-voice"]).returncode == 0 and not args.force:
         print("the voice service is running and holds the camera and the serial port: bash tools/g2_safe_stop.sh voice first (or --force)")
         return 2
@@ -269,6 +286,8 @@ def shot(args) -> int:
             info["base_rows"] = [None if r is None else round(r, 3) for r in rows]
         except Exception as e:  # noqa: BLE001
             info["estimator_error"] = repr(e)
+        if args.calibration:
+            info.update({"object": args.object, "pose": args.pose, "replaces": [n.strip() for n in (args.replaces or "").split(",") if n.strip()]})
         if args.calibration:                                     # a calibration picture: the camera and arm state go with it, the set is hashed and locked read-only
             try:
                 from ..attachments import current as _att
@@ -280,6 +299,9 @@ def shot(args) -> int:
         if args.calibration:
             wcs.write_manifest(folder)
             wcs.lock(folder)
+            moved = apply_replaces(folder, args.replaces)
+            if moved:
+                print(f"replaced (moved to the set's trash): {moved}")
         at = f" at {args.inches} in" if args.inches is not None else ""
         if args.stay:
             try:
@@ -315,6 +337,9 @@ def main(argv=None) -> int:
     s.add_argument("--note", default="")
     s.add_argument("--set", default="exposure-checked")
     s.add_argument("--calibration", default=None, metavar="NAME", help="a CALIBRATION picture: saved in its own protected set ~/g2_wall_calibration/NAME (never mixed with the roam pictures or the ordinary shots, hashed, read-only), for the wall calibration; give --inches")
+    s.add_argument("--object", default=None, help="a CALIBRATION picture needs this: what is in the picture (tub-blue, puck, ...), so two objects or two tubs can never be fitted together by accident")
+    s.add_argument("--pose", default=None, help="a CALIBRATION picture needs this: the camera pose it was taken in (claw-down, claw-raised), the same reason")
+    s.add_argument("--replaces", default=None, help="a CALIBRATION picture: comma-separated names in the same set (shot_011,shot_013) this one replaces; they are moved to the set's trash after it is saved, on the owner's instruction, and the new picture's label records them")
     s.add_argument("--force", action="store_true")
     s.add_argument("--stay", action="store_true", help="G2 is already standing and stays standing: no stand-up before, no lying down after (faster; the person repositions him between pictures)")
     sub.add_parser("list")

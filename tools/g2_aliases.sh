@@ -348,7 +348,7 @@ g2calpic() {
     ""|-*) echo "usage: g2calpic SET INCHES [ANGLE] | g2calpic verify SET"; return 2 ;;
   esac
   : "${2:?usage: g2calpic SET INCHES [ANGLE]: INCHES is the measured distance from the lens to the base of the wall}"
-  ssh "$G2_PI" "systemctl is-active --quiet g2-voice && sudo systemctl stop g2-voice && sleep 3; cd ~/bittleX && pi_pipeline/.venv/bin/python -m pi_pipeline.vision.wall_pictures shot --calibration '$1' --label wall_straight --inches '$2' --angle '${3:-0}' --stay 2>&1 | grep -v 'g2.snapshot exposure unchanged\\|dark frame'"
+  ssh "$G2_PI" "systemctl is-active --quiet g2-voice && sudo systemctl stop g2-voice && sleep 3; cd ~/bittleX && pi_pipeline/.venv/bin/python -m pi_pipeline.vision.wall_pictures shot --calibration '$1' --label wall_straight --object wall --pose claw-standing --inches '$2' --angle '${3:-0}' --stay 2>&1 | grep -v 'g2.snapshot exposure unchanged\\|dark frame'"
 }
 # g2claw calibrate|pictures|test|hold  -- the claw look hardware checks on the Pi (behavior/claw_look.py), from any folder; stops the voice service first (g2look done / g2goal start it again). G2 standing or lying with his hands-near rule.
 #   calibrate: the ball about 12 in straight ahead; measures which way a positive arm pan turns the camera and saves it.   pictures: three pictures (straight, pan +, pan -), copied to ~/Desktop/G2Memory/g2_pictures/claw/<time> and opened.

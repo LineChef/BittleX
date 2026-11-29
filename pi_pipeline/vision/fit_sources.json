@@ -1,0 +1,77 @@
+{
+ "tub_claw_down": {
+  "constants": "pi_pipeline/vision/basket_finder.py BLUE_K_DOWN, BLUE_C_DOWN",
+  "what": "claw tip to the tub's centre in inches = K / tape width in pixels + C, face-on pictures taken in the claw-down pose",
+  "pictures": [
+   "basket-puck/shot_001",
+   "basket-puck/shot_002",
+   "basket-puck/shot_003",
+   "basket-puck/shot_004",
+   "basket-puck/shot_005",
+   "basket-puck/shot_006",
+   "basket-puck/shot_007",
+   "basket-puck/shot_008",
+   "basket-puck/shot_009",
+   "basket-puck/shot_010",
+   "basket-puck/shot_011",
+   "basket-puck/shot_013",
+   "basket-puck/shot_014",
+   "basket-puck/shot_015",
+   "basket-puck/shot_016",
+   "basket-puck/shot_017",
+   "basket-puck/shot_018",
+   "basket-puck/shot_021",
+   "basket-puck/shot_023",
+   "basket-puck/shot_024",
+   "basket-puck/shot_025",
+   "basket-puck/shot_026",
+   "basket-puck/shot_027"
+  ],
+  "note": "2026-11-29: shot_011, shot_013 and shot_014 (the 20 inch pictures) are the ones the 8 inch fit leaned on; the 4 to 16 inch pictures of that day disagree with them. Check `g2_cal_audit.py refit` with and without them before changing the constants."
+ },
+ "tub_claw_raised": {
+  "constants": "pi_pipeline/vision/basket_finder.py BLUE_K, BLUE_C",
+  "pictures": [
+   "basket-blue/shot_001",
+   "basket-blue/shot_002",
+   "basket-blue/shot_003",
+   "basket-blue/shot_004",
+   "basket-blue/shot_005",
+   "basket-blue/shot_006",
+   "basket-blue/shot_007",
+   "basket-blue/shot_008"
+  ],
+  "note": "8 face-on distances plus three of the four off-centre pictures (shot_009 to shot_012; which three was not recorded)"
+ },
+ "puck_row_table": {
+  "constants": "pi_pipeline/vision/puck_close.py ROW_TABLE",
+  "pictures": [
+   "puck-align/shot_001",
+   "puck-align/shot_002",
+   "puck-align/shot_003",
+   "puck-align/shot_004",
+   "puck-near/shot_001",
+   "puck-near/shot_002",
+   "puck-near/shot_003",
+   "puck-near/shot_004"
+  ]
+ },
+ "puck_floor_width": {
+  "constants": "pi_pipeline/vision/puck_finder.py (distance by the puck's width)",
+  "pictures": [
+   "puck-floor/shot_002",
+   "puck-floor/shot_003",
+   "puck-floor/shot_004",
+   "puck-floor/shot_005",
+   "puck-floor/shot_008",
+   "puck-floor/shot_009",
+   "puck-floor/shot_010",
+   "puck-floor/shot_011",
+   "puck-floor/shot_012",
+   "puck-floor/shot_013",
+   "puck-floor/shot_014",
+   "puck-floor/shot_015",
+   "puck-floor/shot_016"
+  ]
+ }
+}
