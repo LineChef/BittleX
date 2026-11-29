@@ -302,3 +302,12 @@ def test_the_count_starts_over_once_after_a_back_up_out_of_the_buffer_and_once_a
     bl.next_action(None, st2)
     bl.next_action(NS(claw_in=30.0, bearing_deg=0.0, width_px=40), st2)
     assert st2.resets == 1                                                                                # only once
+
+
+def test_a_look_after_the_last_attempt_that_shows_him_lined_up_is_an_ordinary_shot_not_a_forced_one():
+    from types import SimpleNamespace as NS
+    st = bl.LineupState()
+    for _ in range(bl.ALIGN_ATTEMPTS):
+        bl.next_action(NS(claw_in=30.0, bearing_deg=0.0, width_px=40), st)
+    a = bl.next_action(NS(claw_in=bl.TARGET_IN - 0.8 * bl.DIST_TOL_IN, bearing_deg=1.0, width_px=40), st)               # 2026-11-29 run 1: 13.8 inches, 1 degree off, after four attempts: lined up
+    assert a.kind == "shoot" and not st.forced and "aligned" in a.why

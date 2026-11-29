@@ -128,8 +128,8 @@ def next_action(reading, st: LineupState, target_in: float | None = None, dist_t
         st.bump()
         st.backed = True
         return Action("back", back_inches_to_target(d, b, target_in), "inside the buffer: back up first")
-    if st.cap is not None and st.corrections >= st.cap:
-        st.forced = True
+    if st.cap is not None and st.corrections >= st.cap and not (abs(b) <= align_tol and abs(d - target_in) <= dist_tol):
+        st.forced = True                                                       # the attempts are used up and he is not lined up: the shot is taken as he stands (lined up on the last look, it is an ordinary shot, not forced: 2026-11-29 run 1)
         return Action("shoot", 0.0, f"{st.cap} alignment attempts used: taking the shot")
     width = getattr(reading, "width_px", None)
     jumped = bool(st.backed and st.last_width and width and width > st.last_width * CORNER_WIDTH_JUMP and abs(b) > CORNER_BEARING_DEG)
