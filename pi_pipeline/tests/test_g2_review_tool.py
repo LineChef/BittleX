@@ -621,3 +621,11 @@ def test_the_rooms_tab_lists_every_tagged_picture_and_a_picture_can_be_moved_to_
     assert len(rooms["kitchen"]["pictures"]) == 11 and [p["name"] for p in rooms["hallway"]["pictures"]] == ["p_3"]
     app.set_rooms(res["previous"])                                                                  # the Undo the tab offers
     assert {r["name"] for r in app.rooms()["rooms"]} == {"kitchen"}
+
+
+def test_the_goals_page_shows_a_goals_current_title_and_files_old_lessons_under_it():
+    """2026-11-29: the pick-up goal was renamed; the journal's sessions still carry the old title, so the page showed the old name."""
+    import g2_goals_view as V
+    goals = {"pickup": {"title": "Pick the puck up", "old_title": "Pick the puck up, over and over"}, "walls": {"title": "Turn away from walls"}}
+    assert V.retitle("Pick the puck up, over and over: lower the claw first", goals) == "Pick the puck up: lower the claw first"
+    assert V.retitle("Turn away from walls: x", goals) == "Turn away from walls: x" and V.retitle("something else", goals) == "something else"

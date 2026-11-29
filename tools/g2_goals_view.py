@@ -240,6 +240,15 @@ def p_better(h1: int, n1: int, h2: int, n2: int, draws: int = 4000, seed: int = 
     return sum(rng.betavariate(1 + h1, 1 + n1 - h1) > rng.betavariate(1 + h2, 1 + n2 - h2) for _ in range(draws)) / draws
 
 
+def retitle(text: str, goals: dict) -> str:
+    """A saved lesson begins with its goal's title as it was then; with the title changed since, it is given the current one (so it still files under its goal)."""
+    for g in goals.values():
+        old = g.get("old_title")
+        if old and text.startswith(old + ":"):
+            return g["title"] + text[len(old):]
+    return text
+
+
 def lesson_review(journal: list[dict], lessons: list[dict], titles: dict, cond_of: dict, now: float | None = None) -> list[dict]:
     """[{id, goal, text, verdict: keep|delete|unsure, why, n, h}] for every saved goal lesson. See the block comment above for the rules."""
     from pi_pipeline.goals.curate import attempt_epoch, epoch_now
@@ -354,6 +363,8 @@ def build(folder: str | None = None) -> dict:
         df = defs.get(gid) or {}
         g["definition"] = df
         g["kind"] = df.get("kind", "task")
+        if df.get("title") and df["title"] != g["title"]:
+            g["old_title"], g["title"] = g["title"], df["title"]          # the journal keeps the title a session was made under: the page shows the goal's current one (2026-11-29: "Pick the puck up, over and over" became "Pick the puck up")
         g["override_rows"] = _override_rows(overrides.get(gid) or {})
         g["conditions_seen"] = sorted({json.dumps(a["conditions"], sort_keys=True) for a in g["attempts"]})
         for a in g["attempts"]:
@@ -364,7 +375,7 @@ def build(folder: str | None = None) -> dict:
                           "definition": df, "kind": df["kind"], "override_rows": _override_rows(overrides.get(gid) or {}), "conditions_seen": [], "settings_now": {}, "trend": []}
     unmatched = []
     for les in lessons:
-        text = les.get("lesson", "")
+        text = retitle(les.get("lesson", ""), goals)
         row = {"id": les.get("id"), "time": nice_time(les.get("time")), "text": text, "flag": flags.get(les.get("id"))}
         for g in goals.values():
             if text.startswith(g["title"] + ":"):
@@ -374,7 +385,7 @@ def build(folder: str | None = None) -> dict:
         else:
             unmatched.append(row)
     try:
-        review = lesson_review(journal, lessons, {gid: g["title"] for gid, g in goals.items()}, cond_of)
+        review = lesson_review(journal, [{**les, "lesson": retitle(les.get("lesson", ""), goals)} for les in lessons], {gid: g["title"] for gid, g in goals.items()}, cond_of)
     except Exception:  # noqa: BLE001 -- a hint must never break the tab
         review = []
     pulled = _text(os.path.join(d, "pulled_at.txt")).strip()
