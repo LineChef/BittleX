@@ -1584,7 +1584,7 @@ def test_the_back_up_variants_play_the_firmware_back_gaits_and_add_the_yaw(monke
         r = bc.SerialRobot(lk, sleep=lambda s: None, clock=iter(np.arange(0, 100, 0.2)).__next__)
         assert (r.back(0.6) if variant is None else r.back(0.6, variant)) == "ok"
         return [c for c in lk.sent if c.startswith("k") and c != "kbalance"]
-    assert toks(None) == ["kbkF"] and toks("F") == ["kbkF"]
+    assert toks(None) == ["kbkF", "kbkL"] and toks("F") == ["kbkF"]            # no variant: the straightened back-up (on by default); "F" asks for the plain one by name
     assert toks("L") == ["kbkL"] and toks("R") == ["kbkR"]
     assert toks("F+L") == ["kbkF", "kbkL"] and toks("F+R") == ["kbkF", "kbkR"]
     import pytest
@@ -1592,17 +1592,17 @@ def test_the_back_up_variants_play_the_firmware_back_gaits_and_add_the_yaw(monke
         toks("X")
 
 
-def test_the_back_up_plan_is_the_plain_kbkF_unless_the_switch_or_a_variant_asks_for_the_straightening(monkeypatch):
-    """2026-11-29: one plan for every mode (gait/back_straight.plan): kbkF, then SHARE (40 percent) of the time on kbkL when straightened; off by default; short back-ups stay plain."""
+def test_the_back_up_plan_is_the_straightened_one_unless_switched_off_or_short(monkeypatch):
+    """2026-11-29: one plan for every mode (gait/back_straight.plan): kbkF, then SHARE (75 percent) of the time on kbkL; on by default (G2_BACK_STRAIGHT=0 brings the plain kbkF back); short back-ups stay plain."""
     from pi_pipeline.gait import back_straight as bs
     monkeypatch.delenv("G2_BACK_STRAIGHT", raising=False)
-    assert bs.plan(1.0) == [("kbkF", 1.0)] and bs.plan(1.0, "F") == [("kbkF", 1.0)]
     straight = bs.plan(1.0, "S")
-    assert [t for t, _s in straight] == ["kbkF", "kbkL"] and abs(straight[1][1] - 0.4) < 1e-9 and abs(sum(s for _t, s in straight) - 1.0) < 1e-9
-    monkeypatch.setenv("G2_BACK_STRAIGHT", "1")
-    assert bs.plan(1.0) == straight                                     # on: every back-up of 0.6 s or more is the straightened one
+    assert [t for t, _s in straight] == ["kbkF", "kbkL"] and abs(straight[1][1] - 0.75) < 1e-9 and abs(sum(s for _t, s in straight) - 1.0) < 1e-9
+    assert bs.plan(1.0) == straight and bs.plan(2.4)[1][0] == "kbkL"     # on by default
     assert bs.plan(0.4) == [("kbkF", 0.4)]                              # the kbkL part of a short back-up is too brief to turn him
     assert bs.plan(1.0, "F") == [("kbkF", 1.0)]                         # a measurement of the plain one is not changed by the switch
+    monkeypatch.setenv("G2_BACK_STRAIGHT", "0")
+    assert bs.plan(1.0) == [("kbkF", 1.0)] and bs.plan(1.0, "S") == straight      # off: the plain one, but the named skill still straightens
     import pytest
     with pytest.raises(ValueError):
         bs.plan(1.0, "X")
@@ -1613,17 +1613,18 @@ def test_the_serial_robot_back_up_follows_the_shared_plan_and_adds_the_yaw(monke
         def __init__(self): self.sent = []
         def send(self, c, read_reply=False, settle=0.0): self.sent.append(c); return ""
         def poll_imu(self): return []
-    def toks(call, env):
+    def toks(call, off):
         monkeypatch.delenv("G2_BACK_STRAIGHT", raising=False)
-        if env:
-            monkeypatch.setenv("G2_BACK_STRAIGHT", "1")
+        if off:
+            monkeypatch.setenv("G2_BACK_STRAIGHT", "0")
         lk = FakeLink()
         r = bc.SerialRobot(lk, sleep=lambda s: None, clock=iter(np.arange(0, 100, 0.2)).__next__)
         assert call(r) == "ok"
         return [c for c in lk.sent if c.startswith("k") and c != "kbalance"]
-    assert toks(lambda r: r.back(1.0), False) == ["kbkF"]
-    assert toks(lambda r: r.back(1.0), True) == ["kbkF", "kbkL"]
-    assert toks(lambda r: r.back_straight(1.0), False) == ["kbkF", "kbkL"]      # the named skill straightens whether or not the switch is on
+    assert toks(lambda r: r.back(1.0), False) == ["kbkF", "kbkL"]
+    assert toks(lambda r: r.back(1.0), True) == ["kbkF"]
+    assert toks(lambda r: r.back_straight(1.0), True) == ["kbkF", "kbkL"]       # the named skill straightens whether or not the switch is on
+    assert toks(lambda r: r.back(0.4), False) == ["kbkF"]
 
 
 def test_the_exploration_hit_back_up_uses_the_same_plan(monkeypatch):

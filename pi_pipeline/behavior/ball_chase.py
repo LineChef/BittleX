@@ -1802,8 +1802,8 @@ class SerialRobot:
         return state
 
     def back(self, seconds: float, variant: str | None = None) -> str:
-        """Back up for `seconds`: the gaits of `gait.back_straight.plan(seconds, variant)`, one after another (the plain `kbkF` unless the straightening switch G2_BACK_STRAIGHT is on or a variant is asked for; the variants
-        are for the back-up measurement and `g2backtry`). The board's yaw change over all the gaits is added into `last_drift_deg`."""
+        """Back up for `seconds`: the gaits of `gait.back_straight.plan(seconds, variant)`, one after another (the straightened back-up, `kbkF` then `kbkL`, unless G2_BACK_STRAIGHT is 0, the back-up is under 0.6 s or a variant is asked for; the
+        variants are for the back-up measurement and `g2backtry`). The board's yaw change over all the gaits is added into `last_drift_deg`."""
         from ..gait import back_straight
         gaits = back_straight.plan(seconds, variant)
         if self.stand_up() == "fell":
