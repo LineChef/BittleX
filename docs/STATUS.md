@@ -17,7 +17,7 @@ At a glance
 - Memory: Works. Facts and past conversations persist between sessions.
 - Exploration: Works in a small room. A 5-minute roam on hardwood ended with no falls and level stand-ups after the claw-look and motion-sensor fixes. Earlier roams fell on the back-left leg, which sagged. The yes to G2's question starts a roam. A roam can still bump a wall three times in a short roam; the attention pose after a long hold is not yet confirmed level.
 - Ball goal (punting a ball): Works some of the time. Falls during turns are the main problem.
-- Basket goal: Throws, finds and picks up the puck some of the time. The pick-up approach is rebuilt from measured steps and pickF's measured reach and has not yet run on G2.
+- Basket goal: Throws, finds and picks up the puck some of the time. The rebuilt pick-up approach held 4 of 4 picks in a pick-up drill. A full basket run has not yet made a throw: it stopped when the board went silent, and its search and line-up changes are untested.
 - Falls: The biggest open problem. G2 sometimes tips over at pose and turn changes.
 
 What G2 is made of
@@ -105,7 +105,15 @@ Everything below is on the Pi.
 - Puck and tub reading: near the claw the puck's distance comes from the calibrated close table (a puck 1 inch out read 3.2 and now reads 1.0); a green-band pass finds the puck whose green band is all that stands out (37 more pucks found in the saved run pictures, none false); a puck inside the blue tub is also read by its green band (5 of 5 calibration pucks inside, from 2).
   - In the claw-down picture the tub's distance is in true inches (fitted to the afternoon calibration set: the 8 inch tub reads 8.0, it read 10.3), and every line-up, confirm walk-up and circle distance is converted so G2 stands and circles where he did (the shot at 13.3 inches true). The basket goal's learned throwing distance and tolerances now take effect; before, the line-up never used them.
 - Basket logs: a move ledger (what every step really did, by the pictures before and after), a pick ledger (every pickF with the reading before it and how it ended) and verdicts given after each pick-up or throw (`g2verdict`, read with `g2ledger`); each picture's log line also keeps the close and side readings, the brightness and why each finder turned down what it saw.
-- Basket tools: the step calibration (`g2basketrun --step-cal`, `--turns-only`), the pick-up reach test (`--pick-test`), a made-up floor that runs the real retrieval decision with the measured moves (`python -m pi_pipeline.behavior.retrieval_sim`), and a replay of both approaches on saved run pictures (`tools/g2_retrieval_replay.py`).
+- Basket tools: the step calibration (`g2basketrun --step-cal`, `--turns-only`, `--back-only`), `g2backtry` (a back-up tried by eye with a chosen mix, or several one after another), the pick-up reach test (`--pick-test`), a made-up floor that runs the real retrieval decision with the measured moves (`python -m pi_pipeline.behavior.retrieval_sim`), and a replay of both approaches on saved run pictures (`tools/g2_retrieval_replay.py`).
+- Back-up: backing up with Petoi's `kbkF` turns G2 left by 3 to 20 degrees a move, so he ends up to the right of where he started. Every back-up of 0.6 s or more now plays `kbkF` and then 75 percent of its time on the firmware's left-turning back gait `kbkL`, as one move with a single balance at the end (`gait/back_straight.py`, played by the robot's back-up and the exploration hit back-up).
+  - The share was chosen by eye from rounds of 30 to 80 percent at small, medium and long back-ups; the board's yaw on the long back-up fell from about -17 degrees at 30 percent to between -1 and -5 from 55 percent up.
+  - `G2_BACK_STRAIGHT=0` brings the plain back-up back. The cliff back-away, the jam back-off and the voice walk-backward still play the plain gait.
+- Pick-up check: a pick that the jaw picture shows held counts as held even when the floor finder also reads a puck (the puck in the claw had been read as one on the floor and a held pick called missed).
+- Retrieval: a puck the floor finder loses but the side finder reads at the picture's edge is pivoted toward (up to 3 times) instead of a 4 inch back-up; the pick column tolerance is 22 px; the back-off for a near puck off to the side ends 1 inch past the 3 inch line (1.0 to 3.1 inches).
+- Basket line-up search: after a pick-up the search for the tub is a pivot-scan round to his right (about 180 degrees), then an arc-scan round (about 180 degrees), then the pivot scan again, for 32 steps; the circle search after a missed shot is unchanged. A tub 18 to 27 degrees off is turned onto with a timed turn of its bearing, not a whole 27 degree pivot.
+- Goals and a silent board: a goal running inside the voice service now ends, and G2 is laid down with the words every mode uses, when the board stops answering for 20 s.
+- Camera: the port is read every 0.1 s and the pieces of a long line are kept, so a dropped request is asked again after 0.9 s (it logged 1.5 and 3 s, six times in one basket run).
 
 Tested on the real robot
 ------------------------
@@ -114,6 +122,10 @@ Tested on the real robot
 - Poses and transitions: Stand, sit, rest and stand-from-sit are smooth with firmware balance off. The wave flipped G2 twice. Played one at a time from a stand, the survey poses (sit, bow and check lean) caused no fall, with a body swing of about 28, 14 and 19 degrees.
 - With the arm, on hardwood: Petoi's walk covered 4 ft 4 in in 10 s. The first arm policy covered 4 ft 5 in in 12.5 s, about 5 in off line. The claw's pick, put and lunge moves ran. The lunge throws a 3 in ball about 18 in, but the claw cannot grab it.
 - Eased moves with nothing written to the board while they play (latest hardware session): two rounds of five stand-ups with the lie-downs between them, no falls, worst swing 4 degrees, no `up` from the board in the command log (it appeared on 22 of 22 lie-downs before). One attention-pose cycle with the claw look ended level. The transition from the attention pose to rest was reported to work. The board's completion echo came under a second after each move, shorter than the moves; what it means in the firmware is not checked.
+- Small timed turns (20 trials, hardwood): a pulse turns him 67 to 77 percent of what is asked (5 degrees right 3.8, left 3.7; 10 degrees right 6.7, left 7.7), about the same each way, with 1.2 to 3.7 inches of forward creep.
+- Back-ups: plain `kbkF` turned the board's yaw -13 to -24 degrees for 0.6 to 1.5 s (the camera showed about half); `kbkL` alone barely moved him at 0.6 s; the mixes with more `kbkL` curved less, flat from about 55 percent.
+- Pick-up drill with approach version 2: 4 picks of 4 held by eye (3 called held by the camera, the fourth called missed by the held-check bug). Retrievals took 75 to 222 s, mostly backing off and lining up again; five frames had the puck at the bottom edge beside the claw, unread by the floor finder. One leg sag, handled by the re-seat. The claw looked busy after each pick: four balance resets in 18 s from the two-gait back-up, now one.
+- Basket goal run: two attempts, both throws missed (the first one forced as a test of the missed-shot behavior). The retrieval, circle search and line-up ran; the circle search after a miss took about 2 minutes with two leg sags. The board then went silent (pack 32 percent under load) and the line-up pivoted at it for 40 s before it was stopped by hand; the goal now ends on a silent board.
 - Exploration: Short roams in tight rooms produced wall turns, hit sequences, survey pictures and narration. One roam ended in a tip-over at a survey stop. A roam on the build before the latest fixes repeated one wall turn eight times and ended with both back legs sagging.
 - Voice to Claude to walk: Spoken replies and a full listen, talk and walk run.
 - Wall avoider: Judged "working fairly well" with the camera in its old position.
@@ -127,8 +139,6 @@ Tested on the real robot
 
 The following have not been run on G2:
 
-- Retrieval approach version 2 with the measured moves and timed small turns
-- The near-claw puck distance
 - The green-band passes
 - The tub's true-inch distance with the converted targets
 - The learned throwing distance taking effect
@@ -139,7 +149,11 @@ The following have not been run on G2:
 - The proportional small steps
 - The exposure-lock and picture-size experiments (`g2stream --lock-ae`, `--compare`)
 - The finder's pale-ball rules in a clean run
-- The step calibration (three runs stopped at 0, 1 and 3 trials: the puck read pale grey at brightness 98 to 101, and the turns it did measure varied from 3.4 to 9.8 degrees for a 5 degree ask)
+- The straightened back-up in a basket goal run, and the one-move version in any run (the pick-up drill used the two-balance version)
+- The line-up's pivot and arc search for the tub after a pick-up
+- The retrieval's side-edge pivot, 22 px pick tolerance and shorter back-off
+- Ending a goal on a silent board
+- The camera's faster re-ask
 - The arm skills
 - The walls goal
 - "G2, practise"
@@ -171,7 +185,7 @@ These are real problems that still happen. Each needs hardware runs, a new train
 
 - Falls at transitions: most falls happen in turns and pose changes (18 of 154 logged ball-goal attempts, 13 in turns; most falls are never logged). The safeguards (a pose gate, a steady check, calm stops, the claw look as the only look) have had no valid test round.
 - Legs going limp: after about ten seconds standing still the leg servos can lose strength, worst on the back legs under the raised arm. A sag check re-stands him while idle and in a roam, and the claw look holds the attention pose for less time. The pack is not the only cause.
-- The BiBoard going silent: it sometimes streams motion data but ignores every command until power-cycled. Reseating the Pi-to-BiBoard plug cured it once. The stand guard resends `gP` every 3 s until the first frame arrives.
+- The BiBoard going silent: it sometimes streams motion data but ignores every command until power-cycled. Reseating the Pi-to-BiBoard plug cured it once. In a basket run it went fully silent (no answers, no motion data) right after a pivot with the pack at 32 percent under load; a low pack that browns the board out is the lead. The stand guard resends `gP` every 3 s until the first frame arrives.
 - Garbled serial reads right after the voice service stops: the pack reading comes back empty, so the battery gate warns and continues.
 - The board's own voice module hears the television and starts moves by itself (`hi`, `pd`, `rest`). The command log marks them "not from the Pi". Why it starts them while G2 lies at rest is not known, and there is no known way to silence only its spoken "ok".
 - The camera answers each request with the previous picture, so each picture is taken twice. It sometimes stops answering during exploration.
@@ -205,13 +219,16 @@ What happens next
 
 Testing follows a simple rule: collect data from normal runs first, then run a targeted test only where the logs cannot answer the question.
 
-1. Before anything moves. Charge the pack and the Pi. Check the Pi-to-BiBoard plug, a quiet room (the board's voice module started `up`, `rest`, `dg` and `balance` moves of its own between trials) and the floor label (`g2floor hardwood`). Run `bash tools/g2_preflight.sh`: the Pi should run the newest commit. Daylight or a well-lit room (the evening run read 98 to 101 of 255 and the puck was lost). Keep a hand near on every stand-up: falls and sag came right after stand-ups even at 82 to 96 percent.
+1. Before anything moves. Charge the pack (above 50 percent) and the Pi, and power-cycle the BiBoard if it stopped answering. Check the Pi-to-BiBoard plug, a quiet room (the board's voice module started `up`, `rest`, `dg` and `balance` moves of its own between trials) and the floor label (`g2floor hardwood`). Run `bash tools/g2_preflight.sh`: the Pi should run the newest commit. Daylight or a well-lit room (the evening run read 98 to 101 of 255 and the puck was lost). Keep a hand near on every stand-up: falls and sag came right after stand-ups even at 82 to 96 percent.
 2. Eased moves with the silent link: done (two rounds of five stand-ups and an attention-pose cycle, no aborts, no falls). Still to check when a stand-up or lie-down looks odd: `g2cmds` for an `up` between the two `K` echoes, and `eased_interrupted` in the motion events.
-3. Small timed turns, again in daylight or a much brighter room (the room measured 98 to 101 of 255 and the puck read pale grey, so three runs stopped at 0, 1 and 3 trials; the three turns measured gave 3.4 to 9.8 degrees for a 5 degree ask and 0.7 to 1.2 inches of forward creep). Setup: G2 at rest, the puck upright 15 inches straight ahead of the claw tip, centred, the red face toward him. Command: `g2basketrun --step-cal --turns-only --repeats 5`. Measured: the bearing change and forward creep per pulse (`g2ledger`, and the run's summary). Ends early: a fall, or a lost puck. Changes: the turn model on the made-up floor (`retrieval_sim`), then the line-up tolerance (3 degrees now).
-4. Pick-up drill, approach version 2 (answers whether approach version 2, now the default, picks the puck without plowing it; changes are iterated from its results). Setup: G2 at rest, the puck about 12 inches ahead and a little to one side. Command: "G2, pick up drill" or `g2goal run pickup`, three drills. After each pick-up say `g2verdict held` (or beside, pushed, whiffed; a pick with no verdict counts as held). Measured: `g2ledger` (every move with what it did, every pick with its outcome and verdict) and the drill's run file: picks held, plows (the puck lost after a forward step), steps and seconds per retrieval, falls. Ends early: a fall, the pack gate.
-5. Basket goal run (answers whether the tub's true-inch distance and the converted targets leave G2 where he stood, and whether a puck inside the tub now reads as a make). Setup: the tub and the puck as in the earlier goal runs. Command: `g2basket` (or "G2, basket goal"), one session. Measured: the line-up's last tub reading (the shot at about 13.3 inches true), every make and miss by eye against the score (`g2verdict make` or `miss` after each throw), and whether a learned throwing distance other than the usual one now moves him. Ends early: a fall, the pack gate.
-6. After the runs: update the made-up floor's moves from `g2ledger` (the turn, step and pick-up results of steps 3 to 5).
-
+3. Small timed turns: done (20 trials: a pulse turns him 67 to 77 percent of what is asked, 1.2 to 3.7 inches of creep). Still to do on the Mac: the turn model on the made-up floor and the line-up tolerance (3 degrees now) from these numbers.
+4. Pick-up drill, approach version 2: done (4 of 4 held by eye). Run it again once with the one-move back-up to see whether the claw still looks busy after each pick.
+5. Basket goal run (the next test; answers whether the tub's true-inch distance and the converted targets leave G2 where he stood, whether the new tub search after a pick-up finds it, and whether a puck inside the tub reads as a make).
+   - Setup: charge the pack above 50 percent first, power-cycle the board if it was silent, the tub and the puck as in the earlier goal runs, bright light.
+   - Command: `g2basket` (or "G2, basket goal"), one session.
+   - Measured: the line-up's last tub reading (the shot at about 13.3 inches true), every make and miss by eye (`g2verdict make` or `miss` after each throw), whether a learned throwing distance moves him, the pack voltage at each pivot, and whether the straightened back-up keeps the puck centred.
+   - Ends early: a fall, the pack gate, or a silent board (the goal now ends on it).
+6. After the runs: update the made-up floor's moves from `g2ledger` (the turn, step, back-up and pick-up results).
 7. Calibration pictures, last (moved to the end of the session), only these (the rest of the earlier retake list is no longer needed: the reach test gave 18 pictures of the puck at the claw with known placement, and the near distances now read within half an inch). Standing protocol as before (`python -m pi_pipeline.vision.wall_pictures shot --calibration SET --label LABEL --inches N` on the Pi, the voice service stopped, never `--stay`), one picture each, distances from the claw tip at rest (the floor line) to the object's centre:
    - Tub distance in the claw-down pose (set `basket-puck`; the claw-down fit rests on only 8 and 20 inches): the tub centred at 6, 10, 13 and 16 inches, and at 13 inches with 4 inches left and 4 inches right. The shot (13.3), the confirm walk-up (7.6) and the circle (13.3) all stand inside that gap.
    - Tub too near to read: the tub centred at 4 and 5 inches (it was not read at about 4, and the line-up's back-off starts at 5.75).
@@ -231,6 +248,6 @@ Waiting for a decision on the Mac, no Pi needed:
 - Four empty picture files (2 in the named green ball class, 2 in the curated rejects) hold no data and can be deleted.
 - The vision library (7,132 pictures, 87 percent flagged as near-duplicates) is person-capture frames that differ only slightly in pose, so it needs a looser rule before anything is moved or deleted.
 
-Done in the last sessions: the eased moves with the silent link and the claw lowered with the lie-down ran on G2; the basket step calibration (0.4 s forward is about 1 inch and 0.6 s 3 to 7; a back-up of 1 s about 3 inches, always curving him left), the pickF reach test (0 and 1 inch past the floor line 3 of 3 each, 1.5 inches 2 of 3, 2 inches 0 of 3, half an inch to the side mostly held), the measurements in detail in the real walk log; and on the Mac the retrieval version 2, the puck and tub reading fixes, the tub's true-inch distance and the made-up floor (see "What is deployed").
+Done in the last sessions: the eased moves with the silent link and the claw lowered with the lie-down ran on G2; the small timed turns (20 trials), the back-up measurements and the by-eye choice of the straightening share, the pick-up drill (4 of 4 held) and a first basket run (stopped by a silent board) ran on G2; and the fixes from them are deployed and untested (see "What is deployed").
 
 Longer-term plans are in the [Roadmap](project-plan.md).

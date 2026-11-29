@@ -60,6 +60,7 @@ Parameters
 
 - `G2_WALL_STEER`, `G2_HIT_WALL` and `G2_IMU_CONTACT`: Turn the wall turn-away, the hit sequence and the IMU contact signal on or off (all on)
 - `G2_EXPLORE_INPROCESS`: Runs the exploration inside the voice service
+- Back-up: every back-up of 0.6 s or more is the straightened mix (the plain back-up, then 75 percent of the time on the left-turning back gait), defined once in `gait/back_straight.py`; `G2_BACK_STRAIGHT=0` restores the plain back-up and `G2_BACK_STRAIGHT_SHARE` changes the share. A silent board ends a goal running inside the voice service as it ends an exploration.
 - The 300 s default roam length and the leg budget bound a bout.
 
 See [Exploration mode](../guides/exploration-mode.md) for the full list.
