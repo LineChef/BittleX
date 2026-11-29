@@ -26,7 +26,7 @@ Parameters
 ----------
 
 - Light metering: The light is metered every 30 s everywhere, not before every picture.
-- Exposure balancing is always on for a picture.
+- Exposure balancing is always on for a picture. A frame with more than 8 percent of its pixels blown out, or one that is too dark, is retaken with the exposure target moved toward better light. The mean brightness alone does not trigger a retake.
 - Detection model: One model slot, frozen firmware that decodes only the Swift-YOLO head ([Vision model training](../guides/train-vision-model.md#device-constraints-and-the-working-recipe)).
 
 Constraints
