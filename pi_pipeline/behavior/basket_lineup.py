@@ -18,8 +18,9 @@ from ..vision.basket_finder import true_span as _S
 # Distances to the tub are in TRUE inches from the claw tip at rest (the claw-down quick picture's reading since 2026-11-28, vision/basket_finder.BLUE_K_DOWN). The ones tuned against the old readings are written as the old value converted
 # (_T a distance, _S a difference), so he stands where he did (owner, 2026-11-28: keep the spot, convert the targets): the shot at 13.3 true (16 as the old fit read it), the confirm walk-up at 7.6 (10).
 
-TARGET_IN = _T(16.0)          # the shot distance (13.3 inches true; the goal's learned standoff_in keeps the old scale and is converted where it is applied, goals/basket.py)
-DIST_TOL_IN = _S(2.5)         # provisional: the basket finder's distance is good to about 1 to 3 inches at this range (vision/basket_finder.py); tighten after calibration
+TARGET_IN = 15.0              # the shot distance as the claw-down tub reading gives it, in true inches: the reading is 15.0 where the tub's centre is 16 inches from the claw tip (the fit reads 1 inch short at 16 inches: 38 pixel tape in the 2026-11-29 calibration picture), the distance of the canned throw that was dialed in (owner, 2026-11-29: two throws in a row from 13.4 inches sailed over the basket). The learned standoff_in is in these inches too since the scoring epoch 2 (goals/basket.py)
+DIST_TOL_IN = 1.5            # accepted distance error on the far side of the target (the calibration fit is within 1 inch); the near side accepts CLOSE_TOL_RATIO of it: the lob goes long from too close and each timed turn creeps him 1 to 3.7 inches nearer
+CLOSE_TOL_RATIO = 0.67
 BUFFER_IN = _T(6.0)           # never closer than this to the basket (owner: he can get within 6 inches without pushing it)
 CLOSE_MARGIN_IN = _S(2.0)     # inside BUFFER_IN + this he backs up before anything else (no turning next to the basket)
 FWD_STEP_MAX_IN, BACK_STEP_MAX_IN, FAR_STEP_MAX_IN, FAR_IN = 6.0, 12.0, 12.0, _T(30.0)     # a back-up is ONE move all the way to the shot distance (the mover caps it at 12)
@@ -128,7 +129,7 @@ def next_action(reading, st: LineupState, target_in: float | None = None, dist_t
         st.bump()
         st.backed = True
         return Action("back", back_inches_to_target(d, b, target_in), "inside the buffer: back up first")
-    if st.cap is not None and st.corrections >= st.cap and not (abs(b) <= align_tol and abs(d - target_in) <= dist_tol):
+    if st.cap is not None and st.corrections >= st.cap and not (abs(b) <= align_tol and -dist_tol * CLOSE_TOL_RATIO <= d - target_in <= dist_tol):
         st.forced = True                                                       # the attempts are used up and he is not lined up: the shot is taken as he stands (lined up on the last look, it is an ordinary shot, not forced: 2026-11-29 run 1)
         return Action("shoot", 0.0, f"{st.cap} alignment attempts used: taking the shot")
     width = getattr(reading, "width_px", None)
@@ -154,7 +155,7 @@ def next_action(reading, st: LineupState, target_in: float | None = None, dist_t
             st.bump()
             st.backed = False
             return Action("forward", step, "too far: walk closer")
-    if target_in - d > dist_tol:
+    if target_in - d > dist_tol * CLOSE_TOL_RATIO:
         st.bump()
         st.backed = True
         return Action("back", back_inches_to_target(d, b, target_in), "too close: back up")

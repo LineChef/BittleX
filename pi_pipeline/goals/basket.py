@@ -19,11 +19,11 @@ from .spec import Knob
 
 # knob name: (module, constant, default, lo, hi, step, label, unit, stage)
 KNOBS = {
-    "standoff_in": ("basket_lineup", "TARGET_IN", 16.0, 12.0, 20.0, 1.0, "throwing from", "in", "throw"),
+    "standoff_in": ("basket_lineup", "TARGET_IN", 15.0, 12.0, 20.0, 1.0, "throwing from (the tub reading, 15 = 16 inches)", "in", "throw"),
     "aim_offset_deg": ("basket_lineup", "AIM_OFFSET_DEG", 0.0, -6.0, 6.0, 1.0, "aiming to the right of the centre by", "deg", "throw"),
     "pick_undershoot_in": ("basket_run", "PICK_UNDERSHOOT_IN", 1.5, 0.5, 2.5, 0.5, "stopping short of the puck by", "in", "retrieve"),
     "blind_step_in": ("basket_run", "BLIND_STEP_IN", 1.5, 0.5, 3.0, 0.5, "the last blind step", "in", "retrieve"),
-    "dist_tol_in": ("basket_lineup", "DIST_TOL_IN", 2.5, 1.5, 4.0, 0.5, "accepting a distance error of", "in", "lineup"),
+    "dist_tol_in": ("basket_lineup", "DIST_TOL_IN", 1.5, 1.0, 4.0, 0.5, "accepting a distance error of", "in", "lineup"),
     "align_tol_deg": ("basket_lineup", "ALIGN_TOL_DEG", 3.0, 2.0, 6.0, 1.0, "accepting an aim error of", "deg", "lineup"),
 }
 STAGE_OF = {name: v[8] for name, v in KNOBS.items()}
@@ -69,7 +69,7 @@ def env_restored(names=("G2_GYRO_BALANCE", "G2_STAND_GYRO")):
                 os.environ[n] = v
 
 
-OLD_SCALE = {"standoff_in": "distance", "dist_tol_in": "span"}     # these two are learned in the old claw-down tub reading's scale (the records on the Pi: 16 inches over 31 attempts); they are converted to true inches when applied (owner, 2026-11-28: keep the spot, convert the targets)
+OLD_SCALE: dict = {}     # (was {"standoff_in": "distance", "dist_tol_in": "span"} while the records were in the old claw-down reading's scale; the scoring epoch 2 retired them, so the two knobs are the true-inch tub reading now)
 
 
 def applied_value(name: str, value: float) -> float:

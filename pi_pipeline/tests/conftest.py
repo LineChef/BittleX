@@ -172,6 +172,7 @@ def _basket_old_tub_scale(request, monkeypatch):
     from pi_pipeline.behavior import basket_lineup as bl
     from pi_pipeline.behavior import basket_run as br
     from pi_pipeline.vision import basket_finder as bf
+    monkeypatch.setattr(bl, "CLOSE_TOL_RATIO", 1.0)                    # the old-scale tests are symmetric (the shot's near side is stricter since 2026-11-29: test_basket_lineup.py tests that)
     for k, v in {"TARGET_IN": 16.0, "DIST_TOL_IN": 2.5, "BUFFER_IN": 6.0, "CLOSE_MARGIN_IN": 2.0, "FAR_IN": 30.0, "CONFIRM_READING_IN": 10.0, "CONFIRM_TOL_IN": 3.0}.items():
         monkeypatch.setattr(bl, k, v)
     for k, v in {"CIRCLE_RADIUS_IN": 16.0, "CIRCLE_MIN_IN": 10.0, "CIRCLE_TIGHT_NEAR_IN": 12.0, "CIRCLE_START_IN": 11.0, "CIRCLE_START_TOL_IN": 8.0, "CIRCLE_START_MIN_IN": 8.0,

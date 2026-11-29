@@ -158,7 +158,7 @@ def test_the_claw_down_tub_reading_is_true_inches_and_the_targets_keep_the_spot(
     from pi_pipeline.behavior import basket_lineup as bl
     from pi_pipeline.vision import basket_finder as bf
     assert abs(bf.true_from_old(16.0) - 17.11) < 0.02 and abs(bf.true_span(2.5) - 3.93) < 0.01             # the 2026-11-29 refit: the shot he stands at reads 17 true inches, not 13.3
-    assert abs(bl.TARGET_IN - bf.true_from_old(16.0)) < 1e-9 and abs(bl.CONFIRM_READING_IN - bf.true_from_old(10.0)) < 1e-9
+    assert bl.TARGET_IN == 15.0 and bl.DIST_TOL_IN == 1.5 and abs(bl.CONFIRM_READING_IN - bf.true_from_old(10.0)) < 1e-9      # the shot is the dialed-in 16 inches (the tub reads 15.0 there); the confirm walk-up and the circle keep their spots
     assert abs(br.CIRCLE_RADIUS_IN - bf.true_from_old(16.0)) < 1e-9
     for w in (21, 40, 63):                                                     # the same width: the old reading and the new one are the conversion of each other
         old = bf.BLUE_K / w + bf.BLUE_C
@@ -171,17 +171,18 @@ def test_the_claw_down_tub_reading_is_true_inches_and_the_targets_keep_the_spot(
     assert up is not None and down is not None and abs(down.claw_in - 8.0) < 0.5 and up.claw_in > down.claw_in + 2.0
 
 
-def test_the_learned_standoff_is_converted_and_now_takes_effect():
+def test_the_learned_standoff_is_in_the_tub_readings_inches_and_takes_effect():
     from pi_pipeline.behavior import basket_lineup as bl
     from pi_pipeline.goals import basket as bg
-    from pi_pipeline.vision import basket_finder as bf
-    assert abs(bg.applied_value("standoff_in", 16.0) - bf.true_from_old(16.0)) < 1e-9 and bg.applied_value("aim_offset_deg", 2.0) == 2.0
-    reading = SimpleNamespace(claw_in=bf.true_from_old(17.0), bearing_deg=0.0, width_px=40)
-    assert bl.next_action(reading, bl.LineupState()).kind == "shoot"           # 17 as read is inside 16's window
-    with bg.applied({"standoff_in": 14.0}):                                     # the goal's learned value: before the fix the default argument kept 16
-        assert abs(bl.TARGET_IN - bf.true_from_old(14.0)) < 1e-9
+    assert bg.applied_value("standoff_in", 15.0) == 15.0 and bg.applied_value("aim_offset_deg", 2.0) == 2.0       # no conversion since the scoring epoch 2
+    reading = SimpleNamespace(claw_in=16.0, bearing_deg=0.0, width_px=40)
+    assert bl.next_action(reading, bl.LineupState()).kind == "shoot"           # 16 read is inside 15's window (1.5 far side)
+    near = SimpleNamespace(claw_in=13.8, bearing_deg=0.0, width_px=40)
+    assert bl.next_action(near, bl.LineupState()).kind == "back"               # 13.8: 1.2 inches too close, past the near side's 1.0 (2026-11-29: shots from 13.4 sailed over the basket)
+    with bg.applied({"standoff_in": 13.0}):                                     # the goal's learned value reaches the line-up
+        assert bl.TARGET_IN == 13.0
         assert bl.next_action(reading, bl.LineupState()).kind == "forward"
-    assert abs(bl.TARGET_IN - bf.true_from_old(16.0)) < 1e-9                    # put back after the attempt
+    assert bl.TARGET_IN == 15.0                                                 # put back after the attempt
 
 
 def test_the_back_off_is_only_as_long_as_the_turn_needs_and_the_pick_tolerance_is_22_px():
