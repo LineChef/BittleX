@@ -134,6 +134,7 @@ class RState:
     log: list = field(default_factory=list)
     last_centred: bool = False       # (v2) the last reading had the puck within PICK_COL_TOL_PX of the pick column
     picks_blind: int = 0             # (v2) picks made for a centred puck that went out of view at the claw
+    side_turns: int = 0              # (v2) pivots toward a puck the floor finder lost but the side finder reads cut off by the picture's edge
 
 
 def next_retrieval_action(puck, basket, st: RState) -> RAction:
@@ -167,8 +168,10 @@ MID_IN = 10.0                        # inside this, line up and step in
 MID_ALIGN_DEG = 3.0                  # in MID the puck's bearing must be inside this before a step (on the made-up floor, retrieval_sim, 5 degrees left the puck about an inch to the side at the claw, so he backed off and lined up again over and over: 36 to 40 percent picked; 3 with PICK_COL_TOL_PX 18: 72 to 74)
 SMALL_STEP_IN = 1.0                  # the 0.4 s step's median (0.5 to 1.5)
 BIG_STEP_IN, MID_BIG_STEP_MIN_IN = 4.3, 7.5      # the 0.6 s step's median, and the least distance it is used from (it moved up to 7.0)
-PICK_COL_TOL_PX = 18                 # the puck's centre column within this of the pick column (puck_close.PICK_COL) to pick: about 0.8 inch at the spot (the reach test: half an inch, 10 px, held most of the time; an inch, 28 px, was pushed away)
-REALIGN_BACK_IN = 3.1                # a near puck off to the side: back off about this much (1 s) and line up from MID
+PICK_COL_TOL_PX = 22                 # the puck's centre column within this of the pick column (puck_close.PICK_COL) to pick: about 0.9 inch at the spot (the reach test: half an inch, 10 px, held most of the time; an inch, 28 px, was pushed away). 18 until 2026-11-29: in the pick-up drill 13 of 15 back-offs were at 21 to 42 px, 6 of them at 21 to 26
+REALIGN_BACK_IN = 3.1                # a near puck off to the side: back off at most this much (1 s) and line up from MID
+REALIGN_BACK_MIN_IN, REALIGN_PAST_NEAR_IN = 1.0, 1.0     # the back-off ends this far past NEAR_IN (a turn is allowed there), at least REALIGN_BACK_MIN_IN: from 2.9 inches out 1 inch is enough, from 1.3 about 2.7 (it was always 3.1; 2026-11-29)
+SIDE_TURNS_MAX = 3                   # pivots toward a puck seen only by the side finder, per retrieval
 
 
 def approach_version() -> str:
@@ -198,7 +201,8 @@ def _next_retrieval_action_v2(puck, basket, st: RState) -> RAction:
             return RAction("pick", 0.0, f"the puck is {d:.1f} in out and {col_err:+.0f} px off the pick column: in reach, pick it up")
         if not st.last_centred:
             st.steps += 1
-            return RAction("back", REALIGN_BACK_IN, f"the puck is {d:.1f} in out but {col_err:+.0f} px to the side: back off and line up again (a turn this close creeps onto it)")
+            back_in = max(REALIGN_BACK_MIN_IN, min(REALIGN_BACK_IN, NEAR_IN + REALIGN_PAST_NEAR_IN - d))
+            return RAction("back", back_in, f"the puck is {d:.1f} in out but {col_err:+.0f} px to the side: back off and line up again (a turn this close creeps onto it)")
         st.steps += 1
         return RAction("forward", SMALL_STEP_IN, f"the puck is {d:.1f} in out and centred: a 0.4 s step straight in")
     if abs(b) >= bl.PIVOT_MIN_DEG:
@@ -851,7 +855,14 @@ def retrieve(env, say=print, on_step=None, first=None, announce=None) -> dict:
                 basket, puck = env.look()
             except Fell:
                 return {"outcome": "fell", "steps": st.log}
-        act = next_retrieval_action(puck, basket, st)
+        side = env.side_puck() if puck is None and hasattr(env, "side_puck") else None
+        if side is not None and st.side_turns < SIDE_TURNS_MAX and approach_version() == "v2":
+            st.side_turns += 1                                  # the floor finder lost the puck but the side finder reads it cut off by the picture's edge (5 of 5 lost frames in the 2026-11-29 drill had it beside the claw): pivot toward it, not the 4 inch back-up
+            st.steps += 1
+            st.last_seen_in = None
+            act = RAction("pivot", bl._pivot_for(side.bearing_deg), f"the puck is beside the claw at the {'right' if side.side == 'R' else 'left'} edge ({side.px} px of it in view): pivot toward it")
+        else:
+            act = next_retrieval_action(puck, basket, st)
         if act.kind == "scan":
             if not lost:
                 _say_searching(announce, "searching for the puck")

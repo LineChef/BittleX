@@ -182,3 +182,30 @@ def test_the_learned_standoff_is_converted_and_now_takes_effect():
         assert abs(bl.TARGET_IN - bf.true_from_old(14.0)) < 1e-9
         assert bl.next_action(reading, bl.LineupState()).kind == "forward"
     assert abs(bl.TARGET_IN - bf.true_from_old(16.0)) < 1e-9                    # put back after the attempt
+
+
+def test_the_back_off_is_only_as_long_as_the_turn_needs_and_the_pick_tolerance_is_22_px():
+    nxt = br._next_retrieval_action
+    off = puck_close.PICK_COL + 30
+    assert abs(nxt(_puck(2.9, x=off), None, br.RState()).value - 1.1) < 1e-9          # 2.9 inches out: 1.1 inches puts it past NEAR_IN, where a turn is allowed
+    assert abs(nxt(_puck(1.3, x=off), None, br.RState()).value - 2.7) < 1e-9
+    assert nxt(_puck(0.2, x=off), None, br.RState()).value == br.REALIGN_BACK_IN      # never longer than before
+    assert nxt(_puck(2.9, x=puck_close.PICK_COL + 21), None, br.RState()).value != 0 and nxt(_puck(0.4, x=puck_close.PICK_COL + 22), None, br.RState()).kind == "pick"
+    assert nxt(_puck(0.4, x=puck_close.PICK_COL + 23), None, br.RState()).kind == "back"
+
+
+def test_a_puck_only_the_side_finder_reads_is_pivoted_toward_not_backed_away_from():
+    side = puck_close.SidePuck("R", 40, 201)
+    looks = {"n": 0}
+
+    class E:
+        def __init__(self): self.pivots = []; self.mover = SimpleNamespace(pivot=lambda v: (self.pivots.append(v), "ok")[1], back=lambda v: "ok", nudge=lambda v: "ok", forward=lambda v: "ok", arc=lambda v: "ok", scan=lambda v: "ok")
+        def look(self):
+            looks["n"] += 1
+            return None, None                                              # the floor finder reads nothing
+        def side_puck(self): return side
+    env = E()
+    r = br.retrieve(env, say=lambda s: None)
+    first = r["steps"][0]
+    assert first["action"] == "pivot" and "beside the claw at the right edge" in first["why"]
+    assert sum(1 for s in r["steps"] if s["action"] == "pivot" and "beside the claw" in s["why"]) == br.SIDE_TURNS_MAX      # then the old search
