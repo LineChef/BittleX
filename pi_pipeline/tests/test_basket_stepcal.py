@@ -209,3 +209,21 @@ def test_back_try_backs_up_with_the_variant_and_stops_at_a_fall():
     calls.clear()
     back_try.run_try(robot, "F", 0.6, 1, say=lambda *_: None, sleep=lambda s: None)
     assert calls == [(0.6, None)]                                     # the plain back-up is called as every other caller does
+
+
+def test_back_try_sequence_stands_backs_up_and_rests_for_each_try_in_order():
+    from types import SimpleNamespace as NS
+    from pi_pipeline.behavior import back_try
+    log = []
+    robot = NS(last_drift_deg=None)
+
+    def back(s, variant=None):
+        log.append(("back", variant, shares[-1]))
+        return "ok"
+    robot.back = back
+    shares = []
+    items = back_try.parse_sequence("F+L:0.3, F+L:0.5,F+L:0.7")
+    assert items == [("F+L", 0.3), ("F+L", 0.5), ("F+L", 0.7)] and back_try.parse_sequence("f")[0] == ("F", None)
+    res = back_try.run_sequence(robot, items, 1.0, lambda: log.append("stand"), lambda: log.append("rest"), shares.append, say=lambda *_: None, sleep=lambda s: None)
+    assert len(res) == 3
+    assert log == ["stand", ("back", "F+L", 0.3), "rest", "stand", ("back", "F+L", 0.5), "rest", "stand", ("back", "F+L", 0.7), "rest"]

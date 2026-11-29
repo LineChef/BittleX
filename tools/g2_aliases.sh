@@ -898,7 +898,7 @@ g2standup() {
   ssh "$G2_PI" "cd ~/bittleX && pi_pipeline/.venv/bin/python -m pi_pipeline.behavior.transition_drill --variant baseline --stand-only --cycles ${1:-1}"
 }
 
-# g2backtry [--variant F|L|R|F+L|F+R] [--share S] [--seconds N] [--times N]  -- try a back-up BY EYE (G2 at rest, hands near, a clear two feet behind him): `g2stop voice` first, one eased stand-up, N back-ups (default 3 of 1.0 s) with the variant (F = the plain back-up, which turns him left by 3 to 20 degrees; L / R the firmware's turning back gaits; F+L / F+R the plain back-up then S of the time on the turning gait, default 0.3), the board's yaw printed for each, then rest. You say how straight it went and the next try changes the share. The voice service starts again at the end.
+# g2backtry [--variant F|L|R|F+L|F+R] [--share S] [--seconds N] [--times N | --sequence F+L:0.3,F+L:0.5,...]  -- try a back-up BY EYE (G2 at rest, hands near, a clear two feet behind him): `g2stop voice` first, one eased stand-up, N back-ups (default 3 of 1.0 s) with the variant (F = the plain back-up, which turns him left by 3 to 20 degrees; L / R the firmware's turning back gaits; F+L / F+R the plain back-up then S of the time on the turning gait, default 0.3), the board's yaw printed for each, then rest. `--sequence` runs several tries one after another, each its own stand-up, back-up and rest with a pause, so they can be told apart. You say how straight it went and the next try changes the share. The voice service starts again at the end.
 g2backtry() {
   : "${G2_PI:?set G2_PI to user@host of the Pi}"
   g2stop voice || return 1

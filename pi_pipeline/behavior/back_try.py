@@ -27,6 +27,36 @@ def run_try(robot, variant: str, seconds: float, times: int, say=print, sleep=ti
     return out
 
 
+def parse_sequence(text: str) -> list:
+    """"F+L:0.3,F+L:0.5" -> [("F+L", 0.3), ("F+L", 0.5)]; no ":share" means the default share (None)."""
+    out = []
+    for item in text.split(","):
+        item = item.strip()
+        if not item:
+            continue
+        var, _, share = item.partition(":")
+        out.append((var.strip().upper(), float(share) if share.strip() else None))
+    return out
+
+
+def run_sequence(robot, items, seconds: float, stand, rest, set_share, say=print, sleep=time.sleep, gap_s: float = 4.0) -> list:
+    """Each (variant, share) in turn: say which one it is, stand him up, one back-up, lay him in rest, wait `gap_s`, so the person watching can tell them apart. Stops at a fall."""
+    results = []
+    for n, (variant, share) in enumerate(items, 1):
+        say(f"TRY {n} of {len(items)}: {variant}" + (f" with {share:.0%} on the turning gait" if share is not None else ""))
+        if share is not None:
+            set_share(share)
+        stand()
+        res = run_try(robot, variant, seconds, 1, say=say, sleep=sleep)
+        rest()
+        results.append(((variant, share), res))
+        if any(s == "fell" for s, _y in res):
+            break
+        if n < len(items):
+            sleep(gap_s)
+    return results
+
+
 def main(argv=None) -> int:
     import argparse
     ap = argparse.ArgumentParser(description="Try a back-up by eye.")
@@ -34,6 +64,7 @@ def main(argv=None) -> int:
     ap.add_argument("--share", type=float, default=None, help="for F+L / F+R: the share of the time on the turning gait (default 0.3)")
     ap.add_argument("--seconds", type=float, default=1.0)
     ap.add_argument("--times", type=int, default=3)
+    ap.add_argument("--sequence", default=None, help="several tries one after another, each: stand up, one back-up, rest, a pause: VARIANT[:SHARE],... e.g. F+L:0.3,F+L:0.5,F+L:0.7")
     a = ap.parse_args(argv)
     from ..link.serial_link import SerialLink
     from ..power import battery
@@ -49,6 +80,18 @@ def main(argv=None) -> int:
     chase._stand_if_lying(link)
     robot = chase.SerialRobot(link)
     fell = False
+    if a.sequence:
+        def set_share(x):
+            chase.BACK_MIX_SHARE = x
+        try:
+            res = run_sequence(robot, parse_sequence(a.sequence), a.seconds, lambda: chase._stand_if_lying(link), lambda: chase.ensure_rest(link), set_share)
+            fell = any(s == "fell" for _it, r in res for s, _y in r)
+        except KeyboardInterrupt:
+            print("ended")
+        finally:
+            chase.ensure_rest(link)
+            print("rest sent and confirmed by the pose read" if not fell else "he fell: rest sent")
+        return 0
     try:
         res = run_try(robot, a.variant.upper(), a.seconds, max(1, a.times))
         fell = any(s == "fell" for s, _y in res)
