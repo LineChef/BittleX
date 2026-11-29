@@ -18,7 +18,8 @@ BACK_S = (0.6, 1.0, 1.5)
 BACK_VARIANTS = ("F", "L", "R", "F+L", "F+R")   # `--back-only` (2026-11-29): the plain `kbkF`, the firmware's turning back gaits `kbkL` / `kbkR`, and `kbkF` then a share of the turning gait (SerialRobot.back)
 TURN_DEG = (5.0, -5.0, 10.0, -10.0)   # TIMED walking-arc pulses (the mover's `arc`: degrees / its measured 9.5 deg/s, no gyro stop). The gyro-stopped small turn ran a right turn of 8 for 13 s to its cap (the gyro counted 0.1 degrees) and walked him onto the puck, 2026-11-28
 NEAR_IN, FAR_IN = 10.0, 20.0         # the puck is kept inside this band (as the floor finder reads it): inside about 8 inches its distance reads wrong (1 inch reads 3.2), and on 2026-11-28 the turns' forward creep put it at 5.6 to 8 for most trials
-GUESS_FWD_IN_S, GUESS_BACK_IN_S = 6.0, 7.0   # generous guesses, only for choosing a move that keeps the puck in the band
+GUESS_FWD_IN_S, GUESS_BACK_IN_S = 6.0, 4.0   # guesses, only for choosing a move that keeps the puck in the band (back-ups 2 to 4 inches a second measured on 2026-11-28; 7 let a 1 s back-up start with the puck at 15.6 inches and end it at about 19, a 5 pixel speck the finder turned down, 2026-11-29)
+BACK_CEILING_IN = FAR_IN - 1.5                # a back trial starts only if the puck would still be this near after it: beyond about 18 inches a puck is a few pixels and reads as nothing
 TURN_MAX_BEARING_DEG = 18.0          # a turn trial runs only when the puck would sit within this of straight ahead after it (the camera sees about 35 degrees each side, so it stays in view)
 CENTRE_DEG = 10.0                    # a forward or back trial starts only with the puck this near straight ahead; farther off, he re-centres (small arc pulses are imprecise, so not for less)
 LOST_LOOKS = 3
@@ -59,7 +60,7 @@ def pick_trial(queue: list, d_in: float, bearing_deg: float):
         kind = base_kind(kind_full)
         if kind == "fwd" and centred and d_in - GUESS_FWD_IN_S * v >= NEAR_IN:
             return i, None
-        if kind == "back" and centred and d_in + GUESS_BACK_IN_S * v <= FAR_IN + 4.0:
+        if kind == "back" and centred and d_in + GUESS_BACK_IN_S * v <= BACK_CEILING_IN:
             return i, None
         if kind == "turn" and abs(bearing_deg - v) <= TURN_MAX_BEARING_DEG and NEAR_IN <= d_in <= FAR_IN and not any(base_kind(k) in ("fwd", "back") for k, _v in queue):
             return i, None                                               # turns last: their forward creep (1 to 3 inches a pulse) must not spoil the step measurements

@@ -152,3 +152,11 @@ def test_a_move_that_reads_no_yaw_does_not_report_the_one_before():
     env.robot.last_drift_deg = 99.0
     res = sc.run(env, repeats=1, say=lambda *_: None, sleep=lambda s: None, kinds="turns")
     assert all(r["yaw_deg"] is None for r in res["rows"])
+
+
+def test_a_back_trial_does_not_start_where_it_would_push_the_puck_out_of_reading_range():
+    """2026-11-29: a 1 s back-up started with the puck at 15.6 inches and ended it at about 19, where it is a 5 pixel speck the finder refuses; the run stopped with the puck lost."""
+    q = [("back:F", 1.0)]
+    assert sc.pick_trial(q, 15.6, 0.0)[0] is None                       # too far to back up: he walks closer first
+    assert sc.pick_trial(q, 12.0, 0.0)[0] == 0
+    assert sc.pick_trial([("back:F", 1.5)], 13.0, 0.0)[0] is None and sc.pick_trial([("back:F", 1.5)], 12.0, 0.0)[0] == 0     # 12 + 4 x 1.5 = 18 stays under the 18.5 ceiling
