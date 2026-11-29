@@ -108,7 +108,7 @@ STAND_IDLE_REST_S = 6.0               # a look that gets no picture while he has
 CIRCLE_TEST_MINUTES = 4.0            # the circle test's first time cap (owner, 2026-11-24)
 LOG_DIR = "~/g2_runs/basket_run"
 AFTER_PICTURE_TIMEOUT_S = 8.0          # the camera's wait for one picture of the claw look (after the throw, the confirm look): the first picture after the claw pans or moves can take 4 to 6 s, and with 4 s the look's right-hand picture was lost in both goal runs of 2026-11-25 (owner saw no picture on the right)
-QUICK_STILL_S = 2.0                    # the stillness wait before a quick claw-down picture lasts at most this long (the exploration's quick pictures use 2 s too): after the round start's pick-up he was still swaying after the full 6 s and the first two pictures took 6.8 s each, 2026-11-29 run 1, standing there with the legs sagging
+QUICK_STILL_S = 2.0                    # (the same number as ball_chase.QUICK_STILL_S, used by the ball chase's quick pictures too) the stillness wait before a quick claw-down picture lasts at most this long (the exploration's quick pictures use 2 s too): after the round start's pick-up he was still swaying after the full 6 s and the first two pictures took 6.8 s each, 2026-11-29 run 1, standing there with the legs sagging
 QUICK_PICTURE_TIMEOUT_S = 4.0          # the wait for a quick claw-down picture while he walks or circles (owner, 2026-11-24: an 8 s wait standing sagged the legs; each look's own time is logged as `look_s`)
 
 

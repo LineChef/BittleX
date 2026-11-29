@@ -3,13 +3,14 @@
 
     python tools/gen_goal_charts.py [--journal ~/Desktop/G2Memory/goals/goal_journal.jsonl] [--out docs/assets/goals] [--goals ball_punt basket] [--check]
 
-For each goal it writes five charts (four for a goal whose attempts have no duration, the walls goal; the basket has a sixth), named <goal>-<chart>.svg:
+For each goal it writes five charts (four for a goal whose attempts have no duration, the walls goal; the basket and the punt have a sixth and the punt a seventh), named <goal>-<chart>.svg:
   success-by-session   the share of attempts that succeeded in each session, with the attempt count under each bar;
   score-per-attempt    every attempt's score and its running average (10 attempts); a change of scoring epoch starts a new line, because scores from two scoring rules are not comparable;
   outcomes             how the attempts ended, as counts of the scorer's outcome codes;
   success-by-setting   the success rate for each value of the goal's main setting (the basket's throw distance, the punt's distance), the dot's size the number of attempts;
   seconds-per-attempt  how long each session's attempts took (the median, with the shortest and longest);
-  stage-pass-rates     (basket only) the share of rounds that passed each stage: picked up, lined up within the alignment attempts, shot made, puck back, re-aligned (current scoring rule).
+  stage-pass-rates     (basket and punt) the average score of each stage of a round in the current scoring rule: the basket's picked up, lined up within the alignment attempts, shot made, puck back, re-aligned; the punt's found, got close, lined up, punt scored;
+  success-by-distance  (punt only) the share of punts that succeeded for each inch of distance they were made from.
 Every file has a title and a text description, draws in light and dark (a media query inside the SVG), and carries only goal names, counts, scores and settings: no pictures, no text from the journal, nothing personal. A goal with too little data gets a chart that says so, so a page never links a missing file.
 `--check` writes nothing and exits 1 when the files on disk differ from what the journal would draw (for a hook or a test). The journal is copied from the Pi by the review page's "Sync from the Pi" button, which also runs this.
 """
@@ -229,25 +230,60 @@ def seconds_per_attempt(goal: str, att: list[dict]) -> str:
     return "\n".join(out) + "\n"
 
 
-STAGES = [("pickup", "picked up"), ("tub_aligned", "lined up"), ("throw", "shot made"), ("retrieve", "puck back"), ("lineup", "re-aligned")]
+def success_by_distance(goal: str, att: list[dict]) -> str:
+    """The punt's success rate by the distance it was made from (the attempt's `numbers.punt_at_in`), in 1 inch groups: shows whether the punch distance matters (owner approved 2026-11-29)."""
+    name = GOALS[goal][0]
+    title = f"{name}: success by the distance of the punt"
+    groups: dict = {}
+    for a in att:
+        d = (a.get("numbers") or {}).get("punt_at_in")
+        if isinstance(d, (int, float)):
+            g = groups.setdefault(int(d), [0, 0])
+            g[1] += 1
+            g[0] += 1 if ok(a) else 0
+    if len(groups) < 2:
+        return empty(title, "Not enough punts at different distances yet")
+    xs = sorted(groups)
+    desc = f"Each dot is a one inch group of the distance the ball was punted from; height is the share of those punts that succeeded, size is how many. From {xs[0]} to {xs[-1]} inches."
+    out = head(title, desc)
+    x0, x1, y0, y1 = frame(out, "punts that succeeded", 1.0, 4, lambda v: f"{v:.0%}")
+    lo, hi = xs[0], xs[-1]
+    span = (hi - lo) or 1.0
+    for v in xs:
+        sc, n = groups[v]
+        cx = x0 + 20 + (x1 - x0 - 40) * (v - lo) / span
+        cy = y0 - (y0 - y1) * sc / n
+        r = min(4 + n ** 0.5 * 2, 16)
+        out.append(f'<circle class="b1" fill-opacity=".6" cx="{cx:.1f}" cy="{cy:.1f}" r="{r:.1f}"/>')
+        out.append(f'<text class="sm" x="{cx:.1f}" y="{y0 + 14}" text-anchor="middle">{v}</text>')
+        out.append(f'<text class="sm" x="{cx:.1f}" y="{cy - r - 5:.1f}" text-anchor="middle">{n}</text>')
+    out.append(f'<text class="sm" x="{(x0 + x1) / 2:.0f}" y="{H - 14}" text-anchor="middle">inches from the ball at the punch (the number over a dot is its punts)</text>')
+    out.append("</svg>")
+    return "\n".join(out) + "\n"
+
+
+STAGE_SETS = {"basket": [("pickup", "picked up"), ("tub_aligned", "lined up"), ("throw", "shot made"), ("retrieve", "puck back"), ("lineup", "re-aligned")],
+              "ball_punt": [("search", "found"), ("approach", "got close"), ("align", "lined up"), ("punch", "punt scored")]}
+STAGES = STAGE_SETS["basket"]
 
 
 def stage_pass_rates(goal: str, att: list[dict]) -> str:
     """The share of attempts that passed each stage of a round (the basket's funnel, owner 2026-11-29): picked up the puck in one try, lined up on the tub within the alignment attempts (a forced shot is a fail), made the shot (aligned shots only), got the puck back after a miss, lined up again. Latest scoring epoch only."""
     name = GOALS[goal][0]
+    stages_of = STAGE_SETS.get(goal, STAGES)
     title = f"{name}: how far each round got"
     if att:
         latest = max(int(a.get("scoring_epoch") or 1) for a in att)
         att = [a for a in att if int(a.get("scoring_epoch") or 1) == latest]
     stats = []
-    for key, label in STAGES:
+    for key, label in stages_of:
         vals = [float(((a.get("outcome") or {}).get("stages") or {})[key]) for a in att if key in ((a.get("outcome") or {}).get("stages") or {})]
         stats.append((label, len(vals), (sum(vals) / len(vals)) if vals else None))
     if not any(n for _l, n, _r in stats):
         return empty(title, "No rounds with stage results yet")
-    desc = "Bars, one per stage of a round, in the current scoring rule: the share of rounds that passed it, with the number of rounds that reached it under each bar. " + "; ".join(f"{l} {r:.0%} of {n}" for l, n, r in stats if r is not None) + "."
+    desc = "Bars, one per stage of a round, in the current scoring rule: the average score of the stage (a stage scores 0 to 1; for the basket most are pass or fail), with the number of rounds that reached it under each bar. " + "; ".join(f"{l} {r:.0%} of {n}" for l, n, r in stats if r is not None) + "."
     out = head(title, desc)
-    x0, x1, y0, y1 = frame(out, "rounds that passed", 1.0, 4, lambda v: f"{v:.0%}")
+    x0, x1, y0, y1 = frame(out, "average stage score", 1.0, 4, lambda v: f"{v:.0%}")
     bw = (x1 - x0) / len(stats)
     for i, (label, n, r) in enumerate(stats):
         x = x0 + i * bw + bw * 0.15
@@ -261,7 +297,7 @@ def stage_pass_rates(goal: str, att: list[dict]) -> str:
     return "\n".join(out) + "\n"
 
 
-CHARTS = [("success-by-session", success_by_session), ("score-per-attempt", score_per_attempt), ("outcomes", outcomes), ("success-by-setting", success_by_setting), ("seconds-per-attempt", seconds_per_attempt), ("stage-pass-rates", stage_pass_rates)]
+CHARTS = [("success-by-session", success_by_session), ("score-per-attempt", score_per_attempt), ("outcomes", outcomes), ("success-by-setting", success_by_setting), ("seconds-per-attempt", seconds_per_attempt), ("stage-pass-rates", stage_pass_rates), ("success-by-distance", success_by_distance)]
 
 
 def render_all(rows: list[dict], goals: list[str]) -> dict:
@@ -272,8 +308,10 @@ def render_all(rows: list[dict], goals: list[str]) -> dict:
         for name, fn in CHARTS:
             if name == "seconds-per-attempt" and g in NO_TIME:
                 continue
-            if name == "stage-pass-rates" and g != "basket":
-                continue                                                  # only the basket's rounds have stages that mean a funnel
+            if name == "stage-pass-rates" and g not in STAGE_SETS:
+                continue                                                  # only the basket's and the punt's rounds have stages that mean a funnel
+            if name == "success-by-distance" and g != "ball_punt":
+                continue                                                  # only the punt is made from a distance the journal records
             files[f"{g}-{name}.svg"] = fn(g, att)
     return files
 

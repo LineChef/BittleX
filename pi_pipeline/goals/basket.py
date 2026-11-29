@@ -132,6 +132,14 @@ class BasketGoal:
         self.last_pack_pct = None
 
     # ---------------------------------------------------------------------------------------------------- settings
+    @property
+    def round_format(self) -> str:
+        from ..behavior import basket_run as br
+        return "full_round" if br.full_round_on() else "canned16"
+
+    def code_defaults(self) -> dict:
+        return {name: v[2] for name, v in KNOBS.items()}
+
     def knobs(self) -> list[Knob]:
         return [Knob(name, "float", lo=lo, hi=hi, step=step, control="free", label=label, unit=unit) for name, (_m, _c, _d, lo, hi, step, label, unit, _s) in KNOBS.items()]
 
@@ -196,6 +204,7 @@ class BasketGoal:
         from ..power import battery
         ok, pct, volts = battery.settled_gate(self._link, min_percent=min_pct)
         self.last_pack_pct = pct
+        self.last_pack_volts = volts
         if pct is None:
             return ok, ("battery unreadable: continuing (testing)" if ok else "battery unreadable")
         if not ok or pct < min_pct:

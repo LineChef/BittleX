@@ -54,3 +54,7 @@ The charts are drawn from the goal journal (see [Goals](README.md) for how to re
 ![The ball punt: success by its main setting](../assets/goals/ball_punt-success-by-setting.svg)
 
 ![The ball punt: time per attempt](../assets/goals/ball_punt-seconds-per-attempt.svg)
+
+![The ball punt: how far each attempt got](../assets/goals/ball_punt-stage-pass-rates.svg)
+
+![The ball punt: success by the distance of the punt](../assets/goals/ball_punt-success-by-distance.svg)

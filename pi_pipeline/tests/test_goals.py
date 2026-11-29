@@ -1788,3 +1788,17 @@ def test_a_claw_look_is_metered_in_the_background_and_its_time_is_in_the_trace(m
     look = next(e for e in trace if e["kind"] == "claw_look")
     assert {"raise", "pan", "settle", "camera", "find", "lower"} <= set(look["phases_s"])
     assert any("claw look time" in m for m in said)
+
+
+def test_a_punt_made_when_not_lined_up_is_forced_and_does_not_judge_the_punch_knobs():
+    """Owner approved 2026-11-29: a punt made when the align tries ran out says nothing about the punch distance; it is counted apart from the aligned ones."""
+    aligned = [{"kind": "look", "ball": {"distance_in": 12, "bearing_deg": 0}, "t": 1}, {"kind": "act", "act": "punt", "at": (3.0, 1.0)},
+               {"kind": "after_punt", "ball": {"distance_in": 20.0, "bearing_deg": 0.0}}]
+    forced = [{"kind": "look", "ball": {"distance_in": 12, "bearing_deg": 0}, "t": 1}, {"kind": "act", "act": "punt", "at": (3.0, 20.0)},
+              {"kind": "after_punt", "ball": {"distance_in": 20.0, "bearing_deg": 0.0}}]
+    bp = ball_punt.BallPunt()
+    a = bp.score(_res("punted", aligned), S)
+    f = bp.score(_res("punted", forced), S)
+    assert a.numbers["forced_punt"] is False and "punch" in a.stages
+    assert f.numbers["forced_punt"] is True and "punch" not in f.stages and f.stages["align"] == 0.0 and f.success
+    assert bp.round_format == "ball_anywhere"

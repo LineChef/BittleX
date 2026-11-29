@@ -1650,3 +1650,21 @@ def test_the_straightened_back_up_is_one_move_with_a_single_balance_at_the_end()
     lk2 = FakeLink()
     r2 = bc.SerialRobot(lk2, sleep=lambda s: None, clock=iter(np.arange(0, 100, 0.05)).__next__)
     assert r2.back(1.0, variant="F") == "ok" and [c for c in lk2.sent if c.startswith("k")] == ["kbkF", "kbalance"]
+
+
+def test_the_chase_takes_its_quick_pictures_with_the_short_stillness_wait_and_its_claw_looks_with_the_long_one():
+    """The camera's stillness wait: quick pictures between moves at most QUICK_STILL_S, claw looks the waiter's own wait, a test's plain camera untouched (2026-11-29: a pick-up left him swaying for the whole 6 s)."""
+    from types import SimpleNamespace
+    waits = []
+    cam = SimpleNamespace(still_timeout_s="unset", discard_one=lambda: None, snapshot=lambda: SimpleNamespace(jpeg=b"x"))
+    real = bc._SnapshotCamera(cam)
+    bc.quick_look(real)
+    waits.append(cam.still_timeout_s)
+    bc.claw_look(real)
+    waits.append(cam.still_timeout_s)
+    cam.still_timeout_s = 3.0
+    real.look()                                                                                       # a caller that set its own wait keeps it (the basket's quick pictures)
+    waits.append(cam.still_timeout_s)
+    assert waits == [bc.QUICK_STILL_S, None, 3.0]
+    plain = SimpleNamespace(look=lambda: b"p")
+    assert bc.quick_look(plain) == b"p" and bc.claw_look(plain) == b"p"

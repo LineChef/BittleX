@@ -41,3 +41,12 @@ def test_move_takes_pictures_to_the_recognition_set_and_the_sets_trash(tmp_path)
     assert e["from"] == "calibration:s1/shot_002" and "rim case" in e["moved"]
     assert json.loads((cal / "cal_moves.jsonl").read_text().splitlines()[0])["to"] == "shapes/shot_001"
     assert not os.path.exists(cal / "s1" / "shot_002.jpg")
+
+
+def test_the_ball_audit_reads_the_label_from_the_file_name_and_flags_only_a_big_error():
+    spec2 = importlib.util.spec_from_file_location("g2_ball_audit", ROOT / "tools" / "g2_ball_audit.py")
+    ba = importlib.util.module_from_spec(spec2)
+    spec2.loader.exec_module(ba)
+    assert ba.label_of("session_1_greenball_r09_24in_l_2.jpg") == {"session": 1, "inches": 24.0, "side": "l"}
+    assert ba.label_of("session_1_greenball_cal_punt_0.jpg") is None
+    assert not ba.off(13.0, 12.0, 2.0, 0.2) and ba.off(9.0, 12.0, 2.0, 0.2) and ba.off(30.0, 24.0, 2.0, 0.2) and not ba.off(40.0, 36.0, 2.0, 0.2)

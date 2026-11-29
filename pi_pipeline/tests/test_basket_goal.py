@@ -202,3 +202,14 @@ def test_every_way_into_a_round_goes_through_the_one_attempt_function():
     for path in (root / "goals").glob("*.py"):
         if path.name != "basket.py":
             assert ".throw(" not in path.read_text() or path.name in ("ball_punt.py",), path.name
+
+
+def test_a_session_says_which_settings_are_not_the_codes_defaults():
+    """2026-11-29: the shot distance fix was deployed and changed nothing because a learned value overrode the new default; the session now says so at its start."""
+    from pi_pipeline.goals import runner
+    a = basket.BasketGoal()
+    d = a.code_defaults()
+    assert d["standoff_in"] == 15.0 and d["dist_tol_in"] == 1.5
+    diff = runner.differs_from_code(a, {**d, "standoff_in": 16.0})
+    assert diff == {"standoff_in": (16.0, 15.0)}
+    assert runner.differs_from_code(a, d) == {} and runner.differs_from_code(object(), {"x": 1}) == {}

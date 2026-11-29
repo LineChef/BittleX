@@ -165,7 +165,15 @@ def main(argv: list | None = None) -> None:
         print(f"=== session {s['session']} ({s['goal']}) {s['start']} to {s['end']}: {s['why']}, {len(s['attempts'])} attempt(s)")
         for at in s["attempts"]:
             o = at.get("outcome") or {}
-            print(f"  attempt {at.get('number')}: {at.get('ended')} / {o.get('code')} score {o.get('score')} {at.get('seconds')} s  settings {at.get('settings')}")
+            pack = "" if at.get("pack_pct") is None else f"  pack {at.get('pack_pct')}%" + ("" if at.get("pack_volts") is None else f" ({float(at['pack_volts']):.2f} V)") + " before it" + ("  <-- ended in a fall" if at.get("ended") == "fell" else "")
+            print(f"  attempt {at.get('number')}: {at.get('ended')} / {o.get('code')} score {o.get('score')} {at.get('seconds')} s{pack}  settings {at.get('settings')}")
+            if (o.get("stages") or at.get("numbers", {}).get("punt_at_in") is not None):
+                bits = []
+                if o.get("stages"):
+                    bits.append("stages " + ", ".join(f"{k} {v:g}" for k, v in o["stages"].items()))
+                if (at.get("numbers") or {}).get("punt_at_in") is not None:
+                    bits.append(f"punted from {at['numbers']['punt_at_in']} in at {at['numbers'].get('punt_bearing_deg')} deg")
+                print("      " + "; ".join(bits))
         since, until = t0.strftime("%Y-%m-%d %H:%M:%S"), t1.strftime("%Y-%m-%d %H:%M:%S")
         text = ""
         for boot in ("", "-b -1"):

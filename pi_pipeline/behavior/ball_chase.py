@@ -2014,7 +2014,7 @@ def confirm_ball(camera, ball: BallReading | None, sleep=time.sleep, trace: list
     if ball is None or getattr(ball, "via", "normal") != "dim":
         return ball
     sleep(CONFIRM_DIM_S)
-    jpeg = camera.look()
+    jpeg = quick_look(camera)
     again = find_ball(jpeg) if jpeg else None
     ok = again is not None and abs(again.bearing_deg - ball.bearing_deg) <= CONFIRM_BEARING_DEG
     if trace is not None:
@@ -2112,7 +2112,7 @@ def claw_scan(robot, camera, planner: ChasePlanner, *, saver=None, sleep=time.sl
     raise_first = CLAW_RAISE_FIRST and (BETWEEN_MOVES == "attention" or (from_sit and not CLAW_LOOK_STANDING))      # only from the attention pose, where the claw sits between the legs (user, 2026-11-03: attention pose, raise the claw, pan left, right, centre)
 
     def per_pan(pan):
-        jpeg = camera.look()
+        jpeg = claw_look(camera)
         lap("camera")
         ball = confirm_ball(camera, bf_find_ball_or_color(jpeg, getattr(planner, "ball_color", None)), sleep, trace)
         lap("find")
@@ -2290,7 +2290,7 @@ def _chase_loop(robot: Robot, camera: Camera, stop: Callable[[], bool], *, plann
             last_move = None                              # a claw-look reading is from another camera pose: not a before / after pair
         else:
             timed("settle", sleep, settle_s)                  # let the body stop swaying before the picture (in the attention pose, or standing while he dials in close to the ball)
-            jpeg = timed("camera", camera.look)
+            jpeg = timed("camera", lambda: quick_look(camera))
             scene = _scene_signature(jpeg)
             if not dry_run and hasattr(robot, "note_picture_tilt"):
                 robot.note_picture_tilt(getattr(camera, "last_tilt", None))             # a rolled picture is a second sign of sagging legs
@@ -2482,7 +2482,7 @@ def _chase_loop(robot: Robot, camera: Camera, stop: Callable[[], bool], *, plann
                         # One straight picture after the punch decides it (user, 2026-11-01): the ball gone from in front of the claw, or farther away, means it was punted. No claw look
                         # or back-up here: if it is gone, the next attempt looks, then searches. Let him settle and drop one frame first (it can be from before the punch).
                         sleep(AFTER_PUNT_SETTLE_S)
-                        jpeg = camera.look()                   # (_SnapshotCamera.look already drops the old frame)
+                        jpeg = quick_look(camera)              # (_SnapshotCamera.look already drops the old frame)
                         after = find_ball(jpeg) if jpeg else None
                         note(kind="after_punt", ball=_ball_dict(after), picture=bool(jpeg))
                 say(f"punted {punts}: done")
@@ -2549,7 +2549,13 @@ class _SnapshotCamera:
     def last_tilt(self):
         return getattr(self._cam, "last_tilt", None)
 
-    def look(self) -> bytes | None:
+    def look(self, still_s="keep") -> bytes | None:
+        """One picture. `still_s`: how long the stillness wait before it may last (a number: a quick picture between moves, QUICK_STILL_S; None: the waiter's own 6 s, the claw looks); left out, the camera keeps what the caller set (the basket's `_picture_wait`)."""
+        if still_s != "keep":
+            try:
+                self._cam.still_timeout_s = still_s
+            except Exception:  # noqa: BLE001
+                pass
         drop = getattr(self._cam, "discard_one", None)
         if callable(drop):
             drop()                                       # the module returns the picture of the previous request: ask once and drop it, the second one is the scene now
@@ -2557,7 +2563,18 @@ class _SnapshotCamera:
         return snap.jpeg if snap is not None else None
 
 
+QUICK_STILL_S = 2.0                      # the stillness wait before a quick picture between moves lasts at most this long (the basket's quick pictures use it since 2026-11-29: after a pick-up he swayed for the whole 6 s and two pictures took 6.8 s each, standing with the legs sagging); the claw looks keep the waiter's 6 s
 CAMERA_WAIT_S = 30.0
+
+
+def quick_look(camera):
+    """A quick picture between moves: the camera's `look` with the short stillness wait when it takes one (the real `_SnapshotCamera`), plain `look()` for any other camera (a test's)."""
+    return camera.look(QUICK_STILL_S) if isinstance(camera, _SnapshotCamera) else camera.look()
+
+
+def claw_look(camera):
+    """A picture of a claw look: the waiter's own stillness wait."""
+    return camera.look(None) if isinstance(camera, _SnapshotCamera) else camera.look()
 
 
 def _wait_for_camera(port: str, wait_s: float | None = None, sleep=time.sleep, exists=os.path.exists, can_open=lambda p: os.access(p, os.R_OK | os.W_OK)) -> bool:

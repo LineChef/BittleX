@@ -142,6 +142,7 @@ file. Every override is in the report under "Overrides". `g2goal reset ball_punt
   lying nearer a wall than that (the attempt ends "ball by the wall" and does not count against the punt). A bump while walking stops the walk.
 - Calibrating the wall reading (`python -m pi_pipeline.vision.wall_distance calibrate`, voice service stopped) is optional: he learns against the reading as it is. After a new
   calibration his records start fresh and his settings carry over to the same real distances, so he adjusts to it on his own.
+- At the start of a session he says which settings are not the code's defaults, learned or pinned (`g2goal overrides GOAL`), so a changed default that a stored value overrides shows. Each attempt's journal row keeps the pack percent and volts before it and the round format.
 - The order: `g2goal priority` shows it, `g2goal priority walls ball_punt` sets it (highest first).
 - "G2, practise" (or "practice"): he picks what to practise from the stored order, how much he needs it and what he can do right now, says which and why, and starts it (the punt's
   goal session, or a 5-minute exploration roam for walls). "G2, practise walls" or "practise the punt" names one. `g2goal practise` shows his scores without moving him.

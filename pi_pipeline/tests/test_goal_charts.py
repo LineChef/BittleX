@@ -29,7 +29,7 @@ def rows():
 
 def test_every_chart_is_valid_svg_with_a_title_and_a_description_and_nothing_personal():
     files = C.render_all(rows(), ["basket"])
-    assert sorted(files) == sorted(f"basket-{n}.svg" for n, _f in C.CHARTS)
+    assert sorted(files) == sorted(f"basket-{n}.svg" for n, _f in C.CHARTS if n != "success-by-distance")
     for name, text in files.items():
         root = ET.fromstring(text)
         tags = {e.tag.split("}")[-1] for e in root.iter()}
@@ -78,3 +78,19 @@ def test_the_stage_chart_counts_each_stage_in_the_latest_scoring_epoch_only():
     assert "picked up 100% of 2" in text and "lined up 50% of 2" in text and "shot made 100% of 1" in text
     assert ET.fromstring(text) is not None
     assert "No rounds" in C.stage_pass_rates("basket", [att("basket", 0, True, "a")])
+
+
+def test_the_punt_gets_a_stage_chart_and_a_distance_chart_and_the_basket_only_the_stage_chart():
+    files = C.render_all(rows(), ["basket", "ball_punt"])
+    assert "basket-stage-pass-rates.svg" in files and "ball_punt-stage-pass-rates.svg" in files
+    assert "ball_punt-success-by-distance.svg" in files and "basket-success-by-distance.svg" not in files
+    punts = []
+    for i, (d, win) in enumerate(((3.2, True), (3.8, True), (6.1, False), (6.4, True), (6.9, False))):
+        a = att("ball_punt", i, win, "p1")
+        a["numbers"] = {"punt_at_in": d}
+        a["outcome"]["stages"] = {"search": 1.0, "approach": 1.0, "align": 1.0 if win else 0.0, "punch": 0.9 if win else 0.2}
+        punts.append(a)
+    d = C.success_by_distance("ball_punt", punts)
+    assert d.count("<circle") == 2 and ET.fromstring(d) is not None                                  # whole inches: 3 (two punts) and 6 (three punts)
+    s = C.stage_pass_rates("ball_punt", punts)
+    assert "found 100% of 5" in s and "lined up 60% of 5" in s

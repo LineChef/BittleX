@@ -22,6 +22,18 @@ from .spec import Goal
 COMPLETE_WHY = ("attempts", "target", "time")        # the ways a session ends that count as finished
 
 
+def differs_from_code(approach, settings: dict) -> dict:
+    """{knob: (value in effect, the code's default)} for every knob whose value in effect is not the default in the code: a learned or pinned value that overrides a changed default (2026-11-29: the shot distance fix was deployed and changed nothing until the learned 16.0 was pinned over). An approach without `code_defaults()` gives {}."""
+    fn = getattr(approach, "code_defaults", None)
+    if not callable(fn):
+        return {}
+    try:
+        defaults = fn() or {}
+    except Exception:  # noqa: BLE001
+        return {}
+    return {k: (v, defaults[k]) for k, v in settings.items() if k in defaults and v != defaults[k]}
+
+
 class GoalSession:
     def __init__(self, goal: Goal, approach: Approach, *, journal: Journal | None = None, state: State | None = None, stop: Callable[[], bool] = lambda: False,
                  say: Callable[[str], None] = print, announce: Callable[[str], None] | None = None, conditions: dict | None = None, sleep=time.sleep,
@@ -91,6 +103,10 @@ class GoalSession:
                            started_from=self.judge.started_from)
         if self.judge.started_from:
             self.say(f"new conditions: starting from my best values under {self.judge.started_from}")
+        diff = differs_from_code(self.approach, start_settings)
+        if diff:
+            self.say("settings that are not the code's defaults (learned or pinned): " + ", ".join(f"{k} {v[0]} (code {v[1]})" for k, v in diff.items()))
+            self.journal.write("overrides_in_effect", session=self.session, goal=g.id, differs={k: {"value": v[0], "code": v[1]} for k, v in diff.items()})
         self.say(f"goal session {self.session}: {g.title}, up to {g.attempts} attempts ({self.cond_key}); {self.judge.state.get('count', 0)} attempts learned from before")
         t0 = self.clock()
         successes, counted, why = 0, 0, "attempts"
@@ -125,7 +141,7 @@ class GoalSession:
                 outcome = self.approach.score(result, settings)
                 self.journal.write("attempt", session=self.session, goal=g.id, index=i, scoring_epoch=epoch_now(g.id), number=n if outcome.counted else None, ended=result.ended, seconds=result.seconds,
                                    settings=settings, outcome={"code": outcome.code, "score": outcome.score, "success": outcome.success, "text": outcome.text, "stages": outcome.stages},
-                                   numbers=outcome.numbers, extra=result.extra, trace=result.trace, pack_pct=getattr(self.approach, "last_pack_pct", None))
+                                   numbers=outcome.numbers, extra=result.extra, trace=result.trace, pack_pct=getattr(self.approach, "last_pack_pct", None), pack_volts=getattr(self.approach, "last_pack_volts", None), round_format=getattr(self.approach, "round_format", None))
                 if outcome.counted:
                     self.judge.state["last_number"] = n
                 decisions = self.judge.update(n, outcome, settings)

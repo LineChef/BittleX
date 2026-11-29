@@ -70,5 +70,13 @@
    "puck-floor/shot_015",
    "puck-floor/shot_016"
   ]
+ },
+ "ball_distance": {
+  "constants": "pi_pipeline/vision/ball_finder.py DIST_K",
+  "what": "distance in inches = DIST_K / the ball's diameter in pixels",
+  "pictures": [
+   "explore/named/greenball/session_1_greenball_r*_*in_*_*.jpg (the 38 hand-taken pictures of 2026-10-25)"
+  ],
+  "note": "2026-11-29 audit (`tools/g2_ball_audit.py`): the current finder reads 21 of the 36 session 1 pictures more than 2 inches and 20 percent off their label, mostly short at 18 to 36 inches on the right; session 1 was taken with exposure balancing off (overexposed). The set is the only labelled one; a fresh session in even light would replace it."
  }
 }

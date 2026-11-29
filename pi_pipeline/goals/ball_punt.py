@@ -71,6 +71,7 @@ STAGE_OF = {
     "punt_align_deg": "align", "align_pulse_min_s": "align", "align_tries": "align", "when_misaligned": "align",
     "punt_max_in": "punch", "when_vanished": "punch",
 }
+_CODE_DEFAULTS: dict | None = None
 SEARCH_MOVES = ("claw_look", "search_turn", "search_back", "search_walk")
 
 HIT_IN = 8.0                   # the ball moved at least this far: a hit
@@ -156,6 +157,16 @@ class BallPunt:
             else:
                 out.append(Knob(name, "int" if kind is int else "float", lo=lo, hi=hi, step=step, control=control, label=label, unit=unit))
         return out
+
+    round_format = "ball_anywhere"      # how a round starts: the ball wherever it lies in view, searched for and walked up to (tagged on every journal attempt, so a change of start is visible next to the scoring epoch)
+
+    def code_defaults(self) -> dict:
+        """The settings at the values in the code. Read once per process, at the first session's start, before any attempt applies its settings to the chase module (`ps.apply` leaves them set)."""
+        global _CODE_DEFAULTS
+        if _CODE_DEFAULTS is None:
+            from ..behavior import punt_settings as ps
+            _CODE_DEFAULTS = dict(ps.defaults(_chase()))
+        return dict(_CODE_DEFAULTS)
 
     def base_settings(self) -> dict:
         from ..behavior import punt_settings as ps
@@ -281,6 +292,7 @@ class BallPunt:
         from ..power import battery
         ok, pct, volts = battery.settled_gate(self._link, min_percent=min_pct)       # a low reading is re-read before it ends a session (sag)
         self.last_pack_pct = pct
+        self.last_pack_volts = volts
         if pct is None:
             return ok, ("battery unreadable: continuing (testing)" if ok else "battery unreadable")
         if not ok or pct < min_pct:
@@ -385,8 +397,8 @@ class BallPunt:
                 out["align"] = 1.0 if (b is None or abs(b) <= tol) else 0.0
             else:
                 out["align"] = 0.0 if o.code.startswith("align") or o.code == "never_punted" else 0.5
-        if punted:
-            out["punch"] = float(o.score)
+        if punted and not nums.get("forced_punt"):
+            out["punch"] = float(o.score)                                          # a forced punt (not lined up) says nothing about the punch distance or the lunge
         return out
 
     def _score(self, result: AttemptResult, settings: dict) -> Outcome:
@@ -427,6 +439,7 @@ class BallPunt:
             after_e = next((e for e in reversed(tr) if e.get("kind") == "after_punt"), {})
             after = after_e.get("ball")
             nums.update(punt_at_in=None if vanished else before[0], punt_bearing_deg=None if vanished else before[1], vanished=vanished)
+            nums["forced_punt"] = (not vanished) and abs(before[1]) > float(settings.get("punt_align_deg", 12.0))      # punched although not lined up within the setting (the align tries ran out): the punch stage is not judged by it (owner approved 2026-11-29)
             where = "at the claw (out of sight)" if vanished else f"from {before[0]:.1f} in"
             if after is None and after_e and after_e.get("picture") is False:
                 return Outcome("punt_unseen_camera", None, False, f"I punched {where} but the camera gave no picture afterwards: not counted", nums)
