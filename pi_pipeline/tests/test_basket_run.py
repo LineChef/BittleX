@@ -3,6 +3,14 @@ from pi_pipeline.behavior import basket_lineup as bl
 from pi_pipeline.behavior import basket_run as br
 from pi_pipeline.goals import basket_outcome as bo
 
+import pytest
+
+
+@pytest.fixture(autouse=True)
+def _the_canned_first_throw(monkeypatch):
+    """These tests are about what follows the throw: they run with the canned first throw (the round start is G2_BASKET_FULL_ROUND, tested at the end of this file)."""
+    monkeypatch.setenv("G2_BASKET_FULL_ROUND", "0")
+
 
 class P:                                  # a puck reading
     def __init__(self, d, b, w=14, h=14):
@@ -963,3 +971,43 @@ def test_overshoots_are_counted_a_puck_lost_after_a_forward_move_and_found_again
     br.next_retrieval_action(None, None, v)
     br.next_retrieval_action(None, None, v)                                                         # still nothing after the back-up: a scan, no recovery counted
     assert v.over["lost_after_forward"] == 1 and v.over["refound_after_back"] == 0 and v.pending_lost is None
+
+
+def test_a_full_round_picks_up_the_puck_in_front_lines_up_on_the_tub_and_then_throws_holding_it(monkeypatch):
+    monkeypatch.setenv("G2_BASKET_FULL_ROUND", "1")
+    env = Env([ok()], puck_after=["in"], basket_start=(bl.TARGET_IN + 1.0, 0.0))
+    r = br.run_sequence(env, say=lambda s: None)
+    a = r["attempts"][0]
+    assert r["outcome"] == "made" and env.picks == 1 and env.thrown == [True]                              # one pick-up, and the throw is from the puck already held
+    assert a["round_format"] == "full_round" and a["start"]["pick"]["outcome"] == "held" and a["start"]["lineup"]["outcome"] == "aligned"
+    assert a["holding"] is False                                                                           # still the round's first shot (a half point), not a follow-up
+
+
+def test_the_round_ends_when_the_one_pick_up_try_leaves_the_puck_on_the_floor(monkeypatch):
+    monkeypatch.setenv("G2_BASKET_FULL_ROUND", "1")
+
+    class Miss(Env):
+        def close_reading(self):
+            return None
+
+        def look(self):
+            b, _p = super().look()
+            return b, (P(2.0, 0.0) if self.picks and self.w.moves else None)
+    env = Miss([ok()])
+    r = br.run_sequence(env, say=lambda s: None)
+    assert r["outcome"] == "pick_failed" and env.picks == 1 and env.thrown == []                         # one try, no throw
+    assert r["attempts"][0]["start"]["pick"]["outcome"] == "not_held"
+
+
+def test_a_tub_that_cannot_be_reached_in_four_attempts_still_gets_the_shot(monkeypatch):
+    monkeypatch.setenv("G2_BASKET_FULL_ROUND", "1")
+    env = Env([ok()], puck_after=[(30.0, 0.0)], basket_start=(60.0, 0.0))
+    r = br.run_sequence(env, say=lambda s: None, max_attempts=1)
+    a = r["attempts"][0]
+    assert a["start"]["lineup"]["outcome"] == "forced" and a["start"]["lineup"]["attempts"] == bl.ALIGN_ATTEMPTS and env.thrown == [True]
+
+
+def test_the_round_start_is_off_with_the_switch(monkeypatch):
+    env = Env([ok()], puck_after=["in"])
+    r = br.run_sequence(env, say=lambda s: None)
+    assert env.thrown == [False] and r["attempts"][0]["round_format"] == "canned16" and "start" not in r["attempts"][0]

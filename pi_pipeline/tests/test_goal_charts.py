@@ -46,7 +46,7 @@ def test_a_score_line_restarts_where_the_scoring_epoch_changes():
 def test_too_little_data_draws_a_chart_that_says_so_instead_of_a_missing_file():
     few = [att("basket", 0, True, "a")]
     files = C.render_all(few, ["basket"])
-    assert len(files) == 5 and all("Not enough" in t for t in files.values())
+    assert len(files) == 6 and all(("Not enough" in t or "No rounds" in t) for t in files.values())
     assert all(ET.fromstring(t) is not None for t in files.values())
 
 
@@ -61,7 +61,20 @@ def test_the_check_flag_writes_nothing_and_says_when_the_files_differ(tmp_path, 
     j.write_text("\n".join(json.dumps(r) for r in rows()) + "\n")
     out = tmp_path / "out"
     assert C.main(["--journal", str(j), "--out", str(out), "--goals", "basket", "--check"]) == 1 and not out.exists()
-    assert C.main(["--journal", str(j), "--out", str(out), "--goals", "basket"]) == 0 and len(list(out.glob("*.svg"))) == 5
+    assert C.main(["--journal", str(j), "--out", str(out), "--goals", "basket"]) == 0 and len(list(out.glob("*.svg"))) == 6
     assert C.main(["--journal", str(j), "--out", str(out), "--goals", "basket", "--check"]) == 0                 # current
     assert "0 differ" in capsys.readouterr().out or True
     assert C.main(["--journal", str(tmp_path / "none.jsonl"), "--out", str(out)]) == 0                         # no journal: nothing drawn, no error
+
+
+def test_the_stage_chart_counts_each_stage_in_the_latest_scoring_epoch_only():
+    old = att("basket", 0, True, "a", epoch=1)
+    old["outcome"]["stages"] = {"throw": 1.0}
+    a = att("basket", 1, False, "b", epoch=2)
+    a["outcome"]["stages"] = {"pickup": 1.0, "tub_aligned": 0.0}
+    b = att("basket", 2, True, "b", epoch=2)
+    b["outcome"]["stages"] = {"pickup": 1.0, "tub_aligned": 1.0, "throw": 1.0}
+    text = C.stage_pass_rates("basket", [old, a, b])
+    assert "picked up 100% of 2" in text and "lined up 50% of 2" in text and "shot made 100% of 1" in text
+    assert ET.fromstring(text) is not None
+    assert "No rounds" in C.stage_pass_rates("basket", [att("basket", 0, True, "a")])

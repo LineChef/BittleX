@@ -5,14 +5,14 @@ kind: overview
 
 # The basket
 
-The basket is the newest goal. G2 picks a puck up, throws it into a clear tub 16 inches away and works out whether it went in, which is harder than it sounds because the tub is clear and the puck lands out of sight of the camera. If it missed, he finds the puck, picks it up, lines up on the tub again and throws again. How goals work in general is on the [Goals](README.md) page; starting a session is in [Goals: running them](../guides/goals.md); what has been tested on the robot is on the [status](../STATUS.md) page.
+The basket is the newest goal. G2 picks a puck up from right in front of him, finds the clear tub somewhere in view, gets to the throw distance (about 17 inches), throws and works out whether it went in, which is harder than it sounds because the tub is clear and the puck lands out of sight of the camera. If it missed, he finds the puck, picks it up, lines up on the tub again and throws again. How goals work in general is on the [Goals](README.md) page; starting a session is in [Goals: running them](../guides/goals.md); what has been tested on the robot is on the [status](../STATUS.md) page.
 
-Start: G2 at rest with the arm fitted, the puck touching the claw tip and the tub about 16 inches straight ahead, voice service running.
+Start: G2 at rest with the arm fitted, the puck touching the claw tip and the tub somewhere in view ahead of him (not necessarily centred), voice service running.
 
 An attempt, step by step
 ------------------------
 
-1. Pick up and throw. G2 picks the puck up if he is not already holding it and throws it with the scripted lob.
+1. The round start, then the throw. A round starts with one pick-up try of the puck in front of him (two jaw pictures check it; if it is not in the claw the round ends). He then lines up on the tub: a turn, a walk or a back-up followed by a new picture is one alignment attempt, and he gets four of them before he throws, aligned or not (the count starts over once, when he has to back up out of the buffer or has lost the tub and found it again). If he is aligned earlier he throws earlier. He throws with the scripted lob from the puck he is holding. `G2_BASKET_FULL_ROUND=0` puts back the canned throw from where he stands.
 2. Look. After the throw he raises the claw in the attention pose and takes three pictures (left, right, centre). The tub is found by the colour of the tape on its rim; a puck on the floor is found as a compact, strongly coloured blob.
 3. A puck seen on the floor outside the tub is a miss, and he goes straight to fetching it.
 4. A puck not seen is a question, not a miss: a puck inside the clear tub is only a few coloured pixels from 16 inches. If the tub is not in the look at all, he walks forward in short bursts, looking after each, until it reads.
@@ -62,3 +62,5 @@ The charts are drawn from the goal journal (see [Goals](README.md) for how to re
 ![The basket: success by throw distance](../assets/goals/basket-success-by-setting.svg)
 
 ![The basket: time per attempt](../assets/goals/basket-seconds-per-attempt.svg)
+
+![The basket: how far each round got](../assets/goals/basket-stage-pass-rates.svg)

@@ -104,7 +104,7 @@ def test_a_whole_line_up_in_a_simulated_room_never_bumps_the_basket_and_ends_ali
         def back(self, inches):
             self.d += inches
 
-    for d0, b0 in ((8.0, 4.0), (9.0, 12.0), (30.0, 0.0), (45.0, 15.0), (16.0, 25.0), (12.0, -30.0), (20.0, 9.0)):
+    for d0, b0 in ((8.0, 4.0), (9.0, 12.0), (30.0, 0.0), (16.0, 25.0), (12.0, -30.0), (20.0, 9.0)):
         w = World(d0, b0)
         r = bl.lineup(w.look, w, say=lambda s: None)
         assert r["outcome"] == "aligned" and abs(w.d - bl.TARGET_IN) <= bl.DIST_TOL_IN and abs(w.b) <= bl.ALIGN_TOL_DEG, (d0, b0, r["outcome"], w.d, w.b)
@@ -128,7 +128,7 @@ def test_a_basket_that_never_gets_closer_stops_for_a_reset_after_the_step_limit(
             pass
 
     r = bl.lineup(Stuck().look, Stuck(), say=lambda s: None)
-    assert r["outcome"] == "could_not_align" and len(r["steps"]) == bl.MAX_CORRECTIONS + 1
+    assert r["outcome"] == "forced" and r["attempts"] == bl.ALIGN_ATTEMPTS and r["resets"] == 0 and len(r["steps"]) == bl.ALIGN_ATTEMPTS + 1      # four tries, then the shot is taken (owner, 2026-11-29)
 
 
 def test_the_tub_fit_reads_the_measured_distances():
@@ -217,6 +217,7 @@ def test_after_a_back_up_he_squares_up_to_the_tub_before_walking_forward():
     assert a.kind == "pivot" and a.value < 0
     a = bl.next_action(NS(claw_in=22.0, bearing_deg=-24.0), st)                                      # 24 degrees off (18 to 27): a timed turn of its bearing, not a whole 27 degree pivot cycle (2026-11-29)
     assert a.kind == "nudge" and a.value == -24.0
+    st.corrections = 0                                                                                    # (the four attempts above are a count of their own: a fresh one here)
     a = bl.next_action(NS(claw_in=22.0, bearing_deg=2.0), st)                                        # squared up: now the walk forward
     assert a.kind == "forward" and not st.backed
     st2 = bl.LineupState()                                                                           # no back-up first: a small bearing error does not stop the walk
@@ -266,3 +267,38 @@ def test_a_tub_3_to_5_inches_out_reads_wide_and_high_up_but_a_pale_wide_band_is_
     near = bf.find_basket_array(picture((60, 68, 170, 92, deep)))                                  # 110 px wide, rows 68 to 91
     assert near is not None and near.width_px >= 108 and near.claw_in < 9.0
     assert bf.find_basket_array(picture((60, 68, 170, 92, pale))) is None                           # a pale wide band up the picture: the wall merged with the sofa
+
+
+def test_the_shot_is_taken_after_four_alignment_attempts_even_when_not_aligned():
+    from types import SimpleNamespace as NS
+    st = bl.LineupState()
+    for i in range(bl.ALIGN_ATTEMPTS):
+        a = bl.next_action(NS(claim_in=0, claw_in=30.0, bearing_deg=0.0, width_px=40), st)
+        assert a.kind == "forward"
+    a = bl.next_action(NS(claw_in=30.0, bearing_deg=0.0, width_px=40), st)
+    assert a.kind == "shoot" and st.forced and st.total == bl.ALIGN_ATTEMPTS
+    st2 = bl.LineupState()
+    for i in range(bl.ALIGN_ATTEMPTS - 1):
+        bl.next_action(NS(claw_in=30.0, bearing_deg=0.0, width_px=40), st2)
+    a = bl.next_action(NS(claw_in=bl.TARGET_IN, bearing_deg=0.0, width_px=40), st2)                    # aligned on the fourth look: an ordinary shot, not forced
+    assert a.kind == "shoot" and not st2.forced
+
+
+def test_the_count_starts_over_once_after_a_back_up_out_of_the_buffer_and_once_after_the_tub_is_lost():
+    from types import SimpleNamespace as NS
+    st = bl.LineupState()
+    for _ in range(bl.ALIGN_ATTEMPTS):
+        bl.next_action(NS(claw_in=30.0, bearing_deg=0.0, width_px=40), st)
+    a = bl.next_action(NS(claw_in=3.0, bearing_deg=0.0, width_px=120), st)                              # inside the buffer: never refused, and it is the one reset
+    assert a.kind == "back" and st.resets == 1 and st.corrections == 1
+    for _ in range(bl.ALIGN_ATTEMPTS - 1):
+        bl.next_action(NS(claw_in=30.0, bearing_deg=0.0, width_px=40), st)
+    assert bl.next_action(NS(claw_in=30.0, bearing_deg=0.0, width_px=40), st).kind == "shoot" and st.total == bl.ALIGN_ATTEMPTS + 1 + bl.ALIGN_ATTEMPTS - 1
+    st2 = bl.LineupState()
+    bl.next_action(NS(claw_in=30.0, bearing_deg=0.0, width_px=40), st2)
+    assert bl.next_action(None, st2).kind in ("scan", "arc")                                           # lost after an attempt
+    bl.next_action(NS(claw_in=30.0, bearing_deg=0.0, width_px=40), st2)                                  # found again: the count started over
+    assert st2.resets == 1 and st2.corrections == 1
+    bl.next_action(None, st2)
+    bl.next_action(NS(claw_in=30.0, bearing_deg=0.0, width_px=40), st2)
+    assert st2.resets == 1                                                                                # only once

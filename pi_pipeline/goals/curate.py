@@ -21,9 +21,10 @@ import json
 import os
 import time
 
-SCORING_EPOCH = {"ball_punt": 2}                   # per goal; a goal not listed is epoch 1
-SCORING_BREAKS = {"ball_punt": {2: "2026-11-01 01:20:00"}}   # epoch n starts at this time: attempts without a recorded epoch are placed by their time
-# 2: the ball finder's close-up and dim passes, the one-picture-after-the-punch scoring, the claw camera's real turn per side (2026-11-01 night)
+SCORING_EPOCH = {"ball_punt": 2, "basket": 2}                   # per goal; a goal not listed is epoch 1
+SCORING_BREAKS = {"ball_punt": {2: "2026-11-01 01:20:00"}, "basket": {2: "2026-11-29 16:00:00"}}   # epoch n starts at this time: attempts without a recorded epoch are placed by their time
+# basket 2 (2026-11-29): a round starts with the pick-up, the search for the tub and the line-up (at most 4 alignment attempts, then the shot) instead of the canned 16 inch throw, and the tub distance is the refit true inches
+# ball_punt 2: the ball finder's close-up and dim passes, the one-picture-after-the-punch scoring, the claw camera's real turn per side (2026-11-01 night)
 LESSON_STALE_DAYS = 60
 LOG_DAYS = 30
 TRASH_DAYS = 30

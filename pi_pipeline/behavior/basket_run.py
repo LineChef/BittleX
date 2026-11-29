@@ -31,6 +31,7 @@ from ..vision.object_finder import ObjectReading
 # _S for a difference): he circles exactly where he did (owner, 2026-11-28: keep the spot, convert the targets).
 _T, _S = bf_true_from_old, bf_true_span
 MAX_ATTEMPTS = 5
+LINEUP_GO = ("aligned", "forced")          # a line-up that ends this way goes on to the shot (forced: after the last alignment attempt, aligned or not; owner, 2026-11-29)
 MAX_RETRIEVAL_STEPS = 30             # walking steps (pivots, turns, walks, pick-ups); the pivot scans have their own cap
 MAX_SCANS = 30                        # about two full circles of scan pivots in all, however often the puck is seen and lost (owner, 2026-11-23: scans must not use up the walking steps)
 BLIND_STEP_IN = 1.5                   # a puck at the claw tip (its blob cut off at the bottom of the picture): the finder's distance is wrong, so one short blind step, then the pick-up
@@ -1059,7 +1060,7 @@ def confirm_throw(env, rec: dict, say=print, persist=lambda state="running": Non
         return reading
     try:
         n0 = getattr(env, "quick_count", 0)
-        lu = bl.lineup(walk_look, env.mover, say=say, target_in=bl.CONFIRM_READING_IN, dist_tol=bl.CONFIRM_TOL_IN, align_tol=bl.CONFIRM_ALIGN_TOL_DEG, first=first, announce=announce)
+        lu = bl.lineup(walk_look, env.mover, say=say, target_in=bl.CONFIRM_READING_IN, dist_tol=bl.CONFIRM_TOL_IN, align_tol=bl.CONFIRM_ALIGN_TOL_DEG, first=first, announce=announce, attempt_cap=None)      # the walk-up before the look into the tub has no cap: the 4 attempts are the shot's line-up (owner, 2026-11-29)
         if lu["outcome"] == "aligned" and quick and getattr(env, "quick_count", 0) == n0:
             walk_look()                                                          # he was already in place on the first reading: the confirm picture is taken now
     except CameraStalled:
@@ -1110,6 +1111,19 @@ def _attempt_once(env, rec: dict, holding: bool, say=print, persist=lambda state
         return "battery", holding
     if bl.stop_requested():
         return "stopped", holding
+    if getattr(env, "round_format", None) is None:
+        try:
+            env.round_format = "full_round" if (full_round_on() and hasattr(env, "pick")) else "canned16"
+        except AttributeError:
+            pass
+    rec["round_format"] = getattr(env, "round_format", "canned16")
+    if not holding and rec["round_format"] == "full_round":
+        why = start_round(env, rec, say, persist)
+        if why is None:
+            why = lineup_phase(env, rec, say, persist, announce, None, where=rec["start"])
+        if why is not None:
+            return why, False
+        holding = True
     say(f"attempt {n}: {'throw (holding the puck)' if holding else 'pick up and throw'}")
     t = env.throw(holding)
     rec["throw"] = {k: t.get(k) for k in ("ok", "fell", "path", "pack_pct")}
@@ -1183,6 +1197,51 @@ def _attempt_once(env, rec: dict, holding: bool, say=print, persist=lambda state
     persist()
     if r["outcome"] != "retrieved":
         return r["outcome"], holding
+    why = lineup_phase(env, rec, say, persist, announce, on_step)
+    return why, True if why is None else holding
+
+
+def full_round_on() -> bool:
+    """G2_BASKET_FULL_ROUND=0 puts the round back to the canned first throw (pick up and throw from where he stands, the tub 16 inches out). On is the default: the owner's rule of 2026-11-29 (the canned throw was far too easy)."""
+    return os.environ.get("G2_BASKET_FULL_ROUND", "1") != "0"
+
+
+def start_round(env, rec: dict, say=print, persist=lambda state="running": None) -> str | None:
+    """The first step of a round (owner, 2026-11-29): the puck is right in front of him, so he picks it up, ONE try. None when he holds it (the jaw pictures show it, or nothing contradicts it), else why the round ends: "pick_failed" or "fell". Everything goes in `rec["start"]`
+    and the pick ledger."""
+    start = rec.setdefault("start", {})
+    say("round start: picking up the puck in front of him (one try)")
+    pre = pick_before(env, RAction("pick", 0.0, "round start: the puck at the claw tip"), RState())
+    if env.pick() == "fell":
+        log_pick(env, pre, "fell")
+        start["pick"] = {"outcome": "fell"}
+        return "fell"
+    held, source, detail = "held", "unchecked", None
+    try:
+        if hasattr(env, "look"):
+            env.look()
+    except Fell:
+        log_pick(env, pre, "fell")
+        start["pick"] = {"outcome": "fell"}
+        return "fell"
+    if close_align_on() and hasattr(env, "close_reading"):
+        held, source, detail = held_verdict(env)
+    after = basket_ledger.snapshot(env)
+    log_pick(env, pre, "fell" if held == "fell" else basket_ledger.pick_outcome(held != "not_held", held, None), after, None, source, detail)
+    start["pick"] = {"outcome": held, "source": source}
+    persist()
+    if held == "fell":
+        return "fell"
+    if held == "not_held":
+        say("round start: the puck is not in the claw after the pick: the round ends (one try)")
+        return "pick_failed"
+    return None
+
+
+def lineup_phase(env, rec: dict, say=print, persist=lambda state="running": None, announce=None, on_step=None, where: dict | None = None) -> str | None:
+    """The line-up for the shot, with the dropped-puck loop: None when he is lined up for the shot (aligned, or the shot is taken after the last alignment attempt: `forced`), else why it ended. The record goes in `where` (the attempt's `rec` after a retrieval; `rec["start"]`
+    at the round's start, which keeps the attempt's own retrieval and line-up keys for the later steps)."""
+    where = rec if where is None else where
     drops = 0
     while True:
         try:
@@ -1191,19 +1250,17 @@ def _attempt_once(env, rec: dict, holding: bool, say=print, persist=lambda state
         except PuckDropped as e:
             drops += 1
             log_lost_after_held(env, e.puck)
-            rec.setdefault("dropped", []).append({"puck": (round(float(e.puck.claw_in), 1), round(float(e.puck.bearing_deg), 1))})
+            where.setdefault("dropped", []).append({"puck": (round(float(e.puck.claw_in), 1), round(float(e.puck.bearing_deg), 1))})
             say("line-up: the puck is on the floor again (dropped): fetching it")
             _say_target(announce)
             r = retrieve(env, say=say, on_step=on_step, first=(None, e.puck), announce=announce)
-            rec["retrieval"] = r
+            where["retrieval"] = r
             persist()
             if r["outcome"] != "retrieved":
-                return r["outcome"], holding
-    rec["lineup"] = {"outcome": lu["outcome"], "steps": lu["steps"]}
+                return r["outcome"]
+    where["lineup"] = {"outcome": lu["outcome"], "steps": lu["steps"], "attempts": lu.get("attempts"), "resets": lu.get("resets"), "forced": lu.get("forced")}
     persist()
-    if lu["outcome"] != "aligned":
-        return lu["outcome"], holding
-    return None, True
+    return None if lu["outcome"] in LINEUP_GO else lu["outcome"]
 
 
 def attempt_once(env, rec: dict, holding: bool, say=print, persist=lambda state="running": None, announce=None) -> tuple[str | None, bool]:

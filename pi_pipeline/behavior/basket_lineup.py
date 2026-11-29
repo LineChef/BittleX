@@ -32,6 +32,7 @@ SEARCH_PHASE_STEPS, ARC_SCAN_DEG, SEARCH_MAX_STEPS = 4, 45.0, 32   # the search 
 PIVOT_FULL_DEG = 27.0         # a basket 18 to 27 degrees off is turned onto with a timed turn of its bearing, not a whole 27 degree pivot cycle (which overshot a basket 18 to 20 degrees off by 7 to 9 degrees; 2026-11-29)
 AIM_OFFSET_DEG = 0.0           # + = aim this far to the right of the basket's centre (the goal learns it): the basket is lined up at this far left of straight ahead, so it reads at minus this bearing
 MAX_CORRECTIONS = 60
+ALIGN_ATTEMPTS, ALIGN_RESETS = 4, 1       # the round's line-up gets this many alignment attempts (a turn, a walk or a back-up, then a new picture) before the shot is taken aligned or not; the count starts over this many times: when he has to back up out of the buffer, or has lost the tub and found it again (owner, 2026-11-29)
 CONFIRM_READING_IN = _T(10.0)  # the confirm look's walk-up target, as the finder READS it (8 inches from the claw tip really: the finder reads 1.8 inches long at 8 inches in the attention pose); a look from 7 to 13 inches is fine (owner, 2026-11-24)
 CONFIRM_TOL_IN = _S(3.0)       # 7 to 13 inches: a forward walk moves him 5 to 10 inches (about 8) whatever is asked, 12 logged walks (2026-11-25), so a window narrower than that overshot, backed up and re-aligned; a puck inside the tub read 49 coloured pixels at 12.6 inches
 CORNER_WIDTH_JUMP, CORNER_BEARING_DEG = 1.15, 8.0   # a back-up that makes the strip wider by this much, seen this far off his nose, means he is looking at a corner of the tub (two faces make the strip wider and the distance read short: 51 pixels at 18.6 inches became 72 at "12.6" after a back-up, 2026-11-25): face it squarely before trusting the distance
@@ -49,10 +50,27 @@ class Action:
 class LineupState:
     scanned_deg: float = 0.0
     scan_steps: int = 0              # the steps of this search so far: pivot scan, arc scan, pivot scan ...
-    corrections: int = 0
+    cap: int | None = ALIGN_ATTEMPTS  # alignment attempts before the shot is taken (None: no cap, the confirm walk-up's own line-up)
+    corrections: int = 0             # alignment attempts since the last reset
+    total: int = 0                   # every alignment attempt of this line-up
+    resets: int = 0                  # how often the count started over
+    forced: bool = False             # the shot was taken after the last attempt, not aligned
+    lost_after_attempt: bool = False # the tub went out of view after an attempt: finding it again is a reset
     last_width: float | None = None  # the tape's width in the last reading: after a back-up it should be narrower, never wider
     backed: bool = False             # he just backed up: the tub must be squared up again (a back-up drifts him sideways) before he walks forward (owner, 2026-11-25)
     log: list = field(default_factory=list)
+
+    def bump(self) -> None:
+        self.corrections += 1
+        self.total += 1
+
+    def reset(self) -> bool:
+        """Start the count over, once per line-up (ALIGN_RESETS). True when it did."""
+        if self.resets >= ALIGN_RESETS:
+            return False
+        self.resets += 1
+        self.corrections = 0
+        return True
 
 
 def _pivot_for(bearing: float) -> float:
@@ -86,6 +104,8 @@ def next_action(reading, st: LineupState, target_in: float | None = None, dist_t
     dist_tol = DIST_TOL_IN if dist_tol is None else dist_tol
     align_tol = ALIGN_TOL_DEG if align_tol is None else align_tol
     if reading is None:
+        if st.corrections > 0:
+            st.lost_after_attempt = True
         if st.scan_steps >= SEARCH_MAX_STEPS:
             return Action("give_up", 0.0, "basket_not_found")
         arc_phase = (st.scan_steps // SEARCH_PHASE_STEPS) % 2 == 1                 # to his right all the way: a pivot scan round, then an arc scan round, and again
@@ -96,42 +116,50 @@ def next_action(reading, st: LineupState, target_in: float | None = None, dist_t
         st.scanned_deg += SCAN_STEP_DEG
         return Action("scan", SCAN_STEP_DEG, "basket not in view: pivot scan")
     st.scanned_deg, st.scan_steps = 0.0, 0
+    if st.lost_after_attempt:
+        st.lost_after_attempt = False
+        st.reset()                                                                     # the tub was lost after an attempt and is found again: the count starts over (once)
     d, b = float(reading.claw_in), float(reading.bearing_deg) + AIM_OFFSET_DEG          # b: the bearing error, how far he is from facing the aim point
     if st.corrections >= MAX_CORRECTIONS:
         return Action("give_up", 0.0, "could_not_align")
     if d < BUFFER_IN + CLOSE_MARGIN_IN:
-        st.corrections += 1
+        if st.cap is not None and st.corrections >= st.cap:
+            st.reset()                                                                 # backing out of the buffer is never refused: it is the one reset
+        st.bump()
         st.backed = True
         return Action("back", back_inches_to_target(d, b, target_in), "inside the buffer: back up first")
+    if st.cap is not None and st.corrections >= st.cap:
+        st.forced = True
+        return Action("shoot", 0.0, f"{st.cap} alignment attempts used: taking the shot")
     width = getattr(reading, "width_px", None)
     jumped = bool(st.backed and st.last_width and width and width > st.last_width * CORNER_WIDTH_JUMP and abs(b) > CORNER_BEARING_DEG)
     st.last_width = width if width else st.last_width
     if jumped:
-        st.corrections += 1
+        st.bump()
         st.backed = False
         return Action("pivot", _pivot_for(b), "the strip got wider after a back-up: a corner view, face the tub squarely first") if abs(b) >= PIVOT_MIN_DEG else Action("nudge", b, "the strip got wider after a back-up: a corner view, face the tub squarely first")
     if abs(b) >= PIVOT_FULL_DEG:
-        st.corrections += 1
+        st.bump()
         return Action("pivot", _pivot_for(b), "basket far off to the side: pivot toward it")
     if abs(b) >= PIVOT_MIN_DEG:
-        st.corrections += 1
+        st.bump()
         return Action("nudge", b, "basket off to the side: a timed turn onto it")
     if st.backed and d - target_in > dist_tol and abs(b) > align_tol:
-        st.corrections += 1                                                    # backed up, now too far and not squared up: turn to the tub first (a pivot when it is 18 degrees or more off, else a small turn), then walk forward
+        st.bump()                                                    # backed up, now too far and not squared up: turn to the tub first (a pivot when it is 18 degrees or more off, else a small turn), then walk forward
         return Action("pivot", _pivot_for(b), "re-align after the back-up before walking forward") if abs(b) >= PIVOT_MIN_DEG else Action("nudge", b, "re-align after the back-up before walking forward")
     if d - target_in > dist_tol:
         cap = FAR_STEP_MAX_IN if d > FAR_IN else FWD_STEP_MAX_IN
         step = min(cap, d - target_in, d - BUFFER_IN - CLOSE_MARGIN_IN)                   # never ends inside the buffer
         if step >= MIN_STEP_IN:
-            st.corrections += 1
+            st.bump()
             st.backed = False
             return Action("forward", step, "too far: walk closer")
     if target_in - d > dist_tol:
-        st.corrections += 1
+        st.bump()
         st.backed = True
         return Action("back", back_inches_to_target(d, b, target_in), "too close: back up")
     if abs(b) > align_tol:
-        st.corrections += 1
+        st.bump()
         return Action("nudge", b, "small alignment turn")
     return Action("shoot", 0.0, "aligned at the shot distance")
 
@@ -145,10 +173,10 @@ def stop_requested() -> bool:
     return any(os.path.exists(os.path.expanduser(f)) for f in STOP_FILES)
 
 
-def lineup(look, mover, max_steps: int = 120, say=print, target_in: float | None = None, dist_tol: float | None = None, align_tol: float | None = None, first=None, announce=None) -> dict:
+def lineup(look, mover, max_steps: int = 120, say=print, target_in: float | None = None, dist_tol: float | None = None, align_tol: float | None = None, first=None, announce=None, attempt_cap: int | None = ALIGN_ATTEMPTS) -> dict:
     """Run the line-up. `look()` takes a fresh picture and returns a reading or None; `mover` has scan(deg), pivot(deg), nudge(deg), forward(inches), back(inches) (each one step, then still, and answering "fell" when he went over). Returns
-    {"outcome": "aligned" | "basket_not_found" | "could_not_align" | "too_many_steps" | "fell", "steps": [...], "last": reading}."""
-    st, reading = LineupState(), None
+    {"outcome": "aligned" | "forced" (the shot is taken after ALIGN_ATTEMPTS attempts, aligned or not) | "basket_not_found" | "could_not_align" | "too_many_steps" | "fell", "steps": [...], "last": reading}."""
+    st, reading = LineupState(cap=attempt_cap), None
     searching = False                                                                    # "searching for the basket" aloud once when a search for the tub begins (owner, 2026-11-25)
     for _ in range(max_steps):
         if stop_requested():
@@ -167,7 +195,7 @@ def lineup(look, mover, max_steps: int = 120, say=print, target_in: float | None
             searching = False
         say(f"line-up: {act.why}" + (f" ({act.kind} {act.value:.1f})" if act.kind not in ("shoot", "give_up") else ""))
         if act.kind == "shoot":
-            return {"outcome": "aligned", "steps": st.log, "last": reading}
+            return {"outcome": "forced" if st.forced else "aligned", "steps": st.log, "last": reading, "attempts": st.total, "resets": st.resets, "forced": st.forced}
         if act.kind == "give_up":
             return {"outcome": act.why, "steps": st.log, "last": reading}
         if hasattr(mover, "set_distance"):

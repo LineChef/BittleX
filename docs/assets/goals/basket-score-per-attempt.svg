@@ -1,6 +1,6 @@
 <svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 640 320" width="640" height="320" role="img" aria-labelledby="t d">
 <title id="t">The basket: score of every attempt</title>
-<desc id="d">38 attempts in order, oldest left: each score from 0 to 1 as a dot, with a running average of 10. A dashed line shows a change of scoring rule; averages restart there.</desc>
+<desc id="d">40 attempts in order, oldest left: each score from 0 to 1 as a dot, with a running average of 10. A dashed line shows a change of scoring rule; averages restart there.</desc>
 <style>.bg{fill:#fff}.ax{stroke:#8a8f98;stroke-width:1;fill:none}.gr{stroke:#e3e5e8;stroke-width:1}.tx{fill:#2b2f36;font:12px system-ui,sans-serif}.tt{fill:#2b2f36;font:600 14px system-ui,sans-serif}.sm{fill:#5b616b;font:11px system-ui,sans-serif}.b1{fill:#2f6fdb}.b2{fill:#d9822b}.b3{fill:#8a8f98}.ln{stroke:#d9822b;stroke-width:2;fill:none}.pt{fill:#2f6fdb;fill-opacity:.45}.ep{stroke:#8a8f98;stroke-dasharray:4 3}@media (prefers-color-scheme:dark){.bg{fill:#14171c}.ax{stroke:#7b818c}.gr{stroke:#2a2f37}.tx,.tt{fill:#e6e8eb}.sm{fill:#a2a8b2}.b1{fill:#6aa3ff}.b2{fill:#f0a35a}.pt{fill:#6aa3ff;fill-opacity:.5}.ln{stroke:#f0a35a}}</style>
 <rect class="bg" x="0" y="0" width="640" height="320"/>
 <text class="tt" x="20" y="26">The basket: score of every attempt</text>
@@ -16,44 +16,46 @@
 <text class="sm" x="58" y="56.0" text-anchor="end">1</text>
 <line class="ax" x1="64" y1="264" x2="620" y2="264"/><line class="ax" x1="64" y1="264" x2="64" y2="52"/>
 <text class="sm" x="16" y="158" transform="rotate(-90 16 158)" text-anchor="middle">score (1 = success)</text>
-<circle class="pt" cx="71.3" cy="52.0" r="3"/>
-<circle class="pt" cx="85.9" cy="264.0" r="3"/>
-<circle class="pt" cx="100.6" cy="52.0" r="3"/>
-<circle class="pt" cx="115.2" cy="52.0" r="3"/>
-<circle class="pt" cx="129.8" cy="52.0" r="3"/>
-<circle class="pt" cx="144.5" cy="264.0" r="3"/>
-<circle class="pt" cx="159.1" cy="264.0" r="3"/>
-<circle class="pt" cx="173.7" cy="264.0" r="3"/>
-<circle class="pt" cx="188.4" cy="52.0" r="3"/>
-<circle class="pt" cx="203.0" cy="264.0" r="3"/>
-<circle class="pt" cx="217.6" cy="264.0" r="3"/>
-<circle class="pt" cx="232.3" cy="158.0" r="3"/>
-<circle class="pt" cx="246.9" cy="52.0" r="3"/>
-<circle class="pt" cx="261.5" cy="264.0" r="3"/>
-<circle class="pt" cx="276.2" cy="264.0" r="3"/>
-<circle class="pt" cx="290.8" cy="264.0" r="3"/>
-<circle class="pt" cx="305.4" cy="264.0" r="3"/>
-<circle class="pt" cx="320.1" cy="158.0" r="3"/>
-<circle class="pt" cx="334.7" cy="264.0" r="3"/>
-<circle class="pt" cx="349.3" cy="52.0" r="3"/>
-<circle class="pt" cx="363.9" cy="264.0" r="3"/>
-<circle class="pt" cx="378.6" cy="264.0" r="3"/>
-<circle class="pt" cx="393.2" cy="158.0" r="3"/>
-<circle class="pt" cx="407.8" cy="264.0" r="3"/>
-<circle class="pt" cx="422.5" cy="264.0" r="3"/>
-<circle class="pt" cx="437.1" cy="264.0" r="3"/>
-<circle class="pt" cx="451.7" cy="158.0" r="3"/>
-<circle class="pt" cx="466.4" cy="264.0" r="3"/>
-<circle class="pt" cx="481.0" cy="158.0" r="3"/>
-<circle class="pt" cx="495.6" cy="158.0" r="3"/>
-<circle class="pt" cx="510.3" cy="158.0" r="3"/>
-<circle class="pt" cx="524.9" cy="264.0" r="3"/>
-<circle class="pt" cx="539.5" cy="264.0" r="3"/>
-<circle class="pt" cx="554.2" cy="264.0" r="3"/>
-<circle class="pt" cx="568.8" cy="264.0" r="3"/>
-<circle class="pt" cx="583.4" cy="158.0" r="3"/>
-<circle class="pt" cx="598.1" cy="52.0" r="3"/>
-<circle class="pt" cx="612.7" cy="264.0" r="3"/>
-<polyline class="ln" points="71.3,52.0 85.9,158.0 100.6,122.7 115.2,105.0 129.8,94.4 144.5,122.7 159.1,142.9 173.7,158.0 188.4,146.2 203.0,158.0 217.6,179.2 232.3,168.6 246.9,168.6 261.5,189.8 276.2,211.0 290.8,211.0 305.4,211.0 320.1,200.4 334.7,221.6 349.3,200.4 363.9,200.4 378.6,211.0 393.2,221.6 407.8,221.6 422.5,221.6 437.1,221.6 451.7,211.0 466.4,221.6 481.0,211.0 495.6,221.6 510.3,211.0 524.9,211.0 539.5,221.6 554.2,221.6 568.8,221.6 583.4,211.0 598.1,200.4 612.7,200.4"/>
+<circle class="pt" cx="71.0" cy="52.0" r="3"/>
+<circle class="pt" cx="84.8" cy="264.0" r="3"/>
+<circle class="pt" cx="98.8" cy="52.0" r="3"/>
+<circle class="pt" cx="112.7" cy="52.0" r="3"/>
+<circle class="pt" cx="126.5" cy="52.0" r="3"/>
+<circle class="pt" cx="140.4" cy="264.0" r="3"/>
+<circle class="pt" cx="154.3" cy="264.0" r="3"/>
+<circle class="pt" cx="168.2" cy="264.0" r="3"/>
+<circle class="pt" cx="182.2" cy="52.0" r="3"/>
+<circle class="pt" cx="196.1" cy="264.0" r="3"/>
+<circle class="pt" cx="209.9" cy="264.0" r="3"/>
+<circle class="pt" cx="223.8" cy="158.0" r="3"/>
+<circle class="pt" cx="237.8" cy="52.0" r="3"/>
+<circle class="pt" cx="251.7" cy="264.0" r="3"/>
+<circle class="pt" cx="265.6" cy="264.0" r="3"/>
+<circle class="pt" cx="279.4" cy="264.0" r="3"/>
+<circle class="pt" cx="293.4" cy="264.0" r="3"/>
+<circle class="pt" cx="307.2" cy="158.0" r="3"/>
+<circle class="pt" cx="321.1" cy="264.0" r="3"/>
+<circle class="pt" cx="335.1" cy="52.0" r="3"/>
+<circle class="pt" cx="348.9" cy="264.0" r="3"/>
+<circle class="pt" cx="362.9" cy="264.0" r="3"/>
+<circle class="pt" cx="376.8" cy="158.0" r="3"/>
+<circle class="pt" cx="390.6" cy="264.0" r="3"/>
+<circle class="pt" cx="404.6" cy="264.0" r="3"/>
+<circle class="pt" cx="418.4" cy="264.0" r="3"/>
+<circle class="pt" cx="432.4" cy="158.0" r="3"/>
+<circle class="pt" cx="446.2" cy="264.0" r="3"/>
+<circle class="pt" cx="460.1" cy="158.0" r="3"/>
+<circle class="pt" cx="474.1" cy="158.0" r="3"/>
+<circle class="pt" cx="487.9" cy="158.0" r="3"/>
+<circle class="pt" cx="501.9" cy="264.0" r="3"/>
+<circle class="pt" cx="515.8" cy="264.0" r="3"/>
+<circle class="pt" cx="529.6" cy="264.0" r="3"/>
+<circle class="pt" cx="543.5" cy="264.0" r="3"/>
+<circle class="pt" cx="557.5" cy="158.0" r="3"/>
+<circle class="pt" cx="571.4" cy="52.0" r="3"/>
+<circle class="pt" cx="585.2" cy="264.0" r="3"/>
+<circle class="pt" cx="599.1" cy="52.0" r="3"/>
+<circle class="pt" cx="613.0" cy="264.0" r="3"/>
+<polyline class="ln" points="71.0,52.0 84.8,158.0 98.8,122.7 112.7,105.0 126.5,94.4 140.4,122.7 154.3,142.9 168.2,158.0 182.2,146.2 196.1,158.0 209.9,179.2 223.8,168.6 237.8,168.6 251.7,189.8 265.6,211.0 279.4,211.0 293.4,211.0 307.2,200.4 321.1,221.6 335.1,200.4 348.9,200.4 362.9,211.0 376.8,221.6 390.6,221.6 404.6,221.6 418.4,221.6 432.4,211.0 446.2,221.6 460.1,211.0 474.1,221.6 487.9,211.0 501.9,211.0 515.8,221.6 529.6,221.6 543.5,221.6 557.5,211.0 571.4,200.4 585.2,200.4 599.1,189.8 613.0,200.4"/>
 <text class="sm" x="342" y="306" text-anchor="middle">attempts, oldest to newest</text>
 </svg>

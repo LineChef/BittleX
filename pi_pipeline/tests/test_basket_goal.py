@@ -162,3 +162,43 @@ def test_the_basket_session_ends_after_any_attempt_that_leaves_no_puck_to_throw(
     ends = set(basket.BasketGoal.ends_session)
     assert {"puck_not_found", "could_not_reach_puck", "pick_failed", "circled_twice", "tub_lost", "camera_stalled", "no_basket", "made"} <= ends     # 2026-11-24: "could not get the puck back" went on to attempt 2, a pick-up of nothing and a throw at nothing
     assert "fell" not in ends and None not in ends and "ready" not in ends                                                          # a made-ready line-up goes on; a fall is the runner's own stop
+
+
+def test_a_round_that_starts_with_a_pick_up_and_a_line_up_scores_its_start_stages_and_keeps_the_scoring():
+    a = basket.BasketGoal()
+    s = a.base_settings()
+    start = {"pick": {"outcome": "held"}, "lineup": {"outcome": "aligned", "forced": False}}
+    o = a.score(result({"after": {"code": "not_seen"}, "throw": {"ok": True}, "start": start}, "made"), s)
+    assert o.success and o.score == 0.5 and o.stages == {"pickup": 1.0, "tub_aligned": 1.0, "throw": 1.0}      # the first shot is still half a point
+    forced = {"pick": {"outcome": "held"}, "lineup": {"outcome": "forced", "forced": True}}
+    o = a.score(result({"after": {"code": "not_seen"}, "throw": {"ok": True}, "start": forced, "forced_shot": True}, "made"), s)
+    assert o.success and o.score == 0.5 and o.stages == {"pickup": 1.0, "tub_aligned": 0.0}                    # a forced shot says nothing about the throwing distance: no "throw" stage for the judge
+
+
+def test_a_round_that_ends_before_the_throw_is_a_zero_not_an_aborted_attempt():
+    a = basket.BasketGoal()
+    s = a.base_settings()
+    o = a.score(result({"start": {"pick": {"outcome": "not_held"}}}, "pick_failed"), s)
+    assert o.counted is not False and o.score == 0.0 and o.code == "pick_failed" and o.stages == {"pickup": 0.0}
+    o = a.score(result({"start": {"pick": {"outcome": "held"}, "lineup": None}}, "basket_not_found"), s)
+    assert o.score == 0.0 and o.code == "basket_not_found"
+
+
+def test_the_forced_shot_after_a_retrieval_is_followed_through_the_attempts():
+    a = basket.BasketGoal()
+    assert a._forced_next is False
+    rec = {"lineup": {"outcome": "forced", "forced": True}}
+    a._forced_next = bool(rec["lineup"].get("forced"))
+    o = a.score(result({"after": {"code": "not_seen"}, "holding": True, "throw": {"ok": True}, "forced_shot": a._forced_next}, "made"), a.base_settings())
+    assert o.stages == {} and o.score == 2.0
+
+
+def test_every_way_into_a_round_goes_through_the_one_attempt_function():
+    """The round start (pick up, find the tub, at most four alignment attempts, the shot) lives in basket_run.attempt_once: the goal and `g2basket` (run_sequence) call it, and nothing else throws the puck (owner, 2026-11-29: shared, not a copy)."""
+    import inspect
+    assert "br.attempt_once(" in inspect.getsource(basket.BasketGoal.run_attempt) and "attempt_once(" in inspect.getsource(br.run_sequence)
+    import pathlib
+    root = pathlib.Path(br.__file__).resolve().parents[1]
+    for path in (root / "goals").glob("*.py"):
+        if path.name != "basket.py":
+            assert ".throw(" not in path.read_text() or path.name in ("ball_punt.py",), path.name

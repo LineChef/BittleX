@@ -125,6 +125,7 @@ class BasketGoal:
         self._looker = None
         self._own_link = False
         self.holding = False
+        self._forced_next = False                    # the last line-up ended with a forced shot (the count of alignment attempts ran out): the next throw is from wherever he stood
         self.attempt_no = 0
         self._recs: list = []
         self._log_path = None
@@ -211,7 +212,11 @@ class BasketGoal:
             return AttemptResult("stopped", 0.0, [], {"rec": rec})
         with applied(settings), env_restored():
             try:
+                prev_forced = self._forced_next
                 why, self.holding = br.attempt_once(self.env, rec, self.holding, ctx.say, announce=ctx.announce)
+                start_lu = (rec.get("start") or {}).get("lineup")
+                rec["forced_shot"] = bool(start_lu.get("forced")) if start_lu else prev_forced
+                self._forced_next = bool((rec.get("lineup") or {}).get("forced"))
             except br.Fell:
                 why = "fell"
         self._log_attempt(rec, why, ctx)
@@ -234,7 +239,28 @@ class BasketGoal:
             pass
 
     # ---------------------------------------------------------------------------------------------------- scoring
+    @staticmethod
+    def _start_stages(rec: dict) -> dict:
+        """The round start's stages, for the progress charts: pickup (the one try held the puck), tub_aligned (lined up within the alignment attempts: 1, or the shot was forced: 0)."""
+        start = rec.get("start") or {}
+        out = {}
+        if start.get("pick"):
+            out["pickup"] = 1.0 if start["pick"].get("outcome") in ("held", "unsure") else 0.0
+        lu = start.get("lineup")
+        if lu:
+            out["tub_aligned"] = 0.0 if lu.get("forced") else (1.0 if lu.get("outcome") == "aligned" else 0.0)
+        return out
+
+    @staticmethod
+    def _throw_stages(rec: dict, value: float, start_stages: dict) -> dict:
+        """The throw's stage, unless the shot was forced (taken after the last alignment attempt from wherever he stood: it says nothing about the throwing distance the knob sets), with the start stages."""
+        out = dict(start_stages)
+        if not rec.get("forced_shot"):
+            out["throw"] = value
+        return out
+
     def score(self, result: AttemptResult, settings: dict) -> Outcome:
+        from ..behavior import basket_run as br
         rec = result.extra.get("rec") or {}
         ended = result.ended
         after = rec.get("after") or {}
@@ -249,21 +275,25 @@ class BasketGoal:
             return Outcome("aborted", None, False, "the throw or its picture did not happen, so I cannot say how it went: not counted", nums)
         if ended == "fell":
             return Outcome("fell", 0.0, False, "I fell", nums)
+        start = rec.get("start") or {}
+        start_stages = self._start_stages(rec)
+        if rec.get("throw") is None and start:                                  # the round ended before the throw (owner, 2026-11-29: the puck is picked up and the tub lined up first)
+            return Outcome(ended if ended in DIAGNOSIS else "could_not_align", 0.0, False, f"the round ended before the throw: {str(ended).replace('_', ' ')}", nums, stages=start_stages)
         if ended == "made":
             followup = bool(rec.get("holding"))                                 # he threw holding the puck he had just retrieved: the follow-up shot
-            return Outcome("made", MADE_FOLLOWUP if followup else MADE_FIRST, True, f"in!{' (the follow-up shot)' if followup else ''} the puck went into the basket from {settings.get('standoff_in', 16):g} in", nums, stages={"throw": 1.0})
+            return Outcome("made", MADE_FOLLOWUP if followup else MADE_FIRST, True, f"in!{' (the follow-up shot)' if followup else ''} the puck went into the basket from {settings.get('standoff_in', 16):g} in", nums, stages=self._throw_stages(rec, 1.0, start_stages))
         code = miss_code(after) if after.get("code") == "missed" else ended
         if retrieval is None:                                                    # the throw's own result is not a miss (the basket was not seen, ...)
             if ended == "basket_not_found" or after.get("code") == "no_basket":
                 return Outcome("basket_not_found", 0.0, False, "I could not see the basket after the throw", nums, stages={"throw": 0.0})
             return Outcome("aborted", None, False, f"the attempt ended as {ended}: not counted", nums)
-        stages = {"throw": 0.0}
+        stages = self._throw_stages(rec, 0.0, start_stages)
         retrieved = retrieval.get("outcome") == "retrieved"
         stages["retrieve"] = 1.0 if retrieved else 0.0
         if retrieved and lineup is not None:
             stages["lineup"] = 1.0 if lineup.get("outcome") == "aligned" else 0.0
         if retrieved:
-            if lineup is not None and lineup.get("outcome") != "aligned":
+            if lineup is not None and lineup.get("outcome") not in br.LINEUP_GO:
                 return Outcome(lineup.get("outcome") or "could_not_align", RETRIEVED, False, f"I missed ({code}), found and picked up the puck, but could not line up again", nums, stages=stages)
             return Outcome(code, RETRIEVED, False, f"I missed ({code.replace('missed_', '').replace('_', ' ')}), found the puck, picked it up and lined up for another throw", nums, stages=stages)
         why = retrieval.get("outcome") or "puck_not_found"

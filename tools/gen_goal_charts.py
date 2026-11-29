@@ -3,12 +3,13 @@
 
     python tools/gen_goal_charts.py [--journal ~/Desktop/G2Memory/goals/goal_journal.jsonl] [--out docs/assets/goals] [--goals ball_punt basket] [--check]
 
-For each goal it writes five charts (four for a goal whose attempts have no duration, the walls goal), named <goal>-<chart>.svg:
+For each goal it writes five charts (four for a goal whose attempts have no duration, the walls goal; the basket has a sixth), named <goal>-<chart>.svg:
   success-by-session   the share of attempts that succeeded in each session, with the attempt count under each bar;
   score-per-attempt    every attempt's score and its running average (10 attempts); a change of scoring epoch starts a new line, because scores from two scoring rules are not comparable;
   outcomes             how the attempts ended, as counts of the scorer's outcome codes;
   success-by-setting   the success rate for each value of the goal's main setting (the basket's throw distance, the punt's distance), the dot's size the number of attempts;
-  seconds-per-attempt  how long each session's attempts took (the median, with the shortest and longest).
+  seconds-per-attempt  how long each session's attempts took (the median, with the shortest and longest);
+  stage-pass-rates     (basket only) the share of rounds that passed each stage: picked up, lined up within the alignment attempts, shot made, puck back, re-aligned (current scoring rule).
 Every file has a title and a text description, draws in light and dark (a media query inside the SVG), and carries only goal names, counts, scores and settings: no pictures, no text from the journal, nothing personal. A goal with too little data gets a chart that says so, so a page never links a missing file.
 `--check` writes nothing and exits 1 when the files on disk differ from what the journal would draw (for a hook or a test). The journal is copied from the Pi by the review page's "Sync from the Pi" button, which also runs this.
 """
@@ -228,7 +229,39 @@ def seconds_per_attempt(goal: str, att: list[dict]) -> str:
     return "\n".join(out) + "\n"
 
 
-CHARTS = [("success-by-session", success_by_session), ("score-per-attempt", score_per_attempt), ("outcomes", outcomes), ("success-by-setting", success_by_setting), ("seconds-per-attempt", seconds_per_attempt)]
+STAGES = [("pickup", "picked up"), ("tub_aligned", "lined up"), ("throw", "shot made"), ("retrieve", "puck back"), ("lineup", "re-aligned")]
+
+
+def stage_pass_rates(goal: str, att: list[dict]) -> str:
+    """The share of attempts that passed each stage of a round (the basket's funnel, owner 2026-11-29): picked up the puck in one try, lined up on the tub within the alignment attempts (a forced shot is a fail), made the shot (aligned shots only), got the puck back after a miss, lined up again. Latest scoring epoch only."""
+    name = GOALS[goal][0]
+    title = f"{name}: how far each round got"
+    if att:
+        latest = max(int(a.get("scoring_epoch") or 1) for a in att)
+        att = [a for a in att if int(a.get("scoring_epoch") or 1) == latest]
+    stats = []
+    for key, label in STAGES:
+        vals = [float(((a.get("outcome") or {}).get("stages") or {})[key]) for a in att if key in ((a.get("outcome") or {}).get("stages") or {})]
+        stats.append((label, len(vals), (sum(vals) / len(vals)) if vals else None))
+    if not any(n for _l, n, _r in stats):
+        return empty(title, "No rounds with stage results yet")
+    desc = "Bars, one per stage of a round, in the current scoring rule: the share of rounds that passed it, with the number of rounds that reached it under each bar. " + "; ".join(f"{l} {r:.0%} of {n}" for l, n, r in stats if r is not None) + "."
+    out = head(title, desc)
+    x0, x1, y0, y1 = frame(out, "rounds that passed", 1.0, 4, lambda v: f"{v:.0%}")
+    bw = (x1 - x0) / len(stats)
+    for i, (label, n, r) in enumerate(stats):
+        x = x0 + i * bw + bw * 0.15
+        if r is not None:
+            h = (y0 - y1) * r
+            out.append(f'<rect class="b1" x="{x:.1f}" y="{y0 - h:.1f}" width="{bw * 0.7:.1f}" height="{max(h, 0.5):.1f}"/>')
+        out.append(f'<text class="sm" x="{x + bw * 0.35:.1f}" y="{y0 + 14}" text-anchor="middle">{html.escape(label)}</text>')
+        out.append(f'<text class="sm" x="{x + bw * 0.35:.1f}" y="{y0 + 27}" text-anchor="middle">{n}</text>')
+    out.append(f'<text class="sm" x="{(x0 + x1) / 2:.0f}" y="{H - 8}" text-anchor="middle">stages of a round (the number under a bar is the rounds that reached it)</text>')
+    out.append("</svg>")
+    return "\n".join(out) + "\n"
+
+
+CHARTS = [("success-by-session", success_by_session), ("score-per-attempt", score_per_attempt), ("outcomes", outcomes), ("success-by-setting", success_by_setting), ("seconds-per-attempt", seconds_per_attempt), ("stage-pass-rates", stage_pass_rates)]
 
 
 def render_all(rows: list[dict], goals: list[str]) -> dict:
@@ -239,6 +272,8 @@ def render_all(rows: list[dict], goals: list[str]) -> dict:
         for name, fn in CHARTS:
             if name == "seconds-per-attempt" and g in NO_TIME:
                 continue
+            if name == "stage-pass-rates" and g != "basket":
+                continue                                                  # only the basket's rounds have stages that mean a funnel
             files[f"{g}-{name}.svg"] = fn(g, att)
     return files
 
