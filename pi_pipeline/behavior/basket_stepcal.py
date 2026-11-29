@@ -23,6 +23,7 @@ BACK_CEILING_IN = FAR_IN - 1.5                # a back trial starts only if the 
 TURN_MAX_BEARING_DEG = 18.0          # a turn trial runs only when the puck would sit within this of straight ahead after it (the camera sees about 35 degrees each side, so it stays in view)
 CENTRE_DEG = 10.0                    # a forward or back trial starts only with the puck this near straight ahead; farther off, he re-centres (small arc pulses are imprecise, so not for less)
 LOST_LOOKS = 3
+RECOVER_ARCS_DEG = (25.0, -50.0)     # the puck left the picture after a trial (a back-up curves him 3 to 20 degrees and can swing it out of the camera's 35 degrees each side): arc right, look, and if still not seen arc left past where it started, look; the trial keeps its yaw but not its bearing change (2026-11-29)
 SETTLE_S = 1.0                       # the wait after each move before the look (the distance comes from the puck's row, so a body still moving reads it wrong)
 FALLEN_DEG = 30.0                    # after each move his tilt is read: more than this off level on pitch or roll and the run stops as a fall (2026-11-28: he went over between two pictures, was set back up by hand, and the run went on measuring)
 EXTRA_FIXES = 10                     # re-centring moves (not trials) at most one per trial plus this many, so a turn that keeps missing cannot loop (every back-up curves him and needs one)
@@ -195,7 +196,23 @@ def run(env, repeats: int = 3, say=print, stopped=lambda: False, sleep=None, kin
                 say(f"{kind} {v:g}: he fell (or is more than {FALLEN_DEG:.0f} degrees off level): stopping")
                 break
             after = read()
-            row = measure(kind, v, cur, after, getattr(env.robot, "last_drift_deg", None))
+            yaw = getattr(env.robot, "last_drift_deg", None)
+            recovered = None
+            if after is None:
+                for deg in RECOVER_ARCS_DEG:
+                    say(f"{kind} {v:g}: the puck left the picture: arc {deg:+g} and look")
+                    if do("turn", deg) == "fell":
+                        ended = "fell"
+                        break
+                    after = read()
+                    if after is not None:
+                        recovered = deg
+                        break
+                if ended == "fell":
+                    break
+            row = measure(kind, v, cur, None if recovered is not None else after, yaw)
+            if recovered is not None:
+                row["recovered_arc_deg"] = recovered                    # the puck's bearing change and the forward inches include this turn, so the row keeps only its yaw
             if kind == "turn":
                 row["turn_got_gyro"] = getattr(env.robot, "last_turn_deg", None)
             rows.append(row)

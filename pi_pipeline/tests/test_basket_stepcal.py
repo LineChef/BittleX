@@ -160,3 +160,27 @@ def test_a_back_trial_does_not_start_where_it_would_push_the_puck_out_of_reading
     assert sc.pick_trial(q, 15.6, 0.0)[0] is None                       # too far to back up: he walks closer first
     assert sc.pick_trial(q, 12.0, 0.0)[0] == 0
     assert sc.pick_trial([("back:F", 1.5)], 13.0, 0.0)[0] is None and sc.pick_trial([("back:F", 1.5)], 12.0, 0.0)[0] == 0     # 12 + 4 x 1.5 = 18 stays under the 18.5 ceiling
+
+
+def test_a_puck_swung_out_of_the_picture_by_a_back_up_is_looked_for_and_the_run_goes_on():
+    class _Narrow(_World):
+        def reading(self):                                            # the camera sees 30 degrees each side
+            r = super().reading()
+            return None if r is None or abs(r.bearing_deg) > 30.0 else r
+    w = _Narrow()
+    arcs = []
+    robot = SimpleNamespace(walk_scripted=lambda s: (w.step(5.0 * s), "ok")[1], last_turn_deg=None, last_drift_deg=None)
+
+    def back(s, variant=None):
+        w.step(-4.0 * s, -25.0 * s)                                  # a hard left curve: the puck goes out to the right
+        robot.last_drift_deg = -25.0 * s
+        return "ok"
+    robot.back = back
+    mover = SimpleNamespace(set_distance=lambda d: None, arc=lambda deg: (arcs.append(deg), w.step(0.0, deg))[1] and "ok")
+    env = SimpleNamespace(look=lambda: (None, w.reading()), robot=robot, mover=mover)
+    w.h = math.radians(-8.0)                                          # the puck starts 8 degrees to his right
+    res = sc.run(env, repeats=1, say=lambda *_: None, sleep=lambda s: None, kinds="back", variants=("F",))
+    assert res["ended"] == "done" and len(res["rows"]) == 3
+    hit = [r for r in res["rows"] if r.get("recovered_arc_deg") is not None]
+    assert hit and 25.0 in arcs                                       # at least one trial lost the puck and found it again with the right arc
+    assert all(r["yaw_deg"] is not None and r["dbearing"] is None for r in hit)           # its yaw is kept, its bearing change is not trusted
