@@ -6,7 +6,8 @@ voice start. Nothing here calls an API.
 Scoring (owner, 2026-11-27): a make is the only success. A make on the first shot scores half a point (0.5), finding the puck and picking it up after a miss scores a full point (1.0), and a make on the follow-up shot (thrown after a retrieval) scores 2 points. A miss that ends in "puck not found", "could not reach it", "too
 near the basket" or "pick-up failed" scores 0. A fall, the battery or a camera that gave no picture is not counted. After a make the puck is in the basket and G2 is at rest, so the session ends there for the owner's reset (`Goal.target_successes` = 1).
 
-What he learns (one setting at a time, each judged by its own stage): the throw stage judges where he throws from (`standoff_in`) and which way he aims (`aim_offset_deg`); the retrieve stage judges how far short of the puck the last walk stops (`pick_undershoot_in`) and the
+What he learns (one setting at a time, each judged by its own stage): where he throws from (`standoff_in`) and which way he aims (`aim_offset_deg`) are fixed since 2026-12-01 (owner: the shot is not
+adjusted from where a miss landed, `SHOT_FIXED`); the retrieve stage judges how far short of the puck the last walk stops (`pick_undershoot_in`) and the
 blind step (`blind_step_in`); the line-up stage judges how close to right the line-up has to be before a throw (`dist_tol_in`, `align_tol_deg`). The throw's strength stays the owner's.
 """
 from __future__ import annotations
@@ -27,6 +28,9 @@ KNOBS = {
     "align_tol_deg": ("basket_lineup", "ALIGN_TOL_DEG", 3.0, 2.0, 6.0, 1.0, "accepting an aim error of", "deg", "lineup"),
 }
 STAGE_OF = {name: v[8] for name, v in KNOBS.items()}
+# The shot is not adjusted from where he thinks a miss landed (owner, 2026-12-01): a missed puck usually goes beyond the drill area or where he cannot reach it, and the owner puts it back by hand,
+# so the look after the throw is not evidence about the shot. These knobs are `fixed` (the code's value and the owner's pins; G2 never steps them); the miss's direction is still recorded.
+SHOT_FIXED = ("standoff_in", "aim_offset_deg")
 
 SHORT_IN = 3.0            # the puck lay this much nearer to G2 than the basket: a short throw
 SIDE_DEG = 6.0            # the puck lay this far to one side of the basket's bearing: a throw off to that side
@@ -141,7 +145,8 @@ class BasketGoal:
         return {name: v[2] for name, v in KNOBS.items()}
 
     def knobs(self) -> list[Knob]:
-        return [Knob(name, "float", lo=lo, hi=hi, step=step, control="free", label=label, unit=unit) for name, (_m, _c, _d, lo, hi, step, label, unit, _s) in KNOBS.items()]
+        return [Knob(name, "float", lo=lo, hi=hi, step=step, control="fixed" if name in SHOT_FIXED else "free", label=label, unit=unit)
+                for name, (_m, _c, _d, lo, hi, step, label, unit, _s) in KNOBS.items()]
 
     def base_settings(self) -> dict:
         return {name: v[2] for name, v in KNOBS.items()}

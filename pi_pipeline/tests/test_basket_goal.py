@@ -102,12 +102,20 @@ def test_an_attempt_runs_through_the_shared_attempt_function_with_the_settings_a
     assert a.score(r, a.base_settings()).success
 
 
-def test_a_session_on_a_made_up_world_finds_the_standoff_that_makes_the_shot():
-    """The judge, the journal and the session loop with the basket approach on a world where the shot is made from 15 inches and lands long from nearer, short from farther."""
+def test_the_shot_is_never_adjusted_from_where_a_miss_landed():
+    """Owner, 2026-12-01: the throw distance and the aim are fixed (the owner puts a missed puck back by hand, so where it landed is no evidence). A session of misses seen long and left,
+    and a plain miss, leaves both at the code's values on every attempt; the miss's direction is still recorded."""
     import tempfile
     from pi_pipeline.goals.journal import Journal, State
     from pi_pipeline.goals.runner import GoalSession
     rng = random.Random(3)
+    a = basket.BasketGoal()
+    assert {k.name for k in a.knobs() if k.control == "fixed"} == {"standoff_in", "aim_offset_deg"}
+    assert all(k.control == "free" for k in a.knobs() if k.name not in basket.SHOT_FIXED)
+    used, codes = [], []
+    afters = [{"code": "missed", "puck": [24.0, 0.0], "basket": [15.0, 0.0]},                  # long
+              {"code": "missed", "puck": [15.0, -12.0], "basket": [15.0, 0.0]},                # left
+              {"code": "missed"}]                                                              # not seen
 
     class World(basket.BasketGoal):
         def open(self): pass
@@ -115,20 +123,21 @@ def test_a_session_on_a_made_up_world_finds_the_standoff_that_makes_the_shot():
         def battery_ok(self, min_pct): return True, "ok"
 
         def run_attempt(self, settings, ctx):
-            d = settings["standoff_in"]
-            made = abs(d - 15.0) <= 0.6 and rng.random() < 0.9
-            rec = {"after": {"code": "not_seen" if made else "missed", "puck": [d + 6.0 if d < 15 else d - 6.0, 0.0], "basket": [d, 0.0]},
-                   "retrieval": None if made else {"outcome": "retrieved"}, "lineup": None if made else {"outcome": "aligned"}}
-            return AttemptResult("made" if made else "ready", 5.0, [], {"rec": rec})
-    g = spec.Goal("basket", "t", "basket", attempts=40, minutes=500.0, min_pack_pct=0, rest_between_s=0.0)
+            used.append((settings["standoff_in"], settings["aim_offset_deg"]))
+            rec = {"after": afters[len(used) % 3], "retrieval": {"outcome": "retrieved"}, "lineup": {"outcome": "aligned"}}
+            return AttemptResult("ready", 5.0, [], {"rec": rec})
+
+        def score(self, result, settings):
+            o = super().score(result, settings)
+            codes.append(o.code)
+            return o
+    g = spec.Goal("basket", "t", "basket", attempts=12, minutes=500.0, min_pack_pct=0, rest_between_s=0.0)
     with tempfile.TemporaryDirectory() as d:
-        st = State()
-        final = None
-        for _ in range(1):
-            sess = GoalSession(g, World(), journal=Journal(d + "/j.jsonl"), state=st, say=lambda s: None, conditions={"attachment": "arm", "floor": "x", "hw": "t"}, sleep=lambda s: None, save_memory=False, overrides={}, rng=rng)
-            res = sess.run()
-            final = sess.judge.state
-    assert res is not None and abs(sess.judge.best("standoff_in", 16.0) - 15.0) <= 1.0, sess.judge.state.get("values", {}).get("standoff_in")
+        sess = GoalSession(g, World(), journal=Journal(d + "/j.jsonl"), state=State(), say=lambda s: None, conditions={"attachment": "arm", "floor": "x", "hw": "t"},
+                           sleep=lambda s: None, save_memory=False, overrides={}, rng=rng)
+        sess.run()
+    assert len(used) == 12 and set(used) == {(15.0, 0.0)}, used
+    assert {"missed_long", "missed_left", "missed"} <= set(codes)
 
 
 def test_every_attempt_is_logged_with_the_look_timing(tmp_path, monkeypatch):
