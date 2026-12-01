@@ -1207,11 +1207,27 @@ def full_round_on() -> bool:
     return os.environ.get("G2_BASKET_FULL_ROUND", "1") != "0"
 
 
+def pre_rise_picture(env) -> str | None:
+    """One picture from the claw while he still lies at rest, saved as `pre_rise` before the round's first stand-up (owner, 2026-12-01: the first stand-up of a session tipped him 7 times in
+    12, every one with the puck at the claw tip; the picture shows where the puck sat against the claw before the rise). The saved path, or None. Never raises."""
+    try:
+        cam_fn = getattr(env, "_camera", None)
+        if not callable(cam_fn):
+            return None
+        jpeg = cam_fn().look()
+        if not jpeg:
+            return None
+        return save_picture(getattr(env, "run_stamp", "run"), getattr(env, "attempt", 0), "pre_rise", jpeg, extra={"why": "before the first stand-up of the round"})
+    except Exception:  # noqa: BLE001
+        return None
+
+
 def start_round(env, rec: dict, say=print, persist=lambda state="running": None) -> str | None:
     """The first step of a round (owner, 2026-11-29): the puck is right in front of him, so he picks it up, ONE try. None when he holds it (the jaw pictures show it, or nothing contradicts it), else why the round ends: "pick_failed" or "fell". Everything goes in `rec["start"]`
     and the pick ledger."""
     start = rec.setdefault("start", {})
     say("round start: picking up the puck in front of him (one try)")
+    pre_rise_picture(env)
     pre = pick_before(env, RAction("pick", 0.0, "round start: the puck at the claw tip"), RState())
     if env.pick() == "fell":
         log_pick(env, pre, "fell")

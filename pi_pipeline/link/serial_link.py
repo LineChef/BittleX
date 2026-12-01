@@ -527,6 +527,8 @@ class SerialLink:
             command = "gb"                                  # every raw gyro-on write obeys the one rule too (fall recovery off keeps the balance off: the firmware's rc self-right needs it on)
         self._ser.write((command + "\n").encode("ascii"))
         self._note_written(command)
+        if command.strip()[:1] in ("k", "d", "g"):
+            command_log.sent(command)                       # the link's own skills and toggles (the powered rest before a rise, the gyro off) are in the command log too, so the board's echo is not taken for its own move
         self._ser.flush()
         if command.strip() in ("gP", "gp"):
             self.imu_print_on = command.strip() == "gP"
