@@ -311,3 +311,53 @@ def test_a_look_after_the_last_attempt_that_shows_him_lined_up_is_an_ordinary_sh
         bl.next_action(NS(claw_in=30.0, bearing_deg=0.0, width_px=40), st)
     a = bl.next_action(NS(claw_in=bl.TARGET_IN - 0.8 * bl.DIST_TOL_IN, bearing_deg=1.0, width_px=40), st)               # 2026-11-29 run 1: 13.8 inches, 1 degree off, after four attempts: lined up
     assert a.kind == "shoot" and not st.forced and "aligned" in a.why
+
+
+class _R:
+    def __init__(self, claw_in, bearing_deg=0.0, width_px=60):
+        self.claw_in, self.bearing_deg, self.width_px = claw_in, bearing_deg, width_px
+
+
+def test_after_a_back_up_that_loses_the_tub_he_steps_forward_for_a_closer_look_before_searching():
+    """Owner, 2026-12-01: he saw the tub, backed up, no longer saw it, and started to search at once; first a step toward it, and only a second miss starts the search."""
+    st = bl.LineupState()
+    back = bl.next_action(_R(9.0), st)                                       # too close: backs up
+    assert back.kind == "back" and st.backed
+    look = bl.next_action(None, st)
+    assert look.kind == "forward" and "closer" in look.why
+    assert bl.MIN_STEP_IN <= look.value <= bl.FWD_STEP_MAX_IN and look.value <= 0.5 * back.value + 1e-9 or look.value == bl.MIN_STEP_IN
+    assert bl.next_action(None, st).kind == "scan"                           # still not seen after the closer look: the search begins
+    assert bl.next_action(None, st).kind in ("scan", "arc")
+
+
+def test_the_closer_look_is_taken_once_for_each_loss_and_at_most_twice_a_line_up():
+    st = bl.LineupState()
+    kinds = []
+    for _ in range(3):
+        bl.next_action(_R(9.0), st)                                          # back up
+        kinds.append(bl.next_action(None, st).kind)                          # lost: the closer look ...
+        bl.next_action(_R(9.0), st)                                          # ... which finds it again, too close: back up again
+        st.scan_steps = 0
+    assert kinds == ["forward", "forward", "scan"]                           # then the search, never an endless back and forth
+    fresh = bl.LineupState()
+    assert bl.next_action(None, fresh).kind == "scan"                        # no back-up before: the search as always
+
+
+def test_a_line_up_that_loses_the_tub_after_a_back_up_walks_forward_first_then_searches():
+    reads = iter([_R(9.0), None, None, None, _R(16.0)])
+    moves = []
+
+    class M:
+        def _do(self, name, v):
+            moves.append((name, round(v, 1)))
+            return "ok"
+        def back(self, v): return self._do("back", v)
+        def forward(self, v): return self._do("forward", v)
+        def scan(self, v): return self._do("scan", v)
+        def pivot(self, v): return self._do("pivot", v)
+        def nudge(self, v): return self._do("nudge", v)
+        def arc(self, v): return self._do("arc", v)
+    out = bl.lineup(lambda: next(reads), M(), say=lambda s: None)
+    names = [m[0] for m in moves]
+    assert names[:3] == ["back", "forward", "scan"], names
+    assert out["outcome"] in ("aligned", "forced")

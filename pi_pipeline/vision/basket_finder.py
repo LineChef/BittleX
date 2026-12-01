@@ -34,6 +34,7 @@ BLUE_BLOB_MAX_BLUE = 140.0           # and its mean blue channel at most this: t
 BLUE_WIDE_MIN_ROW = 100                # a PALE band (purity under BLUE_PALE_PURITY) over BLUE_MAX_WIDTH_PX wide must be low in the picture (2026-11-27 16:21 run: a tub 3 to 5 inches out read 108 to 116 px wide with its band ending at rows 91 and 92, purity 0.44, blue 68 to 76, and was thrown out by this rule for 19 scans; deep blue tape passes):  a tub that near fills the frame (196 px wide, band ending at row 133 at about 6 inches: 2026-11-27 9:24 run, rejected by a plain width cap), while the false 112 to 143 px bands were the far wall at rows 68 to 74
 BLUE_MIN_THICKNESS, BLUE_MAX_WIDTH_PX = 0.10, 100   # the band is a strip of tape with a thickness: its seed height over its width was 0.125 to 0.25 on every real tub (the 25 labelled calibration pictures 0.21 to 0.25, five goal-run pictures of the real tub 0.125 to 0.19) and 0.03 to 0.07 for the 5 row dark lines of a far table or wall read as a tub 8 to 10 inches off in 6 pictures of the 2026-11-27 goal run; and no real tub reads wider than 100 px (62 to 73 at 8 inches, 80 in the run), where a 112 to 143 px band was the far wall merged with the sofa. (A rule on the band's row was tried and dropped: real tubs read at rows 68 to 77 in claw-down pictures.)
 BLUE_SPREAD_PALE_PURITY = BLUE_PALE_PURITY   # the band's loose spread along the seed's rows never takes a bright, pale blue pixel (blue above BLUE_BLOB_MAX_BLUE with purity under this): the pale pet bed beside the tub joined its 44 px band into a 128 px one and the width rule threw the real tub out (2026-12-01 15:55, the first look, two pictures)
+BLUE_IGNORE_FROM_ROW = 190           # the blue test ignores the rows from here down: the claw tip (dark, bluish metal) sits there and read as a tub 6 inches out in two confirm pictures with no tub in view, so the confirm walk-up stopped facing a cabinet and judged a miss (2026-12-01 16:19). Real bands read at rows 68 to 135 even with the tub filling the frame
 RED_IGNORE_FROM_ROW = 196            # the red tape tests (the old red-taped tub) ignore the rows from here down: the puck held in the claw sits there (its red read as a tub 16 inches out, at the bottom of two pictures, and he threw at nothing, 2026-12-01 15:56)
 BLUE_MIN_HEIGHT = 4                  # the blue band's seed is at least this many rows tall (2026-11-26)
 BLUE_MIN_ASPECT = 1.6                # the blue band is thicker than the red tape was: 3.1 to 1 at 8 inches, 3.3 at 16
@@ -145,6 +146,8 @@ def _find_basket(rgb: np.ndarray, seed_thr: tuple, blue: bool = False, trace: li
     m[h - IGNORE_BOTTOM_PX:, :] = False
     if not blue:
         m[RED_IGNORE_FROM_ROW:, :] = False                              # the held puck's red, not tape
+    else:
+        m[BLUE_IGNORE_FROM_ROW:, :] = False                             # the claw tip's dark metal, not tape
     m[:HORIZON_Y, :] = False
     best = None
     seen: list = []

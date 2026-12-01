@@ -26,6 +26,7 @@ CLOSE_MARGIN_IN = _S(2.0)     # inside BUFFER_IN + this he backs up before anyth
 FWD_STEP_MAX_IN, BACK_STEP_MAX_IN, FAR_STEP_MAX_IN, FAR_IN = 6.0, 12.0, 12.0, _T(30.0)     # a back-up is ONE move all the way to the shot distance (the mover caps it at 12)
 BACK_DRIFT_RATIO = 0.33       # a backward walk drifts to his right by this fraction of its length (nine timed runs 2026-11-23: 1 of 2, 3 of 9, 3 to 5 of 16 inches; docs/rl/real-walk-log.md)
 MIN_STEP_IN = 1.5
+RECOVER_FRACTION, RECOVER_MAX = 0.5, 2   # he saw the tub, backed up and lost it: before searching he walks forward this fraction of the back-up for a closer look (owner, 2026-12-01); at most RECOVER_MAX times a line-up, so a back-up that loses the tub and a step that finds it too close cannot repeat for ever
 ALIGN_TOL_DEG = 3.0          # about 0.8 inch sideways at 16 inches, the sideways spread of the lob
 PIVOT_MIN_DEG, PIVOT_CYCLE_DEG = 18.0, 27.0
 SCAN_STEP_DEG, SCAN_MAX_DEG = 54.0, 864.0            # the line-up's pivot scan for the tub: two pivot cycles a step (about 45 degrees really, inside the camera's 70 degree view) and 16 steps, two full circles really (owner, 2026-11-25: the attempt was cut off before he could finish aligning a shot after recovering the puck: one circle, 8 steps, was not enough when the tub was far or read badly from a corner); one pivot move turns about 0.83 of what is asked
@@ -58,6 +59,9 @@ class LineupState:
     forced: bool = False             # the shot was taken after the last attempt, not aligned
     lost_after_attempt: bool = False # the tub went out of view after an attempt: finding it again is a reset
     last_width: float | None = None  # the tape's width in the last reading: after a back-up it should be narrower, never wider
+    last_back_in: float = 0.0        # how far the last back-up asked him to walk (the closer look after losing the tub walks half of it)
+    recovered_this_loss: bool = False  # the closer look has been taken for this loss of the tub: the next miss starts the search
+    recoveries: int = 0              # closer looks taken in this line-up (RECOVER_MAX)
     backed: bool = False             # he just backed up: the tub must be squared up again (a back-up drifts him sideways) before he walks forward (owner, 2026-11-25)
     log: list = field(default_factory=list)
 
@@ -107,6 +111,10 @@ def next_action(reading, st: LineupState, target_in: float | None = None, dist_t
     if reading is None:
         if st.corrections > 0:
             st.lost_after_attempt = True
+        if st.backed and st.last_back_in > 0 and not st.recovered_this_loss and st.recoveries < RECOVER_MAX and st.scan_steps == 0:
+            st.recovered_this_loss = True                                              # he backed up and the tub went out of view: a step forward for a better look before any search (owner, 2026-12-01)
+            st.recoveries += 1
+            return Action("forward", max(MIN_STEP_IN, min(FWD_STEP_MAX_IN, RECOVER_FRACTION * st.last_back_in)), "lost after a back-up: move closer for a better look")
         if st.scan_steps >= SEARCH_MAX_STEPS:
             return Action("give_up", 0.0, "basket_not_found")
         arc_phase = (st.scan_steps // SEARCH_PHASE_STEPS) % 2 == 1                 # to his right all the way: a pivot scan round, then an arc scan round, and again
@@ -117,6 +125,7 @@ def next_action(reading, st: LineupState, target_in: float | None = None, dist_t
         st.scanned_deg += SCAN_STEP_DEG
         return Action("scan", SCAN_STEP_DEG, "basket not in view: pivot scan")
     st.scanned_deg, st.scan_steps = 0.0, 0
+    st.recovered_this_loss = False
     if st.lost_after_attempt:
         st.lost_after_attempt = False
         st.reset()                                                                     # the tub was lost after an attempt and is found again: the count starts over (once)
@@ -128,7 +137,8 @@ def next_action(reading, st: LineupState, target_in: float | None = None, dist_t
             st.reset()                                                                 # backing out of the buffer is never refused: it is the one reset
         st.bump()
         st.backed = True
-        return Action("back", back_inches_to_target(d, b, target_in), "inside the buffer: back up first")
+        st.last_back_in = back_inches_to_target(d, b, target_in)
+        return Action("back", st.last_back_in, "inside the buffer: back up first")
     if st.cap is not None and st.corrections >= st.cap and not (abs(b) <= align_tol and -dist_tol * CLOSE_TOL_RATIO <= d - target_in <= dist_tol):
         st.forced = True                                                       # the attempts are used up and he is not lined up: the shot is taken as he stands (lined up on the last look, it is an ordinary shot, not forced: 2026-11-29 run 1)
         return Action("shoot", 0.0, f"{st.cap} alignment attempts used: taking the shot")
@@ -158,7 +168,8 @@ def next_action(reading, st: LineupState, target_in: float | None = None, dist_t
     if target_in - d > dist_tol * CLOSE_TOL_RATIO:
         st.bump()
         st.backed = True
-        return Action("back", back_inches_to_target(d, b, target_in), "too close: back up")
+        st.last_back_in = back_inches_to_target(d, b, target_in)
+        return Action("back", st.last_back_in, "too close: back up")
     if abs(b) > align_tol:
         st.bump()
         return Action("nudge", b, "small alignment turn")

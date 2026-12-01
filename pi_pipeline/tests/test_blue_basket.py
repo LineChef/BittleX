@@ -104,3 +104,10 @@ def test_the_red_of_the_held_puck_at_the_bottom_of_the_picture_is_not_a_red_tape
     """2026-12-01 15:56: the puck in the claw (red, bottom rows) read as a red tub 16 inches out at 0 degrees and he threw at it."""
     assert bf.find_basket_array(with_band(floor(), 100, 150, 208, 214, (240, 115, 105))) is None
     assert bf.find_basket_array(with_band(floor(), 90, 150, 100, 105, (240, 115, 105))) is not None         # a red tape higher up still reads
+
+
+def test_a_dark_blue_band_at_the_claw_tips_rows_is_not_the_tub():
+    """2026-12-01 16:19: the claw tip's dark metal at the bottom of the picture read as a tub 6 to 13 inches out in the confirm walk-up with no tub in view, so he stopped facing a cabinet and judged a miss."""
+    tape = (71, 88, 115)
+    assert bf.find_basket_array(with_band(floor(), 80, 160, 200, 215, tape)) is None
+    assert bf.find_basket_array(with_band(floor(), 80, 160, 100, 112, tape)) is not None          # the same band higher up reads as before
