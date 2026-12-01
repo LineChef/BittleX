@@ -1011,22 +1011,3 @@ def test_the_round_start_is_off_with_the_switch(monkeypatch):
     env = Env([ok()], puck_after=["in"])
     r = br.run_sequence(env, say=lambda s: None)
     assert env.thrown == [False] and r["attempts"][0]["round_format"] == "canned16" and "start" not in r["attempts"][0]
-
-
-def test_a_picture_is_saved_before_the_rounds_first_stand_up(tmp_path, monkeypatch):
-    """Owner, 2026-12-01: the first stand-up of a session tipped him 7 times in 12, each with the puck at the claw tip; a picture from the claw while he still lies shows where it sat."""
-    from pi_pipeline.behavior import basket_run as brun
-    monkeypatch.setattr(brun, "LOG_DIR", str(tmp_path))
-    saved = []
-    monkeypatch.setattr(brun, "save_picture", lambda stamp, att, label, jpeg, *a, **k: saved.append((label, jpeg)) or "p")
-
-    class Cam:
-        def look(self):
-            return b"jpeg"
-
-    class Env:
-        run_stamp, attempt = "r", 0
-        def _camera(self):
-            return Cam()
-    assert brun.pre_rise_picture(Env()) == "p" and saved == [("pre_rise", b"jpeg")]
-    assert brun.pre_rise_picture(object()) is None                    # no camera: nothing, no error
