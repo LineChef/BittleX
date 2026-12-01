@@ -226,10 +226,10 @@ class SerialLink:
             log.debug("send(%r) dropped -- not connected", command)
             self._failed(command, "not connected")
             return ""
+        if command.strip() == "gB" and not self._gyro_allowed():
+            command = "gb"                        # the fitted attachment runs with the firmware gyro balance off (attachments.flag "gyro_balance"); before the quiet hold, so a held toggle is the gb too
         if self._quiet_hold(command.strip()):
             return ""                             # a behavior skill is playing: nothing may be written to the board until it ends (see SKILL_QUIET_S)
-        if command.strip() == "gB" and not self._gyro_allowed():
-            command = "gb"                        # the fitted attachment runs with the firmware gyro balance off (attachments.flag "gyro_balance")
         try:
             if command.strip() == "krest" and self._rest_eased():             # the lie-down from a stand is eased (owner, 2026-11-19: the firmware krest flipped a rolled G2 within a second, four times): it is not sent
                 return ""
@@ -400,6 +400,8 @@ class SerialLink:
         pending, self._quiet_deferred = self._quiet_deferred or {}, None
         if flush and pending and self._ser is not None:
             for c in pending.values():
+                if c == "gB" and not self._gyro_allowed():
+                    c = "gb"                                 # the one gyro rule holds for a toggle that waited out a skill too (fall recovery off keeps the balance off)
                 try:
                     self._ser.write((c + "\n").encode("ascii"))
                     if c in ("gP", "gp"):
@@ -769,6 +771,8 @@ class SerialLink:
             if self.rest_plain_once:
                 self.rest_plain_once = False
                 return False
+            if self.fall_latched_at is not None:
+                return False                                               # a fall is latched (a stand-up that tipped him, the stand guard): he is not standing, whatever the last command says
             p = standup._poses()
             if not p or motion_feel.get("REST_EASED") < 1:
                 return False

@@ -708,6 +708,9 @@ def test_a_stand_up_that_tips_him_latches_a_fall_and_nothing_moves_him_until_cle
     for c in ("kpickF", "kbalance", "kbkF", "i8 30 9 30", "gB"):
         assert lk.send(c, read_reply=False, settle=0.0) == ""
     assert wrote == []
+    lk.send("krest", read_reply=False, settle=0.0)                                        # the rest after a fall is the firmware's: he is not standing, though the last command was the stand
+    assert wrote and wrote[0].strip() == b"krest" and not any(w[:1] == b"K" for w in wrote)
+    wrote.clear()
     for c in ("d", "gb", "gP"):
         lk.send(c, read_reply=False, settle=0.0)
     assert [w.strip() for w in wrote] == [b"d", b"gb", b"gP"]

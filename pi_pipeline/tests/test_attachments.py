@@ -875,6 +875,18 @@ def test_the_k_echo_ends_the_quiet_and_releases_the_held_toggles(monkeypatch):
     assert lk._ser.out == ["kpickF", "gb"] and not lk._quiet_active()
 
 
+def test_a_gyro_on_held_through_a_behavior_skill_goes_out_as_gb(monkeypatch):
+    """Fall recovery off (owner, 2026-12-01) keeps the gyro balance off: a `gB` asked for while a behavior skill plays waits out the skill like any toggle, and goes out as `gb`."""
+    monkeypatch.delenv("G2_FALL_RECOVERY", raising=False)
+    monkeypatch.setenv("G2_GYRO_BALANCE", "1")
+    lk = _quiet_link(monkeypatch)
+    lk.send("kpickF", read_reply=False, settle=0.0)
+    lk.send("gB", read_reply=False, settle=0.0)
+    lk._quiet_deferred["gb"] = "gB"                                                     # (and one already held as gB by an older path)
+    lk._end_quiet()
+    assert "gB" not in lk._ser.out and lk._ser.out[-1] == "gb" and lk.gyro_state == "off"
+
+
 def test_the_quiet_can_be_switched_off(monkeypatch):
     from pi_pipeline.link import serial_link
     monkeypatch.setattr(serial_link, "SKILL_QUIET_S", 0.0)
