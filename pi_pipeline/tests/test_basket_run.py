@@ -871,6 +871,34 @@ def test_the_drop_watch_needs_two_pictures_of_the_last_three():
         raise AssertionError("no drop")
 
 
+def test_a_floor_puck_seen_while_the_jaw_picture_shows_the_puck_held_is_not_a_drop():
+    """2026-12-01 15:41: the puck was plainly in the claw (127 to 154 px wide at the bottom of every line-up picture) while the floor finder read something 5 to 6 inches out; he went to fetch a puck he held."""
+    from pi_pipeline.vision.puck_close import CloseReading, PICK_COL
+
+    class E:
+        def __init__(self, jaw):
+            self.jaw, self.n = jaw, 0
+        def quick_basket(self):
+            self.n += 1
+            self.last_floor_puck = P(5.8, 30.0)
+            return None
+        def close_reading(self):
+            return self.jaw
+    for jaw in (CloseReading(145, 72, 211, PICK_COL), CloseReading(59, 72, 211, PICK_COL)):         # a puck filling the jaw view, and a puck-sized one
+        look = br.watch_for_drop(E(jaw))
+        for _ in range(6):
+            look()                                                                                     # never raises
+    empty = E(CloseReading(17, 61, 211, PICK_COL))                                                     # the jaw sees no puck: the floor sighting still counts
+    look = br.watch_for_drop(empty)
+    look()
+    try:
+        look()
+    except br.PuckDropped:
+        pass
+    else:
+        raise AssertionError("a real drop was not seen")
+
+
 def test_a_centred_puck_a_little_out_is_picked_directly_only_when_the_reach_setting_allows_it(monkeypatch):
     monkeypatch.delenv("G2_PICK_DIRECT_MAX_IN", raising=False)
     assert act(P(4.0, 2.0)).kind == "back"                                                           # today: backed away from, the last walk moves about 8 inches

@@ -64,8 +64,10 @@ def classify(fall: dict | None, liedowns: list[dict], board_lines: list[str]) ->
     """(class, why) for the fall, by the rules in the `fall-analysis` skill. `liedowns` are the lie-down events near the fall."""
     if not fall:
         return "unknown", "no fall record"
-    if any(e.get("flipped") for e in liedowns):
-        e = next(e for e in liedowns if e.get("flipped"))
+    t_call = _when(fall.get("when"))
+    before = [e for e in liedowns if t_call is None or (_when(e.get("at")) is not None and _when(e.get("at")) <= t_call)]      # a lie-down AFTER the call is the answer to the fall, not its cause (2026-12-01: a krest on a body already on its side read as "flipped")
+    if any(e.get("flipped") for e in before):
+        e = next(e for e in before if e.get("flipped"))
         return "flipped in a lie-down", f"the lie-down at {e.get('at')} ({e.get('why')}) went to {e.get('peak_deg')} deg; the tilt before it was {e.get('before')}"
     sm, lsu = fall.get("summary") or {}, (fall.get("context") or {}).get("last_stand_up") or {}
     tip = sm.get("tip_after_stand_start_s")
@@ -100,7 +102,7 @@ def report(fall: dict | None, liedowns: list[dict], sags: list[dict], board_line
     sm = (fall or {}).get("summary") or {}
     if sm.get("tilt_source"):
         out += [f"tilt from {sm['tilt_source']}: peak {sm.get('peak_tilt_deg')} deg (angles read {sm.get('peak_tilt_euler_deg')}), fastest {sm.get('peak_tilt_rate_deg_s')} deg/s, "
-                f"tip {sm.get('tip_after_stand_start_s')} s into the stand-up, hand on him at {sm.get('first_handled_s')} s, upright again at {sm.get('righted_s')} s"]
+                f"tip {sm.get('tip_after_stand_start_s')} s after the last stand-up began, hand on him at {sm.get('first_handled_s')} s, upright again at {sm.get('righted_s')} s"]
     out += ["lie-downs around it:" if liedowns else "no lie-down events near it (the lie-down log may be off, or the Pi runs older code)"]
     out += [_fmt_event(e, "liedown") for e in liedowns]
     out += ["sags before it:" if sags else "no sag events before it"]

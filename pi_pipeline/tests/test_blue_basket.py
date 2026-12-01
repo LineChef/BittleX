@@ -88,3 +88,19 @@ def test_a_bright_blue_tub_reads_a_pale_grey_blue_thing_does_not_and_a_tub_filli
     near = bf.find_basket_array(with_band(floor(), 20, 215, 100, 133, (76, 96, 141)))                # 196 px wide, ending at row 133: a tub about 6 inches off
     assert near is not None and near.width_px >= 190
     assert bf.find_basket_array(with_band(floor(), 48, 190, 56, 68, (79, 100, 126))) is None         # the same width up at the far wall's rows is not a tub
+
+
+def test_the_tubs_band_is_not_stretched_into_the_pale_pet_bed_beside_it():
+    """2026-12-01 15:55: the real tub (a 44 px band) stood in front of the pale blue pet bed; the loose spread along its rows took the bed's pixels, the band read 128 px and the width rule threw the tub out."""
+    tape = (71, 88, 115)
+    a = with_band(floor(), 123, 166, 62, 73, tape)
+    a = with_band(a, 40, 121, 60, 75, (127, 158, 171))                          # the pale bed one column from the tub's left end (the spread jumps a gap that small), bright, purity 0.26
+    r = bf.find_basket_array(a)
+    assert r is not None and 40 <= r.width_px <= 50, r
+    assert bf.find_basket_array(with_band(floor(), 40, 121, 60, 75, (127, 158, 171))) is None    # the bed alone is still not a tub
+
+
+def test_the_red_of_the_held_puck_at_the_bottom_of_the_picture_is_not_a_red_taped_tub():
+    """2026-12-01 15:56: the puck in the claw (red, bottom rows) read as a red tub 16 inches out at 0 degrees and he threw at it."""
+    assert bf.find_basket_array(with_band(floor(), 100, 150, 208, 214, (240, 115, 105))) is None
+    assert bf.find_basket_array(with_band(floor(), 90, 150, 100, 105, (240, 115, 105))) is not None         # a red tape higher up still reads

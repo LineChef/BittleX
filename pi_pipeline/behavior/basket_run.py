@@ -761,6 +761,19 @@ class PuckDropped(Exception):
         self.puck = puck
 
 
+HELD_FILLS_JAW_PX = (111, 170)         # a puck held low in the jaw fills the picture's bottom centre and reads this wide (127 to 154 px in the 2026-12-01 15:41 run's pictures, the puck plainly in the claw in each), above the width a puck held higher reads (HELD_WIDTH_PX)
+
+
+def puck_in_claw_now(env) -> bool:
+    """Does the picture just taken show the puck held in the claw? The jaw (close) reading: a puck-sized or held-high one (`jaw_shows_puck`), or one that fills the jaw view (HELD_FILLS_JAW_PX), with its base at row HELD_BASE_ROW_MIN or lower and centred. False for an env without a close reading (a mock)."""
+    reading = getattr(env, "close_reading", lambda: None)()
+    if reading is None:
+        return False
+    if jaw_shows_puck(reading):
+        return True
+    return bool(HELD_FILLS_JAW_PX[0] <= reading.width_px <= HELD_FILLS_JAW_PX[1] and reading.base_row >= HELD_BASE_ROW_MIN and abs(reading.col_err_px) <= 2 * 10)
+
+
 def watch_for_drop(env):
     """The line-up's look, watching for the held puck lying on the floor: it takes the picture as `env.quick_basket` does, and raises `PuckDropped` when the same picture's floor puck (`env.last_floor_puck`, set by the real env; a mock without it never trips) read within DROP_NEAR_IN in DROP_PICTURES of the last DROP_OF_LAST pictures."""
     hist: list = []
@@ -768,7 +781,10 @@ def watch_for_drop(env):
     def look():
         basket = env.quick_basket()
         puck = getattr(env, "last_floor_puck", None)
-        hist.append(puck if puck is not None and float(puck.claw_in) <= DROP_NEAR_IN else None)
+        near = puck if puck is not None and float(puck.claw_in) <= DROP_NEAR_IN else None
+        if near is not None and puck_in_claw_now(env):
+            near = None                                                  # the same picture shows the puck in the claw: the "floor puck" is something else in the room (owner, 2026-12-01: he picked it up, could not find the basket, then went looking for a puck he was still holding)
+        hist.append(near)
         del hist[:-DROP_OF_LAST]
         if sum(x is not None for x in hist) >= DROP_PICTURES:
             raise PuckDropped(next(x for x in reversed(hist) if x is not None))
