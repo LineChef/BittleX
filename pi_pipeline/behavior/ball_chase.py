@@ -931,6 +931,7 @@ class SerialRobot:
 
     def __init__(self, link, poll_imu=None, fall_deg: float = FALL_DEG, sleep=time.sleep, clock=time.monotonic, use_pick: bool = False):
         self._lk, self._sleep, self._clock = link, sleep, clock
+        self._fall_base = getattr(link, "fall_count", None)      # the link's fall count when this robot was made: a later fall ends every move ("fell")
         self.lob_end_until = float("-inf")                      # set by expect_lob_end(): until then a pitch in LOB_END_PITCH_DEG is the lob's end pose, not a sag
         self.use_pick = use_pick                          # True: `kpickF`, the pick skill (it opens and closes the claw); the default is the punch
         self._fall_rad = math.radians(fall_deg)
@@ -975,6 +976,24 @@ class SerialRobot:
     def _tx(self, c: str) -> None:
         self._lk.send(c, read_reply=False, settle=0.0)
 
+    def _link_fell(self) -> bool:
+        """The link has seen a fall since this robot was made (a stand-up that tipped him, the stand guard): every move returns "fell" and the session ends (owner, 2026-12-01: at 10:44 a pick,
+        a stand-up and two back-up steps followed a fall on the stand-up). Never raises."""
+        try:
+            c = getattr(self._lk, "fall_count", None)
+            base = getattr(self, "_fall_base", None)
+            if not isinstance(c, int) or not isinstance(base, int):
+                return False
+            if c > base:
+                if not getattr(self, "_link_fall_said", False):
+                    self._link_fall_said = True
+                    log.warning("the link saw a fall (%s): no more moves, the session stops", getattr(self._lk, "fall_latched_why", ""))
+                self.posture = "rest"
+                return True
+        except Exception:  # noqa: BLE001
+            pass
+        return False
+
     def _fell(self) -> bool:
         try:
             from ..gait.imu_parse import parse_imu_line
@@ -1012,6 +1031,8 @@ class SerialRobot:
         """Before a walk or turn that follows a pose change (user, 2026-11-06: falls come at transitions, and a servo that lags leaves the body in a state the commands do not show):
         the claw down first, then the body's real tilt twice, 0.25 s each. Off the last good stand, or still drifting: the legs are driven back (the attention pose and up again,
         `recover_sag`), twice at most, then he goes anyway (logged). Checked once per pose change. The pack is never a reason: sag is normal. "ok" or "fell"."""
+        if self._link_fell():
+            return "fell"
         if not POSE_GATE or self._posed_at is None or self._gate_done_at == self._posed_at or self.posture != "stand":
             return "ok"
         if self._claw != (0.0, 0.0) and self.claw_pose(0.0, 0.0) == "fell":
@@ -1159,6 +1180,8 @@ class SerialRobot:
         """The last look before any leg move or punt (owner-approved 2026-11-17: both falls that day began on a stand that was rolled 20 to 26 deg; the stand-up and the quick-move shortcut had not read it afresh):
         the tilt is read for FINAL_TILT_S right now. Past the fall angle he has already fallen; off level by more than MOVE_TILT_GATE_DEG he is laid down in rest and stood up again, and if he is still off the
         move is not sent (treated as a fall: the session stops and he is laid in rest). No IMU frames: nothing to judge by. "ok" or "fell"."""
+        if self._link_fell():
+            return "fell"
         if MOVE_TILT_GATE_DEG <= 0 or self.posture not in ("stand", "unknown") or not callable(getattr(self._lk, "poll_imu", None)):
             return "ok"
         t = self._tilt(FINAL_TILT_S)
@@ -1606,11 +1629,16 @@ class SerialRobot:
         return self._stand_up_from("attention")
 
     def _stand_up_from(self, pose: str) -> str:
+        if self._link_fell():
+            return "fell"                                 # never stood up after a fall (the link refuses it anyway)
         if hasattr(self._lk, "last_motion_command"):
             self._lk.last_motion_command = {"attention": "kcalib", "sit": "ksit"}.get(pose, "krest")      # the link picks its stand-up from this: make it the pose just read
         self._pitch, self._roll = [], []
         log.info("standing up from %s: %s", pose, "back legs first, then the front legs" if pose == "attention" else "the normal stand-up")
         self._tx("kbalance")                              # the link runs its own stand-up for it (attention, sit) or sends the firmware one (rest) ...
+        if self._link_fell():
+            self._imu_release()
+            return "fell"                                 # the rise tipped him over (the link measured it and latched the fall)
         self._tx("gP")                                    # ... and only then the IMU stream: the board is not printing while it takes the joint commands
         t0, state = self._clock(), "ok"
         watch = STAND_UP_WATCH_S if pose in ("attention", "sit") else STAND_UP_WATCH_S + 2.0      # the firmware stand-up from rest takes 2 to 3 s

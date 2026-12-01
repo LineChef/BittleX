@@ -310,9 +310,16 @@ class StandGuard:
             if not self._fell and now - self._tilt_since >= FALL_HOLD_S:
                 self._fell = True
                 log.warning("G2 is tipped over (tilt %.0f deg)", tilt)
+                try:
+                    nf = getattr(self._link, "note_fall", None)
+                    if callable(nf):
+                        nf(f"stand guard: tipped over ({tilt:.0f} deg)")     # every move is refused until the next goal session or exploration (owner, 2026-12-01)
+                except Exception:  # noqa: BLE001
+                    log.debug("latching the fall on the link failed", exc_info=True)
                 if self._rec is not None:
                     try:
-                        self._rec.trigger(now, tilt, busy=bool(self._is_busy()), standing=bool(self._is_standing()), roll_deg=round(roll_deg, 1), pitch_deg=round(pitch_deg, 1))
+                        self._rec.trigger(now, tilt, busy=bool(self._is_busy()), standing=bool(self._is_standing()), roll_deg=round(roll_deg, 1), pitch_deg=round(pitch_deg, 1),
+                                          last_stand_up=getattr(self._link, "last_stand_up", None))       # the stand-up before it (when, who asked, outcome, peak tilt), so the record says if the fall began in a rise
                     except Exception:  # noqa: BLE001
                         log.debug("fall record trigger failed", exc_info=True)
                 if self._rest_on_fall:

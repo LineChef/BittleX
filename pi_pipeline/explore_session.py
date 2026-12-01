@@ -219,6 +219,8 @@ def run_inprocess(shared: SharedParts, roam_s: float) -> str:
     from .diag import memlog
     mem_since = memlog.now_str()
     memlog.fast(True)
+    from .goals.inprocess import clear_fall_latch
+    clear_fall_latch(getattr(shared, "link", None))      # the owner started a new exploration: a fall latched on the link earlier is cleared
     try:
         ended = run_session(args, shared)
     finally:

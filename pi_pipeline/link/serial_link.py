@@ -49,6 +49,11 @@ TRUST_POSE_S = 20.0             # a pose the Pi itself commanded this recently s
 REST_FIRST_S = 3.0              # after the rest command that comes first when the pose is unknown: the time the board takes to lie down
 REST_READ_MAX_S = 8.0           # a stand-up out of the attention pose waits this long at most, after the rest command, for the board to read the rest pose (the 3 s above is the least)
 REST_POLL_S = 0.5               # between those pose reads
+STAND_FELL_DEG = 60.0           # a stand-up that ends (or passes through) a tilt past this has tipped him over: a fall (owner, 2026-12-01)
+POWERED_REST_S = 1.5            # after the powered `krest` that comes before a rise from rest with the servos off: the time the board takes to drive the legs to the rest pose
+# After a fall (a stand-up that tipped him, or the stand guard's tilt) only these go to the board until the next goal session or exploration clears it (owner, 2026-12-01:
+# at 10:44 the pick and a second stand-up were sent to a G2 lying on his back). The rest commands, the gyro balance off, the IMU print, reads and beeps.
+_AFTER_FALL_OK = ("d", "krest", "gb", "gp", "gP", "P", "j", "?")
 LYING_OR_SITTING = ("", "d", "krest", "kzz", "ksit", "kcalib")      # kcalib: the attention pose (legs straight); a move out of it stands him up back legs first (user, 2026-11-02)
 # Skills that leave him lying or sitting, or that are not a stand-up: they never get the ramp.
 STAY_DOWN_SKILLS = frozenset({"krest", "kzz", "ksit", "kzero", "kc", "kcd", "kcalib"})
@@ -215,6 +220,8 @@ class SerialLink:
             except Exception:  # noqa: BLE001
                 pass
             return ""
+        if self._refused_after_fall(command):
+            return ""
         if not self.is_connected and not (self._auto_reconnect and self.connect()):
             log.debug("send(%r) dropped -- not connected", command)
             self._failed(command, "not connected")
@@ -229,6 +236,10 @@ class SerialLink:
             if command.strip() == "kcalib" and self._attention_entry_eased():     # the move into the attention pose is eased (owner, 2026-11-08: it sat hard into it): the firmware kcalib is not sent
                 return ""
             self._ease_transition(command)
+            if self._refused_after_fall(command):          # the stand-up just before this command tipped him over: the command is not sent
+                self._stand_refused = False
+                self._skip_firmware_stand = False
+                return ""
             if self._stand_refused:                          # the eased stand-up could not run: nothing else is sent in its place (a horn tells the owner), he stays as he is
                 self._stand_refused = False
                 self._skip_firmware_stand = False
@@ -261,6 +272,7 @@ class SerialLink:
             noise_log.record(command)             # every command that makes the BiBoard make a noise is logged (link/noise_log.py)
             self._last_sent_t = time.monotonic()
             command_log.sent(command)             # and every command (not the joint streams), with who sent it (link/command_log.py)
+            self._note_written(command)
             if command.strip() in ("gP", "gp"):
                 self.imu_print_on = command.strip() == "gP"
             elif command.strip() in ("gB", "gb"):
@@ -289,6 +301,49 @@ class SerialLink:
             self._mark_down(f"send failed: {e}")
             self._failed(command, f"send failed: {e}")
             return ""
+
+    def _note_written(self, command: str) -> None:
+        """What a written command did to the servos' power and the handling watch: `d` powers the legs off (the firmware rest), a skill, a `K` payload or a leg move powers them.
+        Any motion command restarts the watch of how far the body tilts while it lies still. Never raises."""
+        c = command.strip()
+        if c == "d":
+            self.servos_off = True
+        elif c[:1] in ("k", "K") or (c[:1] in ("i", "m") and len(c) > 1):
+            self.servos_off = False
+        if c[:1] in ("k", "K", "d") or (c[:1] in ("i", "m") and len(c) > 1):
+            self._still_peak, self._still_frames = 0.0, 0
+
+    def _refused_after_fall(self, command: str) -> bool:
+        """True (and logged) when a fall is latched and `command` moves him. Never raises."""
+        if self.fall_latched_at is None:
+            return False
+        c = command.strip()
+        if c in _AFTER_FALL_OK or c[:1] in ("b", "X") or (c[:1] == "g" and c != "gB"):
+            return False
+        since = round(time.monotonic() - self.fall_latched_at, 1)
+        log.warning("refusing %r: G2 fell %.1f s ago (%s); nothing moves him until the next goal session or exploration", c[:30], since, self.fall_latched_why)
+        try:
+            motion_events.write("refused_after_fall", cmd=c[:40], since_fall_s=since, fall=self.fall_latched_why, caller=command_log._caller())
+        except Exception:  # noqa: BLE001
+            pass
+        return True
+
+    def note_fall(self, why: str) -> None:
+        """A fall: count it and refuse every move until clear_fall (owner, 2026-12-01: a fall ends the session and he is never stood up after one). Never raises."""
+        self.fall_count += 1
+        if self.fall_latched_at is None:
+            self.fall_latched_at, self.fall_latched_why = time.monotonic(), str(why)[:80]
+            log.error("G2 fell (%s): every move is refused until the next goal session or exploration", why)
+            try:
+                motion_events.write("fall_latched", why=str(why)[:80], last_stand_up=self.last_stand_up)
+            except Exception:  # noqa: BLE001
+                pass
+
+    def clear_fall(self) -> None:
+        """A new goal session or exploration starts: the owner has set him back up. Never raises."""
+        if self.fall_latched_at is not None:
+            log.info("fall latch cleared (%s)", self.fall_latched_why)
+        self.fall_latched_at, self.fall_latched_why = None, ""
 
     def _gyro_off_if_needed(self) -> None:
         """Send `gb` when the fitted attachment has the gyro balance off or fall recovery off (the arm). Never raises."""
@@ -457,6 +512,13 @@ class SerialLink:
         finally:
             self._ramping = False
 
+    servos_off = True                             # the leg servos may be unpowered: after `d` (the firmware rest powers them off) and at start; a skill or `krest` powers them (owner, 2026-12-01)
+    fall_count = 0                                # falls this link has seen (a tipped stand-up, the stand guard): a goal or chase that started before compares it
+    fall_latched_at: float | None = None          # set by note_fall: every move is refused until clear_fall (a new goal session or exploration)
+    fall_latched_why = ""
+    last_stand_up: dict | None = None             # the last stand-up's summary (when, who asked, outcome, peak tilt), for the fall record
+    _still_peak = 0.0                             # the largest body tilt read since the last motion command (he was handled while lying, the IMU says)
+    _still_frames = 0
     gyro_state = "unknown"                        # the firmware gyro balance as far as the Pi knows: "on" after `gB`, "off" after `gb`, "maybe_on" after a firmware skill (a skill can switch it on: the arm's `gb` follows) (owner, 2026-11-12: leg angles that end up wrong may be the balance loop correcting for a slipping foot mid-move)
     imu_print_on = False                          # whether the board's IMU print is on, from the last `gP` / `gp` sent (link/imu_print.py puts it back after a read that needs it off)
 
@@ -464,6 +526,7 @@ class SerialLink:
         if command.strip() == "gB" and not self._gyro_allowed():
             command = "gb"                                  # every raw gyro-on write obeys the one rule too (fall recovery off keeps the balance off: the firmware's rc self-right needs it on)
         self._ser.write((command + "\n").encode("ascii"))
+        self._note_written(command)
         self._ser.flush()
         if command.strip() in ("gP", "gp"):
             self.imu_print_on = command.strip() == "gP"
@@ -587,6 +650,7 @@ class SerialLink:
         kskill.write_chunked(self._ser.write, data, time.sleep)
         self._ser.flush()
         command_log.sent(f"K {kind} ({len(data)} bytes)")
+        self._note_written("K")
         heard = self._listen_silently(cap_s, min_s=min_s)
         if heard.get("interrupted"):
             log.warning("eased %s: the board aborted it and played its own up (echoes at %s s)", kind, heard.get("k_at"))
@@ -816,6 +880,8 @@ class SerialLink:
         ev["seconds"] = round(time.monotonic() - t0, 1)
         if not ok:
             ev["outcome"] = "refused"
+        self.last_stand_up = {"t": time.strftime("%H:%M:%S"), "outcome": ev.get("outcome"), "caller": ev.get("caller"), "peak_deg": (ev.get("during") or {}).get("peak_deg"),
+                              "powered_rest_first": ev.get("powered_rest_first")}
         motion_events.write("stand_up", **ev)
         return ok
 
@@ -830,6 +896,17 @@ class SerialLink:
             from . import kskill
             last = (self.last_motion_command or "").strip()
             ev["last_command"] = last
+            ev["caller"] = command_log._caller()                            # who asked for the stand-up (the pick-up, the chase, a drill)
+            lt = getattr(self, "_last_motion_t", None)
+            ev["since_last_command_s"] = None if lt is None else round(time.monotonic() - lt, 1)
+            ev["servos_off"] = bool(self.servos_off)                       # the legs unpowered (after `d`): the board reports the angles it last commanded, not where the legs are
+            ev["handled_peak_deg"], ev["handled_frames"] = round(self._still_peak, 1), self._still_frames      # the largest tilt read while he lay since the last command (carried or moved)
+            try:
+                from ..power import battery
+                if battery.LAST_READ.get("v") is not None:
+                    ev["pack_v"], ev["pack_age_s"] = battery.LAST_READ["v"], round(time.monotonic() - battery.LAST_READ["t"], 1)
+            except Exception:  # noqa: BLE001
+                pass
             # The pose is read before EVERY stand-up (owner, 2026-11-09): a pose the board reports as rest, a sit or the attention pose is the start (it wins over what the Pi last sent); a pose it
             # does not know, or no readable pose at all (the first read after the service stops often comes back garbled), and he is laid in rest first, then stood up from rest.
             j0 = None
@@ -888,6 +965,15 @@ class SerialLink:
             if pose in ("rest", "sit", "attention"):
                 last = {"rest": "krest", "sit": "ksit", "attention": "kcalib"}[pose]
             ev["start"] = last
+            if last in ("d", "krest", "kzz") and self.servos_off and motion_feel.get("STAND_POWERED_REST") >= 1:
+                # (owner, 2026-12-01) after `d` the servos are off and the legs go where he is carried; the board still reports the rest angles, so the rise drove the legs hard from
+                # wherever they were (5 of 6 first stand-ups of a basket session that day tipped him, 0 of 17 rises right after a powered krest did): the firmware rest drives them there first
+                log.info("stand-up from rest with the servos off: the powered rest first, so the legs are where the rise starts")
+                self._write_pose("krest")
+                time.sleep(POWERED_REST_S)
+                self._write_pose("gb")                       # a skill can switch the gyro balance on
+                self.last_motion_command, self._last_motion_t = "krest", time.monotonic()
+                ev["powered_rest_first"] = POWERED_REST_S
             motion_events.write("stand_up_start", pose_read=pose, start=last, joints=[int(x) for x in j0[:16]] if j0 else None)      # written BEFORE the rise: a fall in the middle of it still leaves what the board reported (the line above is only written when the stand-up ends)
             lift0, lift1 = None, None
             if last in ("d", "krest", "kzz"):
@@ -915,7 +1001,8 @@ class SerialLink:
                 self._write_pose("gb")                             # make sure it is off before the rise (the firmware boots with it on; a skill can switch it on)
                 time.sleep(0.05)
             heard = self._play_eased(data, "stand-up", float(t["wait_s"]), min_s=float(t["wait_s"]), tilt=True)  # silent for the whole planned rise (its early completion echo does not end it); the tilt read passively (owner, 2026-12-01)
-            ev["during"] = self._trace_summary(heard["trace"])     # the body's tilt through the rise, about one frame in 0.5 s, and its peak (where in the rise a fall starts) (a `j` read at 1.5 s cut 6 of 45 rises short into the firmware's own up), the legs polled only after
+            tr = heard["trace"]
+            ev["during"] = {"trace": [[t_, p_, r_] for t_, p_, r_ in tr], "peak_deg": max((max(abs(p_), abs(r_)) for _t, p_, r_ in tr), default=None)}      # every IMU frame through the rise (5 a second) (a `j` read at 1.5 s cut 6 of 45 rises short into the firmware's own up), the legs polled only after
             ev["echo"] = {k: heard[k] for k in ("k_at", "ended", "silent_s", "interrupted")}
             goal = standup.balance_pose()
             waited, reached, jr, silent = heard["silent_s"], False, None, 0
@@ -937,7 +1024,8 @@ class SerialLink:
             unread = (not reached) and silent >= 2                           # no readback at all: nothing to force the legs from
             ev["outcome"], ev["waited_s"] = ("reached" if reached else ("unread" if unread else "forced")), round(waited, 1)
             ev["speeds"], ev["wait_s"], ev["gyro"] = t["speeds"], t["wait_s"], bool(gyro)
-            if not reached and not unread:                                   # did not get there: force the legs to the stand angles before anything else moves
+            tipped_during = (ev["during"].get("peak_deg") or 0.0) > STAND_FELL_DEG
+            if not reached and not unread and not tipped_during:             # did not get there: force the legs to the stand angles before anything else moves (never a tipped body)
                 log.warning("K-skill stand-up: the board did not report the stand pose after %.1f s: forcing it", waited)
                 for _ in range(2):
                     self._write_pose(standup.move_cmd(goal))
@@ -945,6 +1033,15 @@ class SerialLink:
             if gyro and not keep_on:
                 self._write_pose("gb")                             # off again right after the rise: never left on in the attention / sit poses (the board's own rc / up flipped him there)
             ev["tilt_after"] = self._tilt_after_stand()                # how he stands once the rise is over (2026-11-10: he ends up on his hind legs after the exploration's attention stand-ups)
+            ta = ev["tilt_after"] if isinstance(ev["tilt_after"], dict) else {}
+            peak = ev["during"].get("peak_deg") or 0.0
+            after = max(abs(ta.get("roll") or 0.0), abs(ta.get("pitch") or 0.0))
+            if after > STAND_FELL_DEG or (peak > STAND_FELL_DEG and not ta):
+                ev["outcome"] = "fell"
+                log.error("the stand-up tipped him over (tilt %.0f deg after, peak %.0f during)", after, peak)
+                self.last_motion_command, self._last_motion_t = "kbalance", time.monotonic()
+                self.note_fall(f"stand-up tipped him ({after:.0f} deg)")
+                return True
             self.last_motion_command, self._last_motion_t = "kbalance", time.monotonic()
             log.info("stand-up played as a K skill (%d bytes), tilt after: %s", len(data), ev["tilt_after"])
             return True
@@ -1023,6 +1120,16 @@ class SerialLink:
                 self._mark_down(f"read failed: {e}")
         out = list(self._imu)
         self._imu.clear()
+        if out:
+            try:
+                from ..gait.imu_parse import parse_imu_line
+                for line in out:
+                    r = parse_imu_line(line)
+                    if r is not None:
+                        self._still_frames += 1
+                        self._still_peak = max(self._still_peak, math.degrees(max(abs(r[0]), abs(r[1]))))
+            except Exception:  # noqa: BLE001
+                pass
         return out
 
     def pop_other(self) -> list[str]:

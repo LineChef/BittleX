@@ -170,6 +170,16 @@ def watch(poke, *, interval: float = 1.0, stop: threading.Event | None = None) -
 
 
 # ---------------------------------------------------------------------------------------------------- the session
+def clear_fall_latch(link) -> None:
+    """A new activity the owner started (a goal session, an exploration): a fall latched on the link is cleared (owner, 2026-12-01: after a fall nothing moves him until then). Never raises."""
+    try:
+        fn = getattr(link, "clear_fall", None)
+        if callable(fn):
+            fn()
+    except Exception:  # noqa: BLE001
+        pass
+
+
 def run_goal_inprocess(shared, goal_id: str) -> dict:
     """Run one goal session on the calling (voice loop) thread with the service's own parts, and return the session summary. G2 is rested at the end, however it ended."""
     from . import spec
@@ -211,6 +221,7 @@ def run_goal_inprocess(shared, goal_id: str) -> dict:
     memlog.fast(True)                         # a reading every 10 s while the session runs, with the swapping beside it
     summary: dict = {"goal": goal_id, "why": "error"}
     try:
+        clear_fall_latch(shared.link)            # the owner started a new session: a fall latched on the link earlier is cleared
         approach = make(g.approach, shared=shared)
         res = GoalSession(g, approach, stop=_stop_requested, say=log_line, announce=announce).run()
         summary = {k: res.get(k) for k in ("session", "goal", "why", "attempts", "successes", "minutes", "lessons_saved") if k in res}

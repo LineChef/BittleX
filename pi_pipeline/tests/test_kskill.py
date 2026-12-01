@@ -180,9 +180,11 @@ def test_the_eased_stand_up_runs_from_rest_sit_and_the_attention_pose(monkeypatc
     for last, lift_in_first in (("krest", True), ("ksit", False), ("kcalib", False)):
         wrote.clear()
         lk.gyro_state = "unknown"
+        lk.servos_off = last == "krest"                                                  # (from rest after `d` the powered rest comes first: its own test)
         lk.last_motion_command = last
         assert lk._stand_up_kskill(standup) is True
-        assert b"gB" not in [w.strip() for w in wrote] and wrote[0].strip() == b"gb"     # never on; made sure it is off before the rise
+        ws = [w.strip() for w in wrote]
+        assert b"gB" not in ws and ws[0] == (b"krest" if last == "krest" else b"gb") and b"gb" in ws[:3]     # never on; made sure it is off before the rise
         k = _k_message(wrote)
         assert k[:1] == b"K" and k[-1:] == b"~" and b"~" not in k[1:-1]
         first = [b - 256 if b > 127 else b for b in k[8:8 + 20]]
@@ -662,3 +664,77 @@ def test_the_eased_lie_down_leaves_the_lift_alone_without_an_arm_profile(monkeyp
     k = _k_message(wrote)
     n = (len(k) - 1 - 7 - 1) // 20
     assert all(k[8 + 20 * i + 1] == 0 for i in range(n))
+
+
+def test_a_rise_from_rest_with_the_servos_off_starts_with_the_powered_rest(monkeypatch):
+    """Owner, 2026-12-01: after `d` the servos are off and the legs go where he is carried, while the board still reports the rest angles; 5 of 6 first stand-ups of a basket session
+    tipped him that day and none of the 17 rises right after a powered krest did. The rise from rest with the servos off is preceded by `krest` (then `gb`); with them powered it is not."""
+    wrote = []
+    lk = _arm_link(monkeypatch, wrote)
+    lk.send("d", read_reply=False, settle=0.0)
+    assert lk.servos_off is True
+    wrote.clear()
+    lk.last_motion_command = "d"
+    assert lk._stand_up_kskill(standup) is True
+    ws = [w.strip() for w in wrote]
+    k = next(i for i, w in enumerate(ws) if w[:1] == b"K")
+    assert ws[0] == b"krest" and b"gb" in ws[1:k] and lk.servos_off is False
+    wrote.clear()
+    lk.last_motion_command = "krest"                                                    # powered now: no second rest
+    assert lk._stand_up_kskill(standup) is True
+    assert b"krest" not in [w.strip() for w in wrote]
+    monkeypatch.setenv("G2_STAND_POWERED_REST", "0")
+    lk.servos_off = True
+    wrote.clear()
+    assert lk._stand_up_kskill(standup) is True and b"krest" not in [w.strip() for w in wrote]
+
+
+def test_a_stand_up_that_tips_him_latches_a_fall_and_nothing_moves_him_until_cleared(monkeypatch, tmp_path):
+    """Owner, 2026-12-01: at 10:44 the stand-up before the pick tipped him onto his back, and the pick, a second stand-up and two back-up steps followed. A tipped rise is a fall: the
+    command that asked for it is not sent, every move is refused (rest, gyro off and reads still go out), each refusal is logged, and a new session clears it."""
+    import json
+    from pi_pipeline.link.serial_link import SerialLink
+    monkeypatch.setenv("G2_MOTION_EVENTS", str(tmp_path / "ev.jsonl"))
+    wrote = []
+    lk = _arm_link(monkeypatch, wrote)
+    monkeypatch.setattr(SerialLink, "is_connected", property(lambda self: True))
+    monkeypatch.setattr(lk, "_listen_silently", lambda cap_s, **kw: _heard([(0.15, 0.9, -1.0), (0.76, 10.0, -18.1), (1.36, 178.0, -78.9), (1.97, 179.7, -109.2)]))
+    monkeypatch.setattr(lk, "_tilt_after_stand", lambda: {"roll": -109.2, "pitch": 179.6, "n": 4})
+    lk.servos_off = False
+    lk.last_motion_command = "krest"
+    assert lk._stand_up_kskill(standup) is True
+    assert lk.fall_latched_at is not None and lk.fall_count == 1 and lk.last_stand_up["outcome"] == "fell"
+    wrote.clear()
+    for c in ("kpickF", "kbalance", "kbkF", "i8 30 9 30", "gB"):
+        assert lk.send(c, read_reply=False, settle=0.0) == ""
+    assert wrote == []
+    for c in ("d", "gb", "gP"):
+        lk.send(c, read_reply=False, settle=0.0)
+    assert [w.strip() for w in wrote] == [b"d", b"gb", b"gP"]
+    evs = [json.loads(x) for x in (tmp_path / "ev.jsonl").read_text().splitlines()]
+    su = [e for e in evs if e["event"] == "stand_up"][-1]
+    assert su["outcome"] == "fell" and len(su["during"]["trace"]) == 4 and su["during"]["peak_deg"] == 179.7
+    assert {"caller", "servos_off", "handled_peak_deg", "since_last_command_s"} <= set(su)
+    assert sum(e["event"] == "refused_after_fall" for e in evs) == 5 and any(e["event"] == "fall_latched" for e in evs)
+    from pi_pipeline.goals.inprocess import clear_fall_latch
+    clear_fall_latch(lk)
+    monkeypatch.setattr(lk, "_listen_silently", lambda cap_s, **kw: _heard([(0.15, 0.9, -1.0), (0.76, 9.6, -2.0), (1.36, 0.7, -1.1)]))
+    monkeypatch.setattr(lk, "_tilt_after_stand", lambda: {"roll": -1.7, "pitch": 0.9, "n": 4})
+    wrote.clear()
+    lk.send("kbalance", read_reply=False, settle=0.0)
+    assert lk.fall_latched_at is None and wrote and lk.fall_count == 1                   # the count stays: a robot made before the fall still sees it
+
+
+def test_the_chase_robot_and_the_basket_pick_return_fell_after_a_fall_on_the_link(monkeypatch):
+    from pi_pipeline.behavior import ball_chase
+
+    class Link:
+        fall_count = 0
+        fall_latched_why = ""
+        def send(self, *a, **k):
+            return ""
+    lk = Link()
+    r = ball_chase.SerialRobot(lk, sleep=lambda s: None)
+    assert r._link_fell() is False
+    lk.fall_count = 1
+    assert r._link_fell() is True and r._gate() == "fell" and r._stand_up_from("rest") == "fell"

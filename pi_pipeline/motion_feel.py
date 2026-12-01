@@ -12,6 +12,7 @@ import os
 # ---- THE STAND-UP (the ONLY stand-up on the arm build, from rest, sit, the attention pose or any pose the board reports: owner, 2026-11-08, a hard rule; played by the board as one `K` skill,
 # pi_pipeline/link/kskill.py; 10 of 10 stood, roll within 2 deg). There is no switch to turn it off.
 STAND_GYRO = 0             # 0 = off throughout (owner, 2026-12-01: fall recovery off everywhere; the firmware's rc self-right runs whenever the balance is on). 1 = on during the rise, and only with fall recovery switched on by name.
+STAND_POWERED_REST = 1     # 1 = a rise from rest with the servos off (after `d`) is preceded by the powered firmware rest `krest` (owner, 2026-12-01: the legs are where the rise starts). 0 = off.
 STAND_STEPS = 8            # how many stages the rise is cut into. More = smoother but each stage takes time.
 STAND_SPEED = 12           # how fast each stage moves, at the first and last stages. The firmware's speed is this number / 8, so BIGGER = FASTER (24 uniform was "a bit snappy", 20 "still too fast", 14 uniform leaned more).
 STAND_SPEED_MID = 20       # a faster speed for the stages in the MIDDLE of the rise (0 = no, every stage at STAND_SPEED). The half-up pose is where he tips, so: slow at the start and end, fast through the middle.

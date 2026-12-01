@@ -422,3 +422,16 @@ def test_frames_arriving_or_a_pause_are_not_silence():
     g.resume() if hasattr(g, "resume") else setattr(g, "_paused", False)
     clock.t += 0.5; g.tick()
     assert silent == []                                          # the first tick after the pause is not judged on the pause
+
+
+def test_a_fall_the_guard_sees_is_latched_on_the_link():
+    """Owner, 2026-12-01: after a fall nothing moves him until the next goal session or exploration; the guard's fall latches it on the link (which then refuses every move)."""
+    link, clock = FakeLink(), Clock()
+    whys = []
+    link.note_fall = whys.append
+    g = StandGuard(link, clock=clock, sleep=lambda s: None, on_fall=lambda: None, is_busy=lambda: True)
+    for roll in (5.0, 70.0, 75.0, 80.0, 80.0):
+        clock.t += 0.2
+        link.queue = [imu_line(roll, 3.0)]
+        g.tick()
+    assert len(whys) == 1 and "stand guard" in whys[0]

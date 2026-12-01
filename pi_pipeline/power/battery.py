@@ -25,6 +25,9 @@ def parse_voltage(text: str | None) -> float | None:
     return float(m.group(1)) if m else None
 
 
+LAST_READ: dict = {"v": None, "t": 0.0}      # the newest pack reading and when (time.monotonic), for the logs that want it without asking the board again
+
+
 def read_voltage(link, *, attempts: int = 3, drain_s: float = 0.2) -> float | None:
     """Ask the BiBoard for its battery voltage over `link` (a SerialLink). Drains stray lines first and retries, as the
     firmware sometimes interleaves other output. None if no valid reading after `attempts`."""
@@ -38,6 +41,7 @@ def read_voltage(link, *, attempts: int = 3, drain_s: float = 0.2) -> float | No
             log.debug("voltage read failed", exc_info=True)
             continue
         if v is not None:
+            LAST_READ.update(v=v, t=time.monotonic())
             return v
     return None
 

@@ -1655,7 +1655,11 @@ class RealEnv:
 
     def pick(self):
         from .catapult import pick_up
+        if self.robot._link_fell():
+            return "fell"
         ok = pick_up(self.link, seen=[])
+        if self.robot._link_fell():
+            return "fell"                                 # the stand-up before the pick tipped him over: the pick was not sent and the attempt ends (owner, 2026-12-01)
         self.robot.posture = "stand"
         return "ok" if ok else "failed"
 
