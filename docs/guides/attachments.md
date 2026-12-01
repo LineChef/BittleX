@@ -68,26 +68,26 @@ The empty-claw test has been run on G2 and no held-object run is recorded, so a 
 Behaviour switches
 ------------------
 
-A profile in `gait_profiles.json` can switch Pi behaviour off while its attachment is fitted. A missing key means on, so `none` and `head` behave as before.
+A profile in `gait_profiles.json` can switch Pi behaviour off while its attachment is fitted. A missing key means on, so `none` and `head` behave as before, except `fall_recovery`, which is off unless a profile sets it to true (see below).
 
 - `easing`: Off means: smoothing a skill's own motion and the stock stand-up ramp stay off (`G2_STAND_RAMP_S` is ignored; the arm stands up with the plain firmware `kbalance`, `poses.stand_via`); Arm: off
 - `blending`: Off means: pose to pose (this is not easing): the link steps the legs from the pose it knows to the next skill's first (see below); Arm: on
-- `gyro_balance`: Off means: the firmware gyro balance stays off: every `gB` the Pi sends goes out as `gb`, poses no longer turn it on, and start-up sends `gb`; Arm: **on**: the Pi sends no `gb` after a skill or at start-up
+- `gyro_balance`: Off means: the firmware gyro balance stays off: every `gB` the Pi sends goes out as `gb`, poses no longer turn it on, and start-up sends `gb`; Arm: on in the profile, but it only takes effect while `fall_recovery` is on (it is off), so the balance stays off
 - `gait_switching`: Off means: the gait is held at normal; "hi step" or "carpet mode" is answered "Not with the arm fitted" and not obeyed; a carpet floor label does not switch it; Arm: off The profile's `gaits` list overrides this switch per attachment: the arm lists `normal` and `hi_step` only, so "hi step" works with the arm fitted and carpet mode stays refused. The arm's profile also names its learned policies: `hi_step_policy` (the spoken high step) and `floor_policies` (a floor label to a policy; tile maps to ARMW, the arm's own policy).
 - `skills`: Off means: the attachment's own skills stay out of the conversation; Arm: on
 - `firmware_check`: Off means: the BiBoard is not asked its firmware at start; the stored attachment is trusted and the arm's skills stay on (`G2_FIRMWARE_CHECK=1` asks anyway for one run); Arm: off
-- `fall_recovery`: Off means: the scripted self-right, roll-over and drop-recover moves (`krc`, `krl`, `kdropRec`, `klifted`, `kdropped`) are refused by the serial link, like the disabled tricks (see below); Arm: off
+- `fall_recovery`: Off (the default for every attachment; only `true` in a profile or `G2_FALL_RECOVERY=1` turns it on) means: the scripted self-right, roll-over and drop-recover moves (`krc`, `krl`, `kdropRec`, `klifted`, `kdropped`) are refused by the serial link, like the disabled tricks, and the firmware gyro balance is kept off, which stops the firmware's own self-right; Arm: off
 
 - blending: pose to pose (this is not easing): the link steps the legs from the pose it knows to the next skill's first frame before sending it (`link/transitions.py`; for the arm it blends into the ARM variant of a gait, `wkArmF`, and the arm's own shifted rest and balance poses), and a policy walk ends with a blend to balance (`G2_TRANSITION_RAMP_S` caps it). Off: the firmware jumps the legs there at full servo speed
-- gyro_balance: only the idle policy turns it off once he has been still. The catch: with it on the firmware's own self-right (`rc`) can run after a fall (it has shaken the Pi plug loose); `"gyro_balance": false` in the arm profile puts it back
-- fall_recovery: the scripted self-right, roll-over and drop-recover moves (`krc`, `krl`, `kdropRec`, `klifted`, `kdropped`) are refused by the serial link, like the disabled tricks (they do not work with the claw payload); the firmware's own auto self-right (`rc`, repeated until he is upright) runs only while its gyro assist is on, and a skill or a board restart turns that on, so the link sends `gb` right after every skill and after connecting (left on, the firmware keeps trying to get up after a fall and can shake the Pi plug loose)
+- gyro_balance: the balance may come on only while fall recovery is on, because with it on the firmware's own self-right (`rc`) runs after a fall; one rule in `link/opencat.py` (`gyro_balance_allowed`) decides every `gB` the Pi writes, and with fall recovery off each one goes out as `gb`
+- fall_recovery: off for every attachment unless switched on by name. G2 cannot right himself with the pod on his back, and the legs swinging through a self-right attempt can damage him. The scripted self-right, roll-over and drop-recover moves (`krc`, `krl`, `kdropRec`, `klifted`, `kdropped`) are refused by the serial link, like the disabled tricks. The firmware's own auto self-right (`rc`, repeated until he is upright) runs only while its gyro balance is on, so the balance is kept off: every `gB` goes out as `gb`, the stand-up never turns it on, and the link sends `gb` right after every skill and after connecting (a skill or a board restart can turn it on)
 
 
 The arm's `poses` entry holds the arm firmware's rest and balance poses (measured on G2), the lift servo's rest 59 and walking 0, and `stand_via`: `kbalance` (the default: the firmware's own `kbalance`, which from rest also sets the lift to 0) or `sequenced` (`gait/standup.py` `stand_sequenced`: rear legs, then front legs, the lift servo easing from 60 to 0; kept in the code but not used: easing is off).
 
 The Pi never sets the lift servo itself, so a stand-up has to come through one of these. The link sends `gb` after every posture skill and after connecting (fall recovery is off: the firmware's own self-right runs while its gyro assist is on) and never next to a gait (a `gb` before or behind `kwkF` stopped the walk).
 
-The arm has `easing`, `gait_switching` and `fall_recovery` off, `blending` on and  `gyro_balance` on; for its first hardware round it had `easing`, `gyro_balance`, `gait_switching`, `skills` and `fall_recovery` off and `blending` on. Turning one back on is a one-line profile edit and a deploy.
+The arm has `easing`, `gait_switching` and `fall_recovery` off, `blending` on and `gyro_balance` on in its profile (in effect off, since fall recovery is off); for its first hardware round it had `easing`, `gyro_balance`, `gait_switching`, `skills` and `fall_recovery` off and `blending` on. Turning one back on is a one-line profile edit and a deploy.
 
 Open with the arm fitted
 ------------------------
