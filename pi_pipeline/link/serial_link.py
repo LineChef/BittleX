@@ -72,6 +72,30 @@ EASED_PRINT_GAP_S = 0.1        # the IMU print is switched on this long BEFORE a
 EASED_ECHO_MIN_S = 0.5         # a second `K` echo this long after the skill was written is its completion (the first comes as the board takes it)
 EASED_READS_AFTER_S = 1.5      # after the silent wait, at least this long is left for the leg reads that confirm the pose
 _QUIET_TOGGLES = ("gP", "gp", "gb", "gB")
+# A move refused after a fall plays the wrong-answer horn (owner, 2026-12-01: a refusal was silent, so a voice "stand up" after a fall seemed ignored): not in the first seconds after the fall
+# (the fall's own horn and words are playing) and at most once in this many seconds.
+FALL_HORN_AFTER_S = 5.0
+FALL_HORN_EVERY_S = 15.0
+# The board restarting while the Pi's port stays open (a power dip, a reset) brings its gyro balance back on, and with it its own rc self-right (owner, 2026-12-01: fall recovery off
+# everywhere). A line that looks like the board's start-up turns it off again (`gb`); G2_BOARD_BOOT_WATCH=0 turns the watch off. What the board prints at start-up over the Pi's port has
+# not been captured yet (none in the command log by 2026-12-01), so these are the ESP32's reset lines and the firmware's start-up lines; its model name counts only when no `?` asked for it.
+_BOOT_PREFIXES = ("rst:0x", "ets ", "* Start *", "Flush the serial buffer", "Ready!", "Initialize", "Software version")
+_BOOT_MODEL = "Bittle X"
+BOOT_QUERY_S = 3.0             # the model name this long after a `?` is the banner it asked for, not a start-up
+
+
+def boot_watch_on() -> bool:
+    return (os.environ.get("G2_BOARD_BOOT_WATCH", "1") or "1").strip().lower() not in ("0", "false", "no", "off")
+
+
+def looks_like_boot(line: str, since_query_s: float | None = None) -> bool:
+    """True when `line` (one line the board printed) looks like its start-up. Never raises."""
+    s = (line or "").strip()
+    if not s:
+        return False
+    if s.startswith(_BOOT_PREFIXES) or "* Start *" in s:
+        return True
+    return s == _BOOT_MODEL and (since_query_s is None or since_query_s > BOOT_QUERY_S)
 _QUIET_READS = ("P", "j", "?")
 
 
@@ -226,6 +250,8 @@ class SerialLink:
             log.debug("send(%r) dropped -- not connected", command)
             self._failed(command, "not connected")
             return ""
+        if command.strip() == "?":
+            self._query_t = time.monotonic()      # its banner names the board: not a start-up (see looks_like_boot)
         if command.strip() == "gB" and not self._gyro_allowed():
             command = "gb"                        # the fitted attachment runs with the firmware gyro balance off (attachments.flag "gyro_balance"); before the quiet hold, so a held toggle is the gb too
         if self._quiet_hold(command.strip()):
@@ -321,12 +347,22 @@ class SerialLink:
         if c in _AFTER_FALL_OK or c[:1] in ("b", "X") or (c[:1] == "g" and c != "gB"):
             return False
         since = round(time.monotonic() - self.fall_latched_at, 1)
-        log.warning("refusing %r: G2 fell %.1f s ago (%s); nothing moves him until the next goal session or exploration", c[:30], since, self.fall_latched_why)
+        log.warning("refusing %r: G2 fell %.1f s ago (%s); nothing moves him until the next goal session or exploration, or the owner says he is back up", c[:30], since, self.fall_latched_why)
+        now = time.monotonic()
+        if since >= FALL_HORN_AFTER_S and now - (self._fall_horn_t or 0.0) >= FALL_HORN_EVERY_S:
+            self._fall_horn_t = now
+            self._failed(c, "refused: G2 fell")             # the wrong-answer horn: the owner hears why nothing moved
         try:
             motion_events.write("refused_after_fall", cmd=c[:40], since_fall_s=since, fall=self.fall_latched_why, caller=command_log._caller())
         except Exception:  # noqa: BLE001
             pass
         return True
+
+    _fall_horn_t: float | None = None             # when a refused move last played the horn
+    _query_t: float | None = None                 # when the last `?` went out (its banner names the board, like the start-up does)
+    _boot_gb_pending = False                      # a start-up was seen while nothing could be written: the `gb` goes out when the eased move ends
+    _eased_playing = False                        # an eased K skill is playing: nothing may be written (see _play_eased)
+    boot_count = 0                                # start-ups seen on an open port
 
     def note_fall(self, why: str) -> None:
         """A fall: count it and refuse every move until clear_fall (owner, 2026-12-01: a fall ends the session and he is never stood up after one). Never raises."""
@@ -339,11 +375,41 @@ class SerialLink:
             except Exception:  # noqa: BLE001
                 pass
 
-    def clear_fall(self) -> None:
-        """A new goal session or exploration starts: the owner has set him back up. Never raises."""
-        if self.fall_latched_at is not None:
-            log.info("fall latch cleared (%s)", self.fall_latched_why)
-        self.fall_latched_at, self.fall_latched_why = None, ""
+    def clear_fall(self, by: str = "session") -> bool:
+        """The owner has set him back up: a new goal session or exploration starts, or he said so (voice). True when a fall was latched. Never raises."""
+        was = self.fall_latched_at is not None
+        if was:
+            log.info("fall latch cleared by %s (%s)", by, self.fall_latched_why)
+            try:
+                motion_events.write("fall_cleared", by=str(by)[:20], fall=self.fall_latched_why)
+            except Exception:  # noqa: BLE001
+                pass
+        self.fall_latched_at, self.fall_latched_why, self._fall_horn_t = None, "", None
+        return was
+
+    def _note_board_line(self, line: str) -> None:
+        """Watch the board's own lines for a start-up (see looks_like_boot): log it and turn the gyro balance off again, at once or, while an eased move or a behavior skill plays, when it ends. Never raises."""
+        try:
+            if not boot_watch_on():
+                return
+            since_q = None if self._query_t is None else time.monotonic() - self._query_t
+            if not looks_like_boot(line, since_q):
+                return
+            self.boot_count += 1
+            self.gyro_state = "on"                     # the firmware starts with its gyro balance on
+            log.warning("the board printed %r: it looks like it restarted; turning its gyro balance off again", line[:60])
+            try:
+                motion_events.write("board_restarted", line=line[:80], gyro_allowed=self._gyro_allowed())
+            except Exception:  # noqa: BLE001
+                pass
+            if self._gyro_allowed():
+                return
+            if self._eased_playing:
+                self._boot_gb_pending = True
+                return
+            self._gyro_off_if_needed()                 # held for a behavior skill's end by its quiet window, else written now
+        except Exception:  # noqa: BLE001
+            log.debug("board start-up watch failed", exc_info=True)
 
     def _gyro_off_if_needed(self) -> None:
         """Send `gb` when the fitted attachment has the gyro balance off or fall recovery off (the arm). Never raises."""
@@ -353,6 +419,7 @@ class SerialLink:
                 if self._quiet_hold("gb"):
                     return                                                   # a behavior skill is playing: the `gb` goes out when it ends
                 self._ser.write(b"gb\n")
+                self.gyro_state = "off"
         except Exception:  # noqa: BLE001
             pass
 
@@ -651,11 +718,18 @@ class SerialLink:
         if hasattr(self._ser, "in_waiting"):                 # a real port: forget what was printed before the skill, so its echoes are counted from here
             self.poll_imu()
             self.pop_other()
-        kskill.write_chunked(self._ser.write, data, time.sleep)
-        self._ser.flush()
-        command_log.sent(f"K {kind} ({len(data)} bytes)")
-        self._note_written("K")
-        heard = self._listen_silently(cap_s, min_s=min_s)
+        self._eased_playing = True
+        try:
+            kskill.write_chunked(self._ser.write, data, time.sleep)
+            self._ser.flush()
+            command_log.sent(f"K {kind} ({len(data)} bytes)")
+            self._note_written("K")
+            heard = self._listen_silently(cap_s, min_s=min_s)
+        finally:
+            self._eased_playing = False
+        if self._boot_gb_pending:
+            self._boot_gb_pending = False
+            self._gyro_off_if_needed()                      # the board restarted while the move played (it is over either way): its gyro balance off now
         if heard.get("interrupted"):
             log.warning("eased %s: the board aborted it and played its own up (echoes at %s s)", kind, heard.get("k_at"))
             motion_events.write("eased_interrupted", kind=kind, k_at=heard.get("k_at"), silent_s=heard.get("silent_s"))
@@ -1208,6 +1282,8 @@ class SerialLink:
             if chunk:
                 self._rx += chunk
         line = raw.decode("utf-8", "replace").strip()
+        if line and line[0] not in "0123456789-=" and not is_imu_line(line):
+            self._note_board_line(line)                        # a start-up of the board brings its gyro balance back on
         if line == "k" and self._quiet_until:
             self._end_quiet()                                  # the board echoed the end of the skill
         if is_imu_line(line):

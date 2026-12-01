@@ -74,6 +74,9 @@ _MIC_OFF = ("mic off", "mike off", "microphone off", "turn off your mic", "turn 
             "turn off your mike", "turn your mike off", "mute your mic", "mute your mike", "mute your microphone")
 _MIC_ON = ("mic on", "mike on", "microphone on", "turn on your mic", "turn your mic on", "turn on your mike", "turn your mike on", "turn on your microphone", "unmute")
 _MIC_STATUS = ("mic status", "mike status", "microphone status", "is your mic on", "is your mike on", "is your microphone on", "is the mic on")
+# After a fall every move is refused until a goal session or an exploration starts (owner, 2026-12-01), or until the owner says he is back on his feet: these clear it.
+_FALL_CLEAR = ("youre back up", "you are back up", "youre back on your feet", "you are back on your feet", "i set you back up", "i set you up", "i put you back up",
+               "i put you back on your feet", "clear the fall", "clear fall", "fall cleared")
 _NUM_WORDS = {"one": 1, "two": 2, "three": 3, "four": 4, "five": 5, "six": 6, "seven": 7, "eight": 8, "nine": 9, "ten": 10, "fifteen": 15, "twenty": 20,
               "twenty five": 25, "thirty": 30, "forty": 40, "forty five": 45, "fifty": 50, "sixty": 60, "ninety": 90}
 
@@ -488,7 +491,7 @@ def asks_battery(text: str) -> bool:
 
 
 def match_local_command(text: str) -> str | None:
-    """Return ``"halt"``, ``"resume"``, ``"shutdown"``, ``"come"``, ``"gait"``, ``"walk"``, ``"explore"``, ``"practice"``, ``"goal"``, ``"punt"``, ``"lob"``,
+    """Return ``"halt"``, ``"resume"``, ``"mic_status"``, ``"mic_off"``, ``"mic_on"``, ``"fall_clear"``, ``"shutdown"``, ``"come"``, ``"gait"``, ``"walk"``, ``"explore"``, ``"practice"``, ``"goal"``, ``"punt"``, ``"lob"``,
     ``"unexplore"``, ``"end_explore"``, ``"forget"``, ``"sleep"``, ``"dismiss"``, ``"chirps_on"``, ``"chirps_off"``, ``"voice_language"``,
     ``"narration_level"``, ``"character"``, ``"floor"``, ``"floor_query"``, ``"battery_query"``, ``"recap_query"``, ``"learned_query"``, ``"converse"``, ``"end_converse"``, or ``None``. Checked in that order
     -- an emergency stop wins over everything."""
@@ -505,6 +508,8 @@ def match_local_command(text: str) -> str | None:
         return "mic_off"
     if _hit(n, _MIC_ON):
         return "mic_on"
+    if _hit_short(n, _FALL_CLEAR, extra_words=2):
+        return "fall_clear"
     if _hit(n, _SHUTDOWN) or n in _SHUTDOWN_EXACT or _has_verb(n, ("shutdown",)):
         return "shutdown"
     if _hit(n, _COME):
