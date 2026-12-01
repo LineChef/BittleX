@@ -399,7 +399,7 @@ def test_the_reseat_is_one_eased_k_skill_that_bends_the_legs_and_comes_back_to_t
     wrote = []
     lk = _arm_link(monkeypatch, wrote)
     monkeypatch.setattr(SerialLink, "is_connected", property(lambda self: True))
-    monkeypatch.setattr(lk, "_listen_silently", lambda cap_s: _heard([(0.0, 1.0, -20.0), (0.6, 1.0, -9.0), (1.2, 0.5, -2.0)]))
+    monkeypatch.setattr(lk, "_listen_silently", lambda cap_s, **kw: _heard([(0.0, 1.0, -20.0), (0.6, 1.0, -9.0), (1.2, 0.5, -2.0)]))
     lk.last_motion_command = "kbalance"
     res = lk.reseat_eased()
     assert res and res["peak_deg"] == 20.0 and res["trace"][0] == [0.0, 1.0, -20.0]
@@ -426,7 +426,7 @@ def test_the_eased_lie_down_records_the_tilt_read_while_it_plays(monkeypatch):
     lk = _arm_link(monkeypatch, wrote)
     monkeypatch.setattr(SerialLink, "is_connected", property(lambda self: True))
     monkeypatch.setattr(kskill, "read_joints", lambda link, **kw: _legs_joints(standup.rest_pose()))
-    monkeypatch.setattr(lk, "_listen_silently", lambda cap_s: _heard([(0.0, 1.0, -23.0), (0.6, 1.0, -60.0), (1.2, 0.5, -179.0)]))
+    monkeypatch.setattr(lk, "_listen_silently", lambda cap_s, **kw: _heard([(0.0, 1.0, -23.0), (0.6, 1.0, -60.0), (1.2, 0.5, -179.0)]))
     monkeypatch.delenv("G2_REST_EASED", raising=False)
     lk.last_motion_command = "kbalance"
     assert lk._rest_eased() is True
@@ -460,7 +460,7 @@ def _check_nothing_is_written_while_an_eased_move_plays(monkeypatch, move):
     goal = {"lie-down": standup.rest_pose(), "attention entry": standup.ATTENTION_URDF_DEG}.get(move, standup.balance_pose())
     monkeypatch.setattr(kskill, "read_joints", lambda link, **kw: (reads.append(len(at_listen)), _legs_joints(goal))[1])
 
-    def listen(cap_s):
+    def listen(cap_s, **kw):
         at_listen.append(list(wrote))
         return _heard()
     monkeypatch.setattr(lk, "_listen_silently", listen)
@@ -521,6 +521,48 @@ def test_the_silent_wait_ends_on_the_completion_echo_and_flags_the_boards_own_up
     script.update({0.0: ["K", "K"]})                                                                # two echoes at once are not the completion: keep quiet to the cap
     h = lk._listen_silently(3.0)
     assert h["ended"] == "cap" and h["silent_s"] >= 3.0
+
+
+def test_the_early_completion_echo_does_not_end_the_silence_before_min_s(monkeypatch):
+    """2026-12-01: the board echoes the stand-up's completion at about 0.9 s, long before the rise ends; a leg read 0.6 s later aborted the rise into the board's own rc and up."""
+    from pi_pipeline.link import serial_link
+    from pi_pipeline.link.serial_link import SerialLink
+    lk = SerialLink("/dev/null")
+
+    class Ser:
+        in_waiting = 0
+    lk._ser = Ser()
+    clock = [0.0]
+    monkeypatch.setattr(serial_link.time, "monotonic", lambda: clock[0])
+    monkeypatch.setattr(serial_link.time, "sleep", lambda s: clock.__setitem__(0, clock[0] + s))
+    script = {0.0: ["K"], 0.9: ["K"]}
+    monkeypatch.setattr(lk, "poll_imu", lambda: [])
+    monkeypatch.setattr(lk, "pop_other", lambda: script.pop(round(clock[0], 2), []))
+    h = lk._listen_silently(3.4, min_s=3.4)
+    assert h["ended"] == "echo" and h["silent_s"] >= 3.4
+    clock[0] = 0.0
+    script.clear()
+    script.update({0.0: ["K"], 0.9: ["K"], 1.2: ["up"]})                                            # an abort still ends it at once
+    h = lk._listen_silently(3.4, min_s=3.4)
+    assert h["ended"] == "interrupted" and h["silent_s"] < 1.5
+
+
+def test_the_stand_up_stays_silent_for_its_whole_planned_rise(monkeypatch):
+    from pi_pipeline.link.serial_link import SerialLink
+    wrote, got = [], {}
+    lk = _arm_link(monkeypatch, wrote)
+    monkeypatch.setattr(SerialLink, "is_connected", property(lambda self: True))
+    monkeypatch.setattr(kskill, "read_joints", lambda link, **kw: _legs_joints(standup.balance_pose()))
+
+    def listen(cap_s, **kw):
+        got.update(cap_s=cap_s, **kw)
+        return _heard()
+    monkeypatch.setattr(lk, "_listen_silently", listen)
+    lk.imu_print_on = False
+    lk.last_motion_command = "krest"
+    lk._last_motion_t = __import__("time").monotonic()
+    assert lk._stand_up_kskill(standup) is True
+    assert got["min_s"] == kskill.tuning()["wait_s"] >= 3.0
 
 
 def test_an_eased_skill_is_logged_as_the_pis_own_move(monkeypatch, tmp_path):

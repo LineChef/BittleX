@@ -570,12 +570,13 @@ class SerialLink:
         except Exception:  # noqa: BLE001
             return None
 
-    def _play_eased(self, data: bytes, kind: str, cap_s: float, *, tilt: bool = False) -> dict:
+    def _play_eased(self, data: bytes, kind: str, cap_s: float, *, tilt: bool = False, min_s: float = 0.0) -> dict:
         """Play one eased K skill (the stand-up, the lie-down, the attention-pose entry, the re-seat) and write NOTHING to the board while it plays.
         Every eased move is a firmware behavior (kskill payloads have a negative period). The firmware aborts a behavior as soon as any byte reaches the serial port (skill.h `perform`) and plays its own
         quick `up` in its place (reaction.h), which is the firmware stand-up the eased stand-up rule forbids (docs/hardware/arm-skills.md). Until 2026-11-28 the Pi's own `gP` right after the lie-down and its `j`
         reads from 1.5 s did exactly that: 250 of 253 eased lie-downs never reached the rest pose, and in the command log the board played `up` on 22 of 22 lie-downs and 6 of 45 stand-ups.
         `tilt`: the IMU print is switched on BEFORE the skill (never during it) and its frames are read passively. The skill is logged in the command log, so the board's echo is not taken for a move it started itself.
+        `min_s`: the board's completion echo does not end the silence before this many seconds (the stand-up passes its planned rise time; see `_listen_silently`).
         Returns `_listen_silently`'s dict; an interrupted move is logged and written as an `eased_interrupted` motion event."""
         from . import kskill
         if tilt and not self.imu_print_on:
@@ -588,15 +589,17 @@ class SerialLink:
         kskill.write_chunked(self._ser.write, data, time.sleep)
         self._ser.flush()
         command_log.sent(f"K {kind} ({len(data)} bytes)")
-        heard = self._listen_silently(cap_s)
+        heard = self._listen_silently(cap_s, min_s=min_s)
         if heard.get("interrupted"):
             log.warning("eased %s: the board aborted it and played its own up (echoes at %s s)", kind, heard.get("k_at"))
             motion_events.write("eased_interrupted", kind=kind, k_at=heard.get("k_at"), silent_s=heard.get("silent_s"))
         return heard
 
-    def _listen_silently(self, cap_s: float) -> dict:
-        """What the board prints while an eased K skill plays, read without writing anything. Ends at the board's completion echo (a second `K`, at least EASED_ECHO_MIN_S after the skill was written),
-        at an `up` after the first `K` (the skill was aborted and the board's own stand-up was played), or after `cap_s`.
+    def _listen_silently(self, cap_s: float, min_s: float = 0.0) -> dict:
+        """What the board prints while an eased K skill plays, read without writing anything. Ends at the board's completion echo (a second `K`, at least EASED_ECHO_MIN_S after the skill was written,
+        and not before `min_s`), at an `up` after the first `K` (the skill was aborted and the board's own stand-up was played), or after `cap_s`.
+        `min_s` (2026-12-01): the board echoes its completion about 0.9 s after the stand-up is written, long before the rise ends; the leg read that followed 0.6 s later reached the board mid-rise
+        and aborted it into the board's own `rc` and `up` (3 of 4 basket sessions' first stand-ups that day, the command log's unanswered `j`). The stand-up passes its planned rise time here.
         Returns {"trace": [(s, pitch deg, roll deg)], "k_at": [s of each `K`], "interrupted": bool, "ended": "echo" | "interrupted" | "cap", "silent_s": s}. Never raises."""
         out = {"trace": [], "k_at": [], "interrupted": False, "ended": "cap", "silent_s": 0.0}
         if not hasattr(self._ser, "in_waiting"):             # not a real port (a test's fake): nothing to read
@@ -619,7 +622,7 @@ class SerialLink:
                 if out["interrupted"] and len(out["k_at"]) >= 2:
                     out["ended"] = "interrupted"
                     break
-                if len(out["k_at"]) >= 2 and out["k_at"][-1] >= EASED_ECHO_MIN_S:
+                if len(out["k_at"]) >= 2 and out["k_at"][-1] >= EASED_ECHO_MIN_S and now >= min_s:
                     out["ended"] = "echo"
                     break
                 time.sleep(0.05)
@@ -909,7 +912,7 @@ class SerialLink:
             if gyro:
                 self._write_pose("gB")
                 time.sleep(0.05)
-            heard = self._play_eased(data, "stand-up", float(t["wait_s"]))  # silent while the board plays the rise (a `j` read at 1.5 s cut 6 of 45 rises short into the firmware's own up), the legs polled only after
+            heard = self._play_eased(data, "stand-up", float(t["wait_s"]), min_s=float(t["wait_s"]))  # silent for the whole planned rise (its early completion echo does not end it, 2026-12-01) while the board plays the rise (a `j` read at 1.5 s cut 6 of 45 rises short into the firmware's own up), the legs polled only after
             ev["echo"] = {k: heard[k] for k in ("k_at", "ended", "silent_s", "interrupted")}
             goal = standup.balance_pose()
             waited, reached, jr, silent = heard["silent_s"], False, None, 0
