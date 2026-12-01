@@ -97,6 +97,8 @@ class GoalSession:
         base = self.approach.base_settings()
         prior, prior_from = self._prior(base)
         start_settings = self.judge.begin_session(base, prior=prior, prior_from=prior_from)
+        from ..vision import room_light
+        room_light.begin("goal", self.session)                    # the room's light over this session (owner, 2026-12-01)
         self.journal.write("session_start", session=self.session, goal=g.id, title=g.title, conditions=self.cond, budget={"attempts": g.attempts, "minutes": g.minutes,
                            "min_pack_pct": g.min_pack_pct, "target_successes": g.target_successes}, settings=start_settings,
                            controls={k.name: k.control for k in self.knobs}, learned_from=self.judge.state.get("count", 0), overrides=self.overrides,
@@ -202,6 +204,9 @@ class GoalSession:
             self.state.save()
             summary = {"session": self.session, "goal": g.id, "why": why, "attempts": counted, "successes": successes, "minutes": round((self.clock() - t0) / 60.0, 1),
                        "lessons": lessons, "lessons_saved": saved, "settings_now": self.judge.settings(base)}
+            light = room_light.end()
+            if light:
+                summary["room_light"] = {k: light[k] for k in ("pictures", "mean", "median", "min", "max", "lifted")}
             self.journal.write("session_end", **summary)
             try:                                                                  # keep what he learned curated after every session (user, 2026-11-01)
                 from .curate import curate

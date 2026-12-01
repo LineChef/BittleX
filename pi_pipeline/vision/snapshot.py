@@ -303,6 +303,8 @@ class CameraSnapshotter:
             return first
         log.info("exposure: mean %.0f, blown-out %.0f%%, crushed %.0f%% (bump %d)", stats.mean, 100 * stats.clip_high,
                  100 * stats.clip_low, self._bump)
+        from . import room_light
+        room_light.note(stats.mean, stats.clip_high, stats.clip_low)        # the room's light, session by session (owner, 2026-12-01)
         if stats.mean >= LIFT_BELOW:
             self._dark_pinned = False                       # the room is brighter now: the target may work again, so try it when needed
         s0 = self._settled

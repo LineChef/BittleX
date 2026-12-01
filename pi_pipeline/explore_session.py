@@ -221,9 +221,12 @@ def run_inprocess(shared: SharedParts, roam_s: float) -> str:
     memlog.fast(True)
     from .goals.inprocess import clear_fall_latch
     clear_fall_latch(getattr(shared, "link", None))      # the owner started a new exploration: a fall latched on the link earlier is cleared
+    from .vision import room_light
+    room_light.begin("explore", time.strftime("%H%M%S", time.localtime(t_start)))        # the room's light over this roam (owner, 2026-12-01)
     try:
         ended = run_session(args, shared)
     finally:
+        room_light.end()
         memlog.fast(False)
         try:
             line = memlog.window_summary(mem_since)
