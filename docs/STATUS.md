@@ -168,6 +168,7 @@ The following have not been run on G2:
 - The retrieval's side-edge pivot, 22 px pick tolerance and shorter back-off
 - Ending a goal on a silent board
 - The camera's faster re-ask
+- The closer look after a back-up that loses the tub, the finder's skipped pale blue pixels when it widens the tub's band, the red tests' and the blue test's skipped bottom rows (the held puck and the claw tip), and the drop watch's jaw check (deployed Dec 1, 4:23 PM, commit 1729745f; the first run is the test)
 - The arm skills
 - The walls goal
 - "G2, practise"
@@ -252,7 +253,12 @@ Testing follows a simple rule: collect data from normal runs first, then run a t
 6. Mac only, no G2: with the measured small turns in the made-up floor, version 2 picks 65 percent against 72 for version 1 (it plows less and picks less often); decide the approach version from that and the next drill. Still to set from the turn numbers: the line-up's 3 degree tolerance.
 
 7. Falls at the first stand-up of a session (7 of 13 first rises of a session fell in one day's runs, almost none later in a session; the cause is open). Film the next fall and read it against the stand-up's logged tilt (`stand_up` motion event, `during`) with `g2fall`; the fall latch ends the session and refuses every move after it.
+   - Dec 1: three first stand-ups of a pick-up round (10:35, 10:44 and 10:59 AM) tipped onto the same side (about 109 degrees by gravity, the angles read 180) within 0.5 to 2 seconds of the rise starting, with the pack at 72 to 77 percent; the powered rest first did not prevent the third.
+   - Fall records now give the tilt from gravity, the stand-up's start and end, and when a hand lifted him. Three later falls that day were not first stand-ups: the board's own `hi` at 3:46 PM, a fall right after a pick-up at 4:20 PM, and at 4:22 PM a roll sitting at -22 degrees for 3 seconds before a pivot (read why the move gate let it go).
 8. After the first real board restart or a fall, check the motion events for `board_restarted` and `fall_cleared`.
+9. Basket recognition (Dec 1, 14 pictures of one run): the tub was read in 4 of 14. The pet bed still reads as a tub in some pictures, and the real tub in bright light (blue 144, purity 0.31) is turned down as pale; no colour limit tried separates the two. Pictures to take: the tub beside the pet bed at three distances in bright light, then `python3 tools/g2_finder_regress.py --compare`.
+10. A held puck filling the jaw view (127 to 154 px wide) is not recognised by the pick's held check, which then says "unsure". Compare the pick ledger's verdicts with `g2verdict` after the next picks before widening that rule.
+11. A `basket goal` command reached the voice loop from outside at 3:47 PM with nobody asking for it (a new session started after a fall); who sent it is not known.
 
 Open question:
 - Why the board starts moves such as `hi`, `pd` and `rest` of its own while G2 lies at rest is not known (most likely its voice module); the command log marks them as not from the Pi. The `up` during the eased moves was the Pi's own bytes aborting them (known limitation 2).
