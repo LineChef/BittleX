@@ -18,6 +18,8 @@ from . import noise_log  # noqa: E402
 from . import command_log  # noqa: E402
 from . import opencat, transitions, motion_events  # noqa: E402
 
+_PROCESS_T0 = time.monotonic()          # when this process (the voice service, a drill) began: the motion events say how long it had run at each stand-up
+
 log = logging.getLogger("g2.link")
 
 # Line prefixes of the firmware's continuous IMU stream (`gP` -> `imu.h`
@@ -684,13 +686,16 @@ class SerialLink:
         """The body's roll and pitch (median of the IMU frames over `seconds`) just after a stand-up, for the motion-event log; None if there were no frames. Never raises."""
         try:
             import math
-            from ..gait.imu_parse import parse_imu_line
+            from ..gait.imu_parse import accel_tilt_from_vertical, parse_imu_accel, parse_imu_line
             if not hasattr(self._ser, "in_waiting"):         # not a real port (a test's fake): a failed read would flag the link as disconnected
                 return None
             was_on = self.imu_print_on
             self._write_pose("gP")
             time.sleep(seconds)
-            rows = [parse_imu_line(x) for x in (self.poll_imu() or [])]
+            lines = list(self.poll_imu() or [])
+            rows = [parse_imu_line(x) for x in lines]
+            grav = [accel_tilt_from_vertical(*a) for a in (parse_imu_accel(x) for x in lines) if a]
+            grav = [g for g in grav if g is not None]
             if not was_on:                                   # the print goes back to how it was: a guard that reads it must not lose it after every stand-up (2026-11-12: every roam turn ran with it off)
                 self._write_pose("gp")
             rows = [r for r in rows if r is not None]
@@ -698,6 +703,7 @@ class SerialLink:
                 return None
             med = lambda v: sorted(v)[len(v) // 2]       # noqa: E731
             return {"roll": round(med([math.degrees(r[0]) for r in rows]), 1), "pitch": round(med([math.degrees(r[1]) for r in rows]), 1), "n": len(rows),
+                    "gravity_tilt": round(med(grav), 1) if grav else None,
                     "samples": [(round(math.degrees(r[0]), 1), round(math.degrees(r[1]), 1)) for r in rows[:8]]}      # every frame's (roll, pitch), so a tilt of -89 / 173 after a stand-up that reached (2026-11-25, no fall recorded) can be told from a real flip
         except Exception:  # noqa: BLE001
             return None
@@ -740,19 +746,22 @@ class SerialLink:
         and not before `min_s`), at an `up` after the first `K` (the skill was aborted and the board's own stand-up was played), or after `cap_s`.
         `min_s` (2026-12-01): the board echoes its completion about 0.9 s after the stand-up is written, long before the rise ends; the leg read that followed 0.6 s later reached the board mid-rise
         and aborted it into the board's own `rc` and `up` (3 of 4 basket sessions' first stand-ups that day, the command log's unanswered `j`). The stand-up passes its planned rise time here.
-        Returns {"trace": [(s, pitch deg, roll deg)], "k_at": [s of each `K`], "interrupted": bool, "ended": "echo" | "interrupted" | "cap", "silent_s": s}. Never raises."""
-        out = {"trace": [], "k_at": [], "interrupted": False, "ended": "cap", "silent_s": 0.0}
+        Returns {"trace": [(s, pitch deg, roll deg)], "gravity_tilt": [(s, degrees from straight up or None)], "k_at": [s of each `K`], "interrupted": bool, "ended": "echo" | "interrupted" | "cap", "silent_s": s}. Never raises."""
+        out = {"trace": [], "gravity_tilt": [], "k_at": [], "interrupted": False, "ended": "cap", "silent_s": 0.0}
         if not hasattr(self._ser, "in_waiting"):             # not a real port (a test's fake): nothing to read
             return out
         t0 = time.monotonic()
         try:
-            from ..gait.imu_parse import parse_imu_line
+            from ..gait.imu_parse import accel_tilt_from_vertical, parse_imu_accel, parse_imu_line
             while time.monotonic() - t0 < cap_s:
                 now = round(time.monotonic() - t0, 2)
                 for line in self.poll_imu():
                     r = parse_imu_line(line)
                     if r is not None:
                         out["trace"].append((now, round(math.degrees(r[1]), 1), round(math.degrees(r[0]), 1)))
+                        acc = parse_imu_accel(line)
+                        g = accel_tilt_from_vertical(*acc) if acc else None
+                        out["gravity_tilt"].append((now, None if g is None else round(g, 1)))      # the tilt from gravity, one per trace frame (the angles flip past 90 degrees on the side)
                 for ln in self.pop_other():
                     s = ln.strip()
                     if s == "K":
@@ -952,6 +961,7 @@ class SerialLink:
         """The eased K stand-up, and one line in the motion events log (link/motion_events.py) for it, whatever happens."""
         ev: dict = {"outcome": "refused"}
         t0 = time.monotonic()
+        wall0 = time.time()
         try:
             ok = self._stand_up_kskill_run(standup, ev)
         except Exception as e:  # noqa: BLE001
@@ -960,8 +970,12 @@ class SerialLink:
         ev["seconds"] = round(time.monotonic() - t0, 1)
         if not ok:
             ev["outcome"] = "refused"
+        wall_rest = ev.pop("wall_rest", None)
         self.last_stand_up = {"t": time.strftime("%H:%M:%S"), "outcome": ev.get("outcome"), "caller": ev.get("caller"), "peak_deg": (ev.get("during") or {}).get("peak_deg"),
-                              "powered_rest_first": ev.get("powered_rest_first")}
+                              "powered_rest_first": ev.get("powered_rest_first"), "peak_gravity_deg": (ev.get("during") or {}).get("peak_gravity_deg"),
+                              "start": ev.get("start"), "servos_off": ev.get("servos_off"), "pack_v": ev.get("pack_v"), "service_up_s": ev.get("service_up_s"),
+                              "wall_start": wall0, "wall_powered_rest": wall_rest, "wall_end": time.time(),
+                              "gravity_tilt": (ev.get("during") or {}).get("gravity_tilt")}      # the fall record copies this: when the rise began and ended, and the tilt through it
         motion_events.write("stand_up", **ev)
         return ok
 
@@ -979,6 +993,7 @@ class SerialLink:
             ev["caller"] = command_log._caller()                            # who asked for the stand-up (the pick-up, the chase, a drill)
             lt = getattr(self, "_last_motion_t", None)
             ev["since_last_command_s"] = None if lt is None else round(time.monotonic() - lt, 1)
+            ev["service_up_s"] = round(time.monotonic() - _PROCESS_T0, 1)      # how long this process has run: the first stand-ups after a service restart are the ones that fell (2026-12-01)
             ev["servos_off"] = bool(self.servos_off)                       # the legs unpowered (after `d`): the board reports the angles it last commanded, not where the legs are
             ev["handled_peak_deg"], ev["handled_frames"] = round(self._still_peak, 1), self._still_frames      # the largest tilt read while he lay since the last command (carried or moved)
             try:
@@ -1050,11 +1065,14 @@ class SerialLink:
                 # wherever they were (5 of 6 first stand-ups of a basket session that day tipped him, 0 of 17 rises right after a powered krest did): the firmware rest drives them there first
                 log.info("stand-up from rest with the servos off: the powered rest first, so the legs are where the rise starts")
                 self._write_pose("krest")
+                ev["wall_rest"] = time.time()
                 time.sleep(POWERED_REST_S)
                 self._write_pose("gb")                       # a skill can switch the gyro balance on
                 self.last_motion_command, self._last_motion_t = "krest", time.monotonic()
                 ev["powered_rest_first"] = POWERED_REST_S
-            motion_events.write("stand_up_start", pose_read=pose, start=last, joints=[int(x) for x in j0[:16]] if j0 else None)      # written BEFORE the rise: a fall in the middle of it still leaves what the board reported (the line above is only written when the stand-up ends)
+            fell_ago = None if self.fall_latched_at is None else round(time.monotonic() - self.fall_latched_at, 1)
+            motion_events.write("stand_up_start", pose_read=pose, start=last, servos_off=bool(self.servos_off), service_up_s=ev.get("service_up_s"), pack_v=ev.get("pack_v"),
+                                fall_latched_s_ago=fell_ago, caller=ev.get("caller"), joints=[int(x) for x in j0[:16]] if j0 else None)      # written BEFORE the rise: a fall in the middle of it still leaves what the board reported (the line above is only written when the stand-up ends)
             lift0, lift1 = None, None
             if last in ("d", "krest", "kzz"):
                 start, lift0, lift1 = standup.rest_pose(), p.get("arm_rest"), p.get("arm_walk")            # the claw is on the floor at rest: its lift eases up with the legs
@@ -1082,7 +1100,9 @@ class SerialLink:
                 time.sleep(0.05)
             heard = self._play_eased(data, "stand-up", float(t["wait_s"]), min_s=float(t["wait_s"]), tilt=True)  # silent for the whole planned rise (its early completion echo does not end it); the tilt read passively (owner, 2026-12-01)
             tr = heard["trace"]
-            ev["during"] = {"trace": [[t_, p_, r_] for t_, p_, r_ in tr], "peak_deg": max((max(abs(p_), abs(r_)) for _t, p_, r_ in tr), default=None)}      # every IMU frame through the rise (5 a second) (a `j` read at 1.5 s cut 6 of 45 rises short into the firmware's own up), the legs polled only after
+            gt = heard.get("gravity_tilt") or []
+            ev["during"] = {"trace": [[t_, p_, r_] for t_, p_, r_ in tr], "peak_deg": max((max(abs(p_), abs(r_)) for _t, p_, r_ in tr), default=None),
+                            "gravity_tilt": [[t_, g_] for t_, g_ in gt], "peak_gravity_deg": max((g_ for _t, g_ in gt if g_ is not None), default=None)}      # every IMU frame through the rise (5 a second) (a `j` read at 1.5 s cut 6 of 45 rises short into the firmware's own up), the legs polled only after
             ev["echo"] = {k: heard[k] for k in ("k_at", "ended", "silent_s", "interrupted")}
             goal = standup.balance_pose()
             waited, reached, jr, silent = heard["silent_s"], False, None, 0
@@ -1118,7 +1138,9 @@ class SerialLink:
             after = max(abs(ta.get("roll") or 0.0), abs(ta.get("pitch") or 0.0))
             if after > STAND_FELL_DEG or (peak > STAND_FELL_DEG and not ta):
                 ev["outcome"] = "fell"
-                log.error("the stand-up tipped him over (tilt %.0f deg after, peak %.0f during)", after, peak)
+                gpk = ev["during"].get("peak_gravity_deg")
+                log.error("the stand-up tipped him over (tilt %.0f deg after, peak %.0f during; from gravity: %s after, %s during)", after, peak,
+                          ta.get("gravity_tilt"), gpk)
                 self.last_motion_command, self._last_motion_t = "kbalance", time.monotonic()
                 self.note_fall(f"stand-up tipped him ({after:.0f} deg)")
                 return True

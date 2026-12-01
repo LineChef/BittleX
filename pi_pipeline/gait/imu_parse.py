@@ -163,6 +163,22 @@ def parse_imu_accel(line):
     return None
 
 
+def accel_tilt_from_vertical(ax, ay, az, *, min_mag=3.0):
+    """The angle in degrees between the body's up axis (+z) and straight up, from the accelerometer alone: 0 level, about 90 on his side, 180 on his back. None when the three numbers are not gravity
+    (their length under `min_mag`, as in free fall) so a caller falls back to the angles. The firmware's roll and pitch flip between 0, +-90 and 180 once the body is past 90 degrees on its side while the
+    accelerometer stays steady (2026-12-01: three falls on one side read a peak of "180" for an actual 109), so a number meant to be READ comes from here (decisions keep their own thresholds)."""
+    mag = math.sqrt(ax * ax + ay * ay + az * az)
+    if mag < min_mag:
+        return None
+    return math.degrees(math.acos(max(-1.0, min(1.0, az / mag))))
+
+
+def body_tilt_deg(roll_deg, pitch_deg, accel=None):
+    """The tilt to REPORT: from gravity when the accelerometer reading is there, else the larger of |roll| and |pitch|."""
+    t = accel_tilt_from_vertical(*accel) if accel else None
+    return t if t is not None else max(abs(roll_deg), abs(pitch_deg))
+
+
 class ImuFeed:
     """Latest-frame holder for the firmware IMU stream.
 

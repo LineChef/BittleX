@@ -25,7 +25,7 @@ def test_a_fall_is_saved_with_the_trace_and_the_side_he_rests_on(tmp_path):
     assert len(rec.saved) == 1
     doc = json.loads(rec.saved[0].read_text())
     s = doc["summary"]
-    assert s["peak_tilt_deg"] >= 109 and s["floor_side_axis"] == "-x"
+    assert s["peak_tilt_deg"] >= 90 and s["peak_tilt_euler_deg"] >= 109 and s["floor_side_axis"] == "-x" and s["tilt_source"] == "gravity"      # the peak is read from gravity; the angles' own is kept beside it
     assert s["first_over_20_s"] is not None and s["first_over_60_s"] is not None and s["tip_from_20_to_60_s"] >= 0
     assert doc["context"]["standing"] is True and doc["columns"][0] == "t_s"
     assert doc["trace"][0][0] < -15.0 and doc["trace"][-1][0] > 7.0          # the lead-in and the settle are both there
@@ -71,3 +71,47 @@ def test_the_stand_guard_records_its_fall(tmp_path, monkeypatch):
     assert len(files) == 1
     doc = json.loads(files[0].read_text())
     assert doc["context"]["last_motion_command"] == "kup" and doc["summary"]["floor_side_axis"] == "-x"
+
+
+def test_a_side_lie_reads_its_real_tilt_not_the_flipping_angles(tmp_path):
+    """2026-12-01: three falls onto the same side logged a peak of 180 degrees; gravity said 109 (pitch flipped between 0, 90 and 180 while the acceleration stayed put)."""
+    rec = FallRecorder(directory=tmp_path, pre_s=5.0, post_s=2.0)
+    t = 0.0
+    for _ in range(25):
+        t += 0.2
+        rec.feed(t, line(1.0, 0.0, az=10.0))
+    rec.trigger(t, 180.0)
+    for pitch in (89.8, 179.6, 0.0, -89.7, 179.5, 0.0, 179.7, 89.7, -179.4, 0.0):      # steady gravity (0.05, -9.4, -3.3), the angles all over the place
+        t += 0.2
+        rec.feed(t, line(-109.4, pitch, ax=0.05, ay=-9.4, az=-3.3))
+    rec.flush()
+    doc = json.loads(rec.saved[0].read_text())
+    s = doc["summary"]
+    assert 108 <= s["peak_tilt_deg"] <= 112 and s["peak_tilt_euler_deg"] >= 179
+    assert doc["columns"][-2:] == ["tilt", "tilt_rate"] and all(len(r) == len(doc["columns"]) for r in doc["trace"])
+    assert doc["context"]["tilt_gravity_deg"] is None or 100 < doc["context"]["tilt_gravity_deg"] < 115 or doc["context"]["tilt_gravity_deg"] < 5   # the last frame before the call was level
+
+
+def test_the_record_names_when_the_stand_up_started_and_when_a_hand_set_him_up(tmp_path):
+    rec = FallRecorder(directory=tmp_path, pre_s=10.0, post_s=5.0, wall=lambda: 1000.0)
+    t = 0.0
+    for _ in range(25):
+        t += 0.2
+        rec.feed(t, line(0.0, 0.0, az=10.0))
+    for roll in (-20.0, -60.0, -109.0):
+        t += 0.2
+        rec.feed(t, line(roll, 0.0, ay=-9.4, az=-3.3))
+    rec.trigger(t, 109.0, last_stand_up={"outcome": "fell", "wall_start": 997.0, "wall_powered_rest": 995.5, "wall_end": 1000.0, "start": "krest"})
+    for _ in range(5):
+        t += 0.2
+        rec.feed(t, line(-109.0, 0.0, ay=-9.4, az=-3.3))
+    t += 0.2
+    rec.feed(t, line(-60.0, 0.0, ay=-14.0, az=-1.0))             # lifted: the acceleration is not gravity's size
+    for _ in range(3):
+        t += 0.2
+        rec.feed(t, line(-2.0, 0.0, az=10.0))                    # upright again
+    rec.flush()
+    doc = json.loads(rec.saved[0].read_text())
+    s = doc["summary"]
+    assert [p["event"] for p in doc["phases"]] == ["powered_rest_start", "stand_up_start", "stand_up_end"]
+    assert s["tip_after_stand_start_s"] is not None and s["first_handled_s"] is not None and s["righted_s"] is not None and s["righted_s"] >= s["first_handled_s"]

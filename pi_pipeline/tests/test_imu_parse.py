@@ -116,3 +116,13 @@ def test_a_yaw_wider_than_its_column_still_parses_the_two_decimal_accel_and_one_
     assert pos is not None and abs(pos[2] - (-17640.5 * 3.141592653589793 / 180)) < 1e-6
     assert parse_imu_line("ICM:  0.05 -0.05 10.02  -12.5   -0.4    0.3") is not None
     assert parse_imu_line("ICM: nonsense") is None
+
+
+def test_accel_tilt_reads_gravity_not_the_flipping_angles():
+    from pi_pipeline.gait.imu_parse import accel_tilt_from_vertical, body_tilt_deg
+    assert accel_tilt_from_vertical(0.0, 0.0, 10.0) == 0.0
+    assert abs(accel_tilt_from_vertical(0.05, -9.4, -3.3) - 109.3) < 0.5          # on his side, past 90: the three 2026-12-01 falls
+    assert abs(accel_tilt_from_vertical(0.0, 0.0, -10.0) - 180.0) < 0.01
+    assert accel_tilt_from_vertical(0.1, 0.1, 0.2) is None                       # free fall: not gravity
+    assert body_tilt_deg(-109.0, 180.0, (0.05, -9.4, -3.3)) < 112                # the angles say 180
+    assert body_tilt_deg(-30.0, 10.0, None) == 30.0                              # no accelerations: the angles

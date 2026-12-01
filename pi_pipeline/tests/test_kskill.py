@@ -741,3 +741,25 @@ def test_the_chase_robot_and_the_basket_pick_return_fell_after_a_fall_on_the_lin
     assert r._link_fell() is False
     lk.fall_count = 1
     assert r._link_fell() is True and r._gate() == "fell" and r._stand_up_from("rest") == "fell"
+
+
+def test_the_silent_wait_keeps_the_tilt_from_gravity_beside_the_angles(monkeypatch):
+    """2026-12-01: three stand-ups rolled onto one side and the angles read 180 (pitch flips past 90 degrees on the side); the gravity tilt says 109 and is kept per frame."""
+    from pi_pipeline.link import serial_link
+    from pi_pipeline.link.serial_link import SerialLink
+    lk = SerialLink("/dev/null")
+
+    class Ser:
+        in_waiting = 0
+    lk._ser = Ser()
+    clock = [0.0]
+    monkeypatch.setattr(serial_link.time, "monotonic", lambda: clock[0])
+    monkeypatch.setattr(serial_link.time, "sleep", lambda s: clock.__setitem__(0, clock[0] + s))
+    frames = {0.0: ["ICM:  0.05 -9.40 -3.30 1000.0  179.7 -109.2"], 0.5: ["ICM:  0.05  0.03 10.04 1000.0    0.4    0.2"]}
+    monkeypatch.setattr(lk, "poll_imu", lambda: frames.pop(round(clock[0], 2), []))
+    monkeypatch.setattr(lk, "pop_other", lambda: [])
+    h = lk._listen_silently(1.0)
+    tilts = [g for _t, g in h["gravity_tilt"]]
+    assert len(h["trace"]) == len(tilts) == 2
+    assert 108 <= tilts[0] <= 111 and tilts[1] < 1.0
+    assert max(abs(p) for _t, p, _r in h["trace"]) >= 179           # the angles' own reading, kept as before

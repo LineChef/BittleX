@@ -67,6 +67,11 @@ def classify(fall: dict | None, liedowns: list[dict], board_lines: list[str]) ->
     if any(e.get("flipped") for e in liedowns):
         e = next(e for e in liedowns if e.get("flipped"))
         return "flipped in a lie-down", f"the lie-down at {e.get('at')} ({e.get('why')}) went to {e.get('peak_deg')} deg; the tilt before it was {e.get('before')}"
+    sm, lsu = fall.get("summary") or {}, (fall.get("context") or {}).get("last_stand_up") or {}
+    tip = sm.get("tip_after_stand_start_s")
+    if lsu.get("outcome") == "fell" or (tip is not None and -1.0 <= tip <= 8.0):
+        return "tipped in the stand-up", (f"the tilt passed 20 deg {tip} s into the stand-up (from {lsu.get('start')}, caller {lsu.get('caller')}, servos off {lsu.get('servos_off')}, powered rest first "
+                                         f"{lsu.get('powered_rest_first')}, pack {lsu.get('pack_v')} V, service up {lsu.get('service_up_s')} s); peak {sm.get('peak_tilt_deg')} deg from gravity")
     if board_lines:
         return "board-initiated", f"{len(board_lines)} 'BiBoard started a move' line(s) in the journal in the last half hour (its voice module, a TV)"
     last = (fall.get("context") or {}).get("last_motion_command") or ""
@@ -92,6 +97,10 @@ def report(fall: dict | None, liedowns: list[dict], sags: list[dict], board_line
     """The printout, as lines."""
     out = rs.summarize_fall(fall)
     t_fall = _when((fall or {}).get("when"))
+    sm = (fall or {}).get("summary") or {}
+    if sm.get("tilt_source"):
+        out += [f"tilt from {sm['tilt_source']}: peak {sm.get('peak_tilt_deg')} deg (angles read {sm.get('peak_tilt_euler_deg')}), fastest {sm.get('peak_tilt_rate_deg_s')} deg/s, "
+                f"tip {sm.get('tip_after_stand_start_s')} s into the stand-up, hand on him at {sm.get('first_handled_s')} s, upright again at {sm.get('righted_s')} s"]
     out += ["lie-downs around it:" if liedowns else "no lie-down events near it (the lie-down log may be off, or the Pi runs older code)"]
     out += [_fmt_event(e, "liedown") for e in liedowns]
     out += ["sags before it:" if sags else "no sag events before it"]

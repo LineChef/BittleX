@@ -2,9 +2,12 @@
 
 The stand guard already reads every IMU frame. This keeps the last `PRE_S` seconds, and when the guard calls a fall it keeps collecting for `POST_S` more seconds (the tip, the settle, the position he
 ends up resting in), then writes `~/.local/share/g2/falls/<date>_<time>.json` (`G2_FALL_DIR` moves it, `G2_FALL_RECORD=off` turns it off). Each file holds:
-  - the trace: seconds from the fall call, roll, pitch, yaw (degrees), the three gyro rates (degrees per second), the three accelerations as printed;
+  - the trace: seconds from the fall call, roll, pitch, yaw (degrees), the three gyro rates (always 0: the stock firmware prints none), the three accelerations as printed, then `tilt` (degrees from
+    straight up, from gravity: the firmware's pitch flips between 0, +-90 and 180 once he is past 90 degrees on his side) and `tilt_rate` (degrees per second, the change of `tilt` between frames);
   - the summary: the peak tilt, when the tilt first passed 20 and 45 degrees, how long the tip took from 20 to 60 degrees, the direction it went (roll and pitch at the peak), the rest position (median of the
     last frames) and the gravity direction there (which side of the body is on the floor);
+  - the phases: when the stand-up before the fall started and ended, in seconds from the fall call (from the link's `last_stand_up`), and `tip_after_stand_start_s`, how long into that stand-up the tilt passed 20 degrees;
+  - the hands: `first_handled_s`, when the acceleration left gravity's size (he was lifted or moved by a hand), and `righted_s`, when the tilt came back under 30 degrees (with no Pi command, a hand or the board);
   - the context: the last motion command, and the commands the Pi sent in the 40 s before (from the command log).
 Never raises: a recorder error is logged and the fall handling goes on.
 """
@@ -17,6 +20,8 @@ import os
 import time
 from collections import deque
 from pathlib import Path
+
+from .imu_parse import accel_tilt_from_vertical, body_tilt_deg
 
 log = logging.getLogger("g2.fall_recorder")
 
@@ -65,15 +70,33 @@ def _median(v: list[float]) -> float:
     return s[len(s) // 2] if s else 0.0
 
 
+GRAVITY_LOW, GRAVITY_HIGH = 7.0, 13.0      # an acceleration length outside this (m/s^2, about 10 at rest) means a hand or a knock moved him
+
+
+def row_tilts(rows: list[list[float]]) -> list[float]:
+    """The tilt of each trace row [t, roll, pitch, yaw, gx, gy, gz, ax, ay, az] from gravity (the angles when the accelerations are not there)."""
+    return [body_tilt_deg(r[1], r[2], (r[7], r[8], r[9]) if len(r) >= 10 else None) for r in rows]
+
+
 def summarize(rows: list[list[float]]) -> dict:
     """The numbers worth reading first, from trace rows [t, roll, pitch, yaw, gx, gy, gz, ax, ay, az]."""
     out: dict = {"frames": len(rows)}
     if not rows:
         return out
-    tilt = [max(abs(r[1]), abs(r[2])) for r in rows]
+    tilt = row_tilts(rows)
+    euler = [max(abs(r[1]), abs(r[2])) for r in rows]
     peak_i = max(range(len(rows)), key=lambda i: tilt[i])
-    out["peak_tilt_deg"] = round(tilt[peak_i], 1)
+    out["peak_tilt_deg"] = round(tilt[peak_i], 1)                                  # from gravity (the angles' own peak is peak_tilt_euler_deg: a side lie reads 180 there)
+    out["peak_tilt_euler_deg"] = round(max(euler), 1)
+    out["tilt_source"] = "gravity" if any(accel_tilt_from_vertical(r[7], r[8], r[9]) is not None for r in rows if len(r) >= 10) else "angles"
     out["roll_at_peak_deg"], out["pitch_at_peak_deg"] = round(rows[peak_i][1], 1), round(rows[peak_i][2], 1)
+    rates = [abs(tilt[i] - tilt[i - 1]) / (rows[i][0] - rows[i - 1][0]) for i in range(1, len(rows)) if rows[i][0] - rows[i - 1][0] >= 0.05]
+    out["peak_tilt_rate_deg_s"] = round(max(rates), 0) if rates else None
+    after = [(r[0], t, r) for r, t in zip(rows, tilt) if r[0] >= 0.0]
+    hand = next((t_ for t_, _t, r in after if len(r) >= 10 and not GRAVITY_LOW <= math.sqrt(r[7] ** 2 + r[8] ** 2 + r[9] ** 2) <= GRAVITY_HIGH), None)
+    out["first_handled_s"] = None if hand is None else round(hand, 2)
+    down = next((t_ for t_, tl, _r in after if tl > 60.0), None)
+    out["righted_s"] = None if down is None else next((round(t_, 2) for t_, tl, _r in after if t_ > down and tl < 30.0), None)
     for name, lim in (("first_over_20_s", 20.0), ("first_over_45_s", 45.0), ("first_over_60_s", 60.0)):
         hit = next((r[0] for r, t in zip(rows, tilt) if t > lim), None)
         out[name] = None if hit is None else round(hit, 2)
@@ -120,11 +143,28 @@ class FallRecorder:
             return
         try:
             ctx = dict(context)
-            ctx["tilt_deg"] = round(float(tilt_deg), 1)
+            ctx["tilt_deg"] = round(float(tilt_deg), 1)                         # the guard's own number, from the angles (a side lie reads 180 there)
+            if self._buf:
+                last = self._buf[-1]
+                g = accel_tilt_from_vertical(last[7], last[8], last[9])
+                ctx["tilt_gravity_deg"] = None if g is None else round(g, 1)    # the same moment from gravity
             ctx["last_motion_command"] = (getattr(self._link, "last_motion_command", "") or "") if self._link is not None else ""
             self._pending = {"t0": now, "until": now + self._post_s, "wall": self._wall(), "context": ctx}
         except Exception:  # noqa: BLE001
             log.debug("fall recorder trigger failed", exc_info=True)
+
+    @staticmethod
+    def _phases(p: dict) -> list[dict]:
+        """The stand-up before the fall as events in seconds from the fall call: [{"event", "t_s"}] (empty when the link kept no stand-up)."""
+        try:
+            lsu = (p["context"] or {}).get("last_stand_up") or {}
+            out = []
+            for key, name in (("wall_start", "stand_up_start"), ("wall_powered_rest", "powered_rest_start"), ("wall_end", "stand_up_end")):
+                if lsu.get(key) is not None:
+                    out.append({"event": name, "t_s": round(float(lsu[key]) - p["wall"], 2)})
+            return sorted(out, key=lambda x: x["t_s"])
+        except Exception:  # noqa: BLE001
+            return []
 
     def flush(self) -> Path | None:
         """Write the pending fall (early, if the guard is stopping). Returns the file, or None."""
@@ -134,11 +174,20 @@ class FallRecorder:
         try:
             t0 = p["t0"]
             rows = [[round(r[0] - t0, 2)] + [round(v, 2) for v in r[1:]] for r in self._buf if r[0] >= t0 - self._pre_s]
+            summary = summarize(rows)
+            tilts = row_tilts(rows)
+            for i, row in enumerate(rows):                       # two more columns: the tilt from gravity and its rate
+                dt = row[0] - rows[i - 1][0] if i else 0.0
+                row.extend([round(tilts[i], 1), round((tilts[i] - tilts[i - 1]) / dt, 0) if i and dt >= 0.05 else 0.0])
+            phases = self._phases(p)
+            a, b = summary.get("first_over_20_s"), next((x["t_s"] for x in phases if x["event"] == "stand_up_start"), None)
+            if phases and a is not None and b is not None:
+                summary["tip_after_stand_start_s"] = round(a - b, 2)     # how long into the rise the tilt passed 20 degrees (the same clock as the trace: the wall clock at the fall call)
             d = self._dir or folder()
             d.mkdir(parents=True, exist_ok=True)
             stamp = time.strftime("%Y%m%d_%H%M%S", time.localtime(p["wall"]))
-            doc = {"when": time.strftime("%Y-%m-%d %H:%M:%S", time.localtime(p["wall"])), "columns": ["t_s", "roll", "pitch", "yaw", "gx", "gy", "gz", "ax", "ay", "az"],
-                   "context": p["context"], "summary": summarize(rows), "commands": _recent_commands(CMD_WINDOW_S + self._post_s, self._wall()), "trace": rows}
+            doc = {"when": time.strftime("%Y-%m-%d %H:%M:%S", time.localtime(p["wall"])), "columns": ["t_s", "roll", "pitch", "yaw", "gx", "gy", "gz", "ax", "ay", "az", "tilt", "tilt_rate"],
+                   "context": p["context"], "phases": phases, "summary": summary, "commands": _recent_commands(CMD_WINDOW_S + self._post_s, self._wall()), "trace": rows}
             path = d / f"{stamp}.json"
             path.write_text(json.dumps(doc) + "\n")
             self.saved.append(path)
