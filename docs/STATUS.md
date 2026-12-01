@@ -173,6 +173,10 @@ The following have not been run on G2:
 - "G2, practise"
 - The spoken goal suggestions and operator overrides
 - The policy walk toward a ball with self-measured pace
+- The fall latch (after a fall every move is refused until a goal session or exploration starts, or "G2, you're back up"), its horn and spoken hint
+- The powered rest before a rise from rest, and the stand-up's tilt trace through the rise
+- Fall recovery and the firmware gyro balance off everywhere, and the board-restart watch (what the board prints at start-up is not captured yet)
+- Room-light logging per session (`python -m pi_pipeline.vision.room_light`)
 - Vision reflexes while walking
 - The full application over a long period
 - The teach tool
@@ -246,6 +250,9 @@ Testing follows a simple rule: collect data from normal runs first, then run a t
 4. Pick-up drill, approach version 2, once more: look at whether the claw still looks busy after each pick, give `g2verdict` after every pick, then compare the ledger's decided-by column and the jaw readings with those verdicts. The retrieval of a puck lying 4 to 6 inches out looped for about three minutes in run 1 (1 inch steps, then the puck lost, back up 4 inches): look at it in this drill.
 5. Two fresh tub pictures at 18 and 20 inches in bright light (set `basket-puck`, `--object tub-blue --pose claw-down`), to extend the claw-down distance fit past 16 inches; then `python3 tools/g2_cal_audit.py refit`.
 6. Mac only, no G2: with the measured small turns in the made-up floor, version 2 picks 65 percent against 72 for version 1 (it plows less and picks less often); decide the approach version from that and the next drill. Still to set from the turn numbers: the line-up's 3 degree tolerance.
+
+7. Falls at the first stand-up of a session (7 of 13 first rises of a session fell in one day's runs, almost none later in a session; the cause is open). Film the next fall and read it against the stand-up's logged tilt (`stand_up` motion event, `during`) with `g2fall`; the fall latch ends the session and refuses every move after it.
+8. After the first real board restart or a fall, check the motion events for `board_restarted` and `fall_cleared`.
 
 Open question:
 - Why the board starts moves such as `hi`, `pd` and `rest` of its own while G2 lies at rest is not known (most likely its voice module); the command log marks them as not from the Pi. The `up` during the eased moves was the Pi's own bytes aborting them (known limitation 2).
