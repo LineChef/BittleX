@@ -132,16 +132,30 @@ DISABLED_SKILLS = frozenset({"khi", "kscrh", "kgdb", "kfiv", "kjpF"})
 
 
 # Fall recovery (user, 2026-10-25: "it doesn't work with this payload"): the scripted self-right, roll-over and drop-recover moves, and the firmware's lifted / dropped reactions.
-# Refused while the fitted attachment's profile has `fall_recovery` false (the arm); every other attachment keeps them.
+# OFF everywhere, all the time (owner, 2026-12-01: "the body tries to flip itself back over but it isn't possible with the pod on his back ... the legs swing like that, they could cause
+# damage ... permanently disabled unless I re-enable them intentionally"). Only `fall_recovery: true` in a profile or G2_FALL_RECOVERY=1 turns it back on; a missing key or an error is off.
+# The firmware's own self-right (`rc`, reaction.h dealWithExceptions) fires only while its gyro balance is on, so fall recovery off also keeps the gyro balance off (gyro_balance_allowed).
 RECOVERY_SKILLS = frozenset({"krc", "krl", "kdropRec", "klifted", "kdropped"})
 
 
 def recovery_off() -> bool:
-    """True when the fitted attachment's profile switches fall recovery off (a missing key means on)."""
+    """True unless fall recovery is switched on by name (`fall_recovery: true` in the fitted attachment's profile, or G2_FALL_RECOVERY=1). Never raises; any error counts as off."""
+    try:
+        from pi_pipeline.attachments import flag_explicit_on
+        return not flag_explicit_on("fall_recovery")
+    except Exception:  # noqa: BLE001
+        return True
+
+
+def gyro_balance_allowed() -> bool:
+    """Whether the firmware gyro balance (`gB`) may be switched on: only with fall recovery switched on by name (the firmware's own `rc` self-right runs whenever the balance is on and the
+    body reads flipped) and the profile's `gyro_balance` not off. THE one rule for every `gB` the Pi writes (SerialLink.send, its raw writes, the attachment start-up). Never raises."""
+    if recovery_off():
+        return False
     try:
         from pi_pipeline.attachments import flag_safe
-        return not flag_safe("fall_recovery")
-    except ImportError:
+        return flag_safe("gyro_balance")
+    except Exception:  # noqa: BLE001
         return False
 
 

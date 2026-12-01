@@ -213,6 +213,8 @@ def test_skills_that_leave_him_down_and_skills_from_a_stand_are_not_ramped(monke
 def _ease_the_picture_poses(monkeypatch):
     monkeypatch.setenv("G2_EASE_PICTURE_POSES", "1")                    # the ramp tests use ksit / kck as examples; the plain default has its own test
     monkeypatch.setenv("G2_POSE_BALANCE", "0")                          # the ramp tests count the commands sent; pose balance has its own test
+    monkeypatch.setenv("G2_FALL_RECOVERY", "1")                         # the ramp tests count the commands sent: with fall recovery off (the default since 2026-12-01) a `gb` follows
+                                                                        # each skill; that rule has its own tests (test_attachments, test_fall_recovery_off_keeps_every_gyro_on_write_off)
 
 
 def test_a_pose_plays_with_gyro_balance_on_but_not_a_stand_rest_or_gait(monkeypatch):

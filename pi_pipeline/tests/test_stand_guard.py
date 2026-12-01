@@ -237,6 +237,7 @@ def test_balance_goes_off_once_a_pose_with_balance_on_is_over():
 
 def test_the_link_counts_commands_that_can_switch_balance_on(monkeypatch):
     from pi_pipeline.tests.test_link import _link_with
+    monkeypatch.setenv("G2_FALL_RECOVERY", "1")              # (with fall recovery off, the default since 2026-12-01, the `gB` goes out as `gb` and cannot switch it on)
     lk = _link_with(b"")
     for c in ("gb", "gP", "d", "i8 30", "gB", "kbalance", "b9 5"):
         lk.send(c, read_reply=False, settle=0.0)

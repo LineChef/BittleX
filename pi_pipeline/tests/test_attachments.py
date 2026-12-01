@@ -238,6 +238,7 @@ def _arm_gyro_off(monkeypatch):
 
 def test_the_arm_turns_every_gB_into_gb(monkeypatch):
     _arm_gyro_off(monkeypatch)
+    monkeypatch.setenv("G2_FALL_RECOVERY", "1")                         # fall recovery switched on by name: the only way the gyro balance may come on (owner, 2026-12-01)
     from pi_pipeline.link.serial_link import SerialLink
 
     class FakeSerial:
@@ -420,15 +421,24 @@ def test_floor_trim_needs_a_saved_gait(tmp_path):
         A.set_floor_trim("arm", "tile", "fl=-0.1", path=str(prof))
 
 
-def test_fall_recovery_is_off_for_the_arm_and_on_everywhere_else(monkeypatch):
-    """User, 2026-10-25: the scripted self-right moves do not work with the claw payload; the serial link refuses them while the arm is fitted."""
+def test_fall_recovery_is_off_everywhere_unless_switched_on_by_name(monkeypatch):
+    """Owner, 2026-12-01: fall recovery off all the time, everywhere, unless re-enabled on purpose (G2_FALL_RECOVERY=1 or `fall_recovery: true` in a profile); with it off the gyro
+    balance stays off too, because the firmware's own rc self-right runs whenever the balance is on (2026-10-25: the arm alone had the scripted moves refused)."""
     from pi_pipeline.link import opencat
-    assert A.flag("fall_recovery", "arm") is False and A.flag("fall_recovery", "head") and A.flag("fall_recovery", "none")
-    for att, refused in (("arm", True), ("head", False), ("none", False)):
+    monkeypatch.delenv("G2_FALL_RECOVERY", raising=False)
+    monkeypatch.delenv("G2_GYRO_BALANCE", raising=False)
+    for att in ("arm", "head", "none"):
         monkeypatch.setenv("G2_ATTACHMENT", att)
+        assert opencat.recovery_off() and not opencat.gyro_balance_allowed(), att
         for tok in opencat.RECOVERY_SKILLS:
-            assert opencat.is_disabled(tok) is refused, (att, tok)
+            assert opencat.is_disabled(tok), (att, tok)
         assert not opencat.is_disabled("kbalance") and not opencat.is_disabled("kwkF")
+    monkeypatch.setenv("G2_FALL_RECOVERY", "1")
+    for att in ("arm", "head", "none"):
+        monkeypatch.setenv("G2_ATTACHMENT", att)
+        assert not opencat.recovery_off() and not any(opencat.is_disabled(t) for t in opencat.RECOVERY_SKILLS), att
+    monkeypatch.setattr(A, "flag_explicit_on", lambda key: (_ for _ in ()).throw(RuntimeError("broken")))
+    assert opencat.recovery_off() and not opencat.gyro_balance_allowed()        # an error counts as off
 
 
 def test_the_arm_stand_up_helpers_do_nothing_for_other_builds_and_the_plain_one_still_works(monkeypatch):
@@ -486,8 +496,10 @@ def test_the_arm_stands_up_rear_legs_first_with_the_front_following_soon_and_kba
 
 def test_with_fall_recovery_off_every_skill_and_every_connect_is_followed_by_gb(monkeypatch):
     """User, 2026-10-25: the firmware turns its gyro assist on with a skill (and on a restart), and with it on it keeps trying its own self-right after a fall, which shakes the Pi plug
-    loose. The arm's link sends `gb` right after each skill and after connecting; the other attachments send nothing extra."""
+    loose. Since 2026-12-01 (owner: fall recovery off everywhere) every attachment's link sends `gb` right after each skill; with fall recovery switched on by name and the
+    balance allowed, nothing extra."""
     _arm_gyro_off(monkeypatch)
+    monkeypatch.delenv("G2_FALL_RECOVERY", raising=False)
     from pi_pipeline.link.serial_link import SerialLink
 
     class FakeSerial:
@@ -502,8 +514,9 @@ def test_with_fall_recovery_off_every_skill_and_every_connect_is_followed_by_gb(
             pass
         def close(self):
             pass
-    for att, extra in (("arm", True), ("head", False), ("none", False)):
+    for att, extra, recovery in (("arm", True, "0"), ("head", True, "0"), ("none", True, "0"), ("arm", True, "1"), ("head", False, "1"), ("none", False, "1")):
         monkeypatch.setenv("G2_ATTACHMENT", att)
+        monkeypatch.setenv("G2_FALL_RECOVERY", recovery)
         lk = SerialLink("/dev/null")
         lk._ser = FakeSerial()
         lk._ease_transition = lambda c: None
@@ -648,6 +661,7 @@ def test_the_arm_runs_with_the_gyro_balance_on_when_asked_for_one_run(monkeypatc
     from pi_pipeline.link.serial_link import SerialLink
     monkeypatch.setenv("G2_ATTACHMENT", "arm")
     monkeypatch.setenv("G2_GYRO_BALANCE", "1")
+    monkeypatch.setenv("G2_FALL_RECOVERY", "1")                         # fall recovery switched on by name: the only way the gyro balance may come on (owner, 2026-12-01)
     sent = []
 
     class Arm:
@@ -691,6 +705,7 @@ def test_the_stand_up_ramp_runs_with_the_gyro_balance_off_and_turns_it_on_after(
     from pi_pipeline.link.serial_link import SerialLink
     monkeypatch.setenv("G2_ATTACHMENT", "arm")
     monkeypatch.setenv("G2_GYRO_BALANCE", "1")                          # on for this run (it is off by default)
+    monkeypatch.setenv("G2_FALL_RECOVERY", "1")                         # fall recovery switched on by name: the only way the gyro balance may come on (owner, 2026-12-01)
     monkeypatch.setenv("G2_STAND_ATT_KSKILL", "0")                      # (the attention-pose stand-up is the board-played K skill by default since 2026-11-08: this tests the Pi-streamed one)
     out = []
     lk = SerialLink("/dev/null")
@@ -728,6 +743,7 @@ def test_gyro_gaits_switches_the_gyro_on_just_before_a_gait_and_never_around_pos
     from pi_pipeline.link.serial_link import SerialLink
     monkeypatch.setenv("G2_ATTACHMENT", "arm")
     monkeypatch.setenv("G2_GYRO_BALANCE", "0")                          # the gait-only mode is for a profile that runs with the gyro off
+    monkeypatch.setenv("G2_FALL_RECOVERY", "1")                         # fall recovery switched on by name: the only way the gyro balance may come on (owner, 2026-12-01)
     monkeypatch.setattr(serial_link.time, "sleep", lambda s: None)
     monkeypatch.setattr(SerialLink, "is_connected", property(lambda self: True))
 
@@ -756,10 +772,11 @@ def test_gyro_gaits_switches_the_gyro_on_just_before_a_gait_and_never_around_pos
     assert on[on.index("kbalance") - 1] == "kwkR" and "gB" not in on[on.index("kbalance"):on.index("kwkF") - 1]      # not before the stop or the attention pose
 
 
-def test_the_arm_does_not_ask_the_firmware_at_start_and_leaves_the_gyro_on_unless_the_profile_says_off(monkeypatch):
+def test_the_arm_does_not_ask_the_firmware_at_start_and_turns_the_gyro_off_unless_recovery_is_on(monkeypatch):
     monkeypatch.setenv("G2_ATTACHMENT", "arm")
     monkeypatch.delenv("G2_FIRMWARE_CHECK", raising=False)
     monkeypatch.delenv("G2_GYRO_BALANCE", raising=False)
+    monkeypatch.delenv("G2_FALL_RECOVERY", raising=False)
     sent = []
 
     class Silent:                                  # a BiBoard that is off: it never answers
@@ -767,7 +784,11 @@ def test_the_arm_does_not_ask_the_firmware_at_start_and_leaves_the_gyro_on_unles
             sent.append(cmd)
             return ""
     assert A.startup_check(Silent()) is True       # the stored attachment is trusted: no `?`, no wait, the skills stay
-    assert "?" not in sent and "gb" not in sent    # the firmware default (gyro balance on) is left alone
+    assert "?" not in sent and sent[-1] == "gb"    # fall recovery off (owner, 2026-12-01): the firmware boots with the balance on, so it goes off at start
+    sent.clear()
+    monkeypatch.setenv("G2_FALL_RECOVERY", "1")    # switched on by name: the firmware default (gyro balance on) is left alone
+    assert A.startup_check(Silent()) is True
+    assert "?" not in sent and "gb" not in sent
     sent.clear()
     monkeypatch.setenv("G2_GYRO_BALANCE", "0")     # a run with the gyro off turns it off at start, as before
     assert A.startup_check(Silent()) is True
@@ -891,3 +912,63 @@ def test_write_raw_goes_straight_to_the_port_and_starts_no_silence(monkeypatch):
     lk._ser = None
     with pytest.raises(RuntimeError):
         lk.write_raw(b"x")
+
+
+def test_fall_recovery_off_keeps_every_gyro_on_write_off(monkeypatch):
+    """Owner, 2026-12-01: fall recovery off all the time, everywhere. The firmware's own rc self-right runs whenever its gyro balance is on, so every way the Pi could switch it on
+    (`send`, the link's raw pose writes, the stand-up) writes `gb` instead, and no module outside the link writes a raw `gB` past it."""
+    import pathlib
+    import re
+    from pi_pipeline.link.serial_link import SerialLink
+    monkeypatch.delenv("G2_FALL_RECOVERY", raising=False)
+    monkeypatch.setenv("G2_GYRO_BALANCE", "1")                          # even the balance asked for by name stays off
+    out = []
+
+    class FakeSerial:
+        is_open = True
+        def write(self, b):
+            out.append(b.decode().strip())
+        def flush(self):
+            pass
+    lk = SerialLink("/dev/null")
+    lk._ser = FakeSerial()
+    monkeypatch.setattr(SerialLink, "is_connected", property(lambda self: True))
+    lk.send("gB", read_reply=False, settle=0.0)
+    lk._write_pose("gB")
+    assert out == ["gb", "gb"] and lk.gyro_state == "off"
+    root = pathlib.Path(__file__).resolve().parents[1]
+    raw = re.compile(r"""(_ser\.write|write_raw)\(\s*b?["']gB""")
+    hits = [f"{p.relative_to(root)}:{i}" for p in root.rglob("*.py") if ".venv" not in p.parts and "tests" not in p.parts
+            for i, line in enumerate(p.read_text(errors="ignore").splitlines(), 1) if raw.search(line) and not p.name == "serial_link.py"]
+    assert not hits, hits
+
+
+def test_the_stand_up_records_the_tilt_through_the_rise(monkeypatch):
+    """Owner, 2026-12-01: he falls mid-rise; the stand-up turns the IMU print on BEFORE the skill, reads the frames passively and writes them to its motion event (`during`)."""
+    from pi_pipeline.gait import standup
+    from pi_pipeline.link import kskill
+    from pi_pipeline.link.serial_link import SerialLink
+    monkeypatch.setenv("G2_ATTACHMENT", "arm")
+    events = []
+    monkeypatch.setattr(__import__("pi_pipeline.link.motion_events", fromlist=["x"]), "write", lambda kind, **kw: events.append((kind, kw)))
+    lk = SerialLink("/dev/null")
+    seen = {}
+
+    def play(data, kind, cap_s, *, tilt=False, min_s=0.0):
+        seen.update(kind=kind, tilt=tilt, min_s=min_s)
+        return {"trace": [(0.1, 1.0, -1.0), (0.7, 20.0, -5.0), (1.3, 80.0, -40.0)], "k_at": [0.1, 0.9], "interrupted": False, "ended": "echo", "silent_s": 3.4}
+    monkeypatch.setattr(lk, "_play_eased", play)
+    monkeypatch.setattr(lk, "_write_pose", lambda c: None)
+    monkeypatch.setattr(lk, "_tilt_after_stand", lambda: None)
+    stand = standup._poses()["balance_urdf_deg"]
+    j = [0] * 16
+    for k in range(8):
+        j[kskill.URDF_TO_SERVO[k]] = stand[k]
+    monkeypatch.setattr(kskill, "read_joints", lambda link, **kw: j)
+    lk.last_motion_command = "krest"
+    lk._last_motion_t = __import__("time").monotonic()
+    monkeypatch.setattr(kskill, "classify_start", lambda jr, s: "rest")
+    assert lk._stand_up_kskill(standup) is True
+    assert seen["kind"] == "stand-up" and seen["tilt"] is True and seen["min_s"] >= 3.0
+    ev = [kw for kind, kw in events if kind == "stand_up"]
+    assert ev and ev[-1]["during"]["peak_deg"] == 80.0 and len(ev[-1]["during"]["trace"]) == 3

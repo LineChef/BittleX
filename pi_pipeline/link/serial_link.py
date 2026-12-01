@@ -249,7 +249,7 @@ class SerialLink:
                     threading.Thread(target=lambda: (audio_gate.wait_idle(2.0), self.send(command, read_reply=False, settle=settle, _deferred=True)), name="beep-wait", daemon=True).start()
                     return ""
                 audio_gate.note_beep(audio_gate.beep_seconds(command))
-            if gyro_gaits_on() and command[:1] == "k" and command.strip() not in transitions.STOP_SKILLS and transitions.kind(command.strip()) == "gait":
+            if gyro_gaits_on() and not opencat.recovery_off() and command[:1] == "k" and command.strip() not in transitions.STOP_SKILLS and transitions.kind(command.strip()) == "gait":
                 self._ser.write(b"gB\n")                 # the gyro balance on for a gait only (G2_GYRO_GAITS=1; user, 2026-11-08). The stop `kbalance` is followed by `gb` as before, so it is never on in the attention / sit poses,
                 self._ser.flush()                         # where the board took a pose for a fall and started its own rc / up (the flip of 2026-11-08)
                 time.sleep(GYRO_GAIT_GAP_S)               # a toggle right next to a gait token stopped the walk once (2026-10-25): leave a gap
@@ -356,11 +356,7 @@ class SerialLink:
 
     @staticmethod
     def _gyro_allowed() -> bool:
-        try:
-            from pi_pipeline.attachments import flag_safe
-        except ImportError:
-            return True
-        return flag_safe("gyro_balance")
+        return opencat.gyro_balance_allowed()          # off unless fall recovery is switched on by name (owner, 2026-12-01: the firmware's rc self-right runs whenever the balance is on)
 
     _ramping = False
     _stand_refused = False                        # set when the eased stand-up could not run: send() then drops the command that asked for it
@@ -465,6 +461,8 @@ class SerialLink:
     imu_print_on = False                          # whether the board's IMU print is on, from the last `gP` / `gp` sent (link/imu_print.py puts it back after a read that needs it off)
 
     def _write_pose(self, command: str) -> None:
+        if command.strip() == "gB" and not self._gyro_allowed():
+            command = "gb"                                  # every raw gyro-on write obeys the one rule too (fall recovery off keeps the balance off: the firmware's rc self-right needs it on)
         self._ser.write((command + "\n").encode("ascii"))
         self._ser.flush()
         if command.strip() in ("gP", "gp"):
@@ -495,7 +493,7 @@ class SerialLink:
         With the gyro balance allowed (the arm since 2026-11-08) it is turned off for the ramp, which the firmware's 5 Hz balance loop fights (2026-10-18: the legs slipped), and on again once he is up."""
         try:
             from pi_pipeline.attachments import flag_explicit_on
-            gyro = flag_explicit_on("gyro_balance")      # only where the gyro balance is switched on by name (the arm); the stock robot's stand-up is unchanged
+            gyro = flag_explicit_on("gyro_balance") and self._gyro_allowed()      # only where the gyro balance is switched on by name (the arm) and allowed (fall recovery on by name)
         except ImportError:
             gyro = False
         if gyro:
@@ -907,12 +905,17 @@ class SerialLink:
             t = kskill.tuning(from_attention=(last == "kcalib"))
             data = kskill.message(kskill.stand_payload(start, standup.balance_pose(), lift0, lift1, steps=t["steps"], speed_raw=t["speed"], delay_raw=t["delay"], speeds=t["speeds"], front_start=t["front_start"], rear_end=t["rear_end"], rear_hold=t["rear_hold"]))
             from pi_pipeline.attachments import flag_explicit_on
-            keep_on = flag_explicit_on("gyro_balance")             # the gyro balance is on for the whole run (G2_GYRO_BALANCE=1): leave it
-            gyro = keep_on or motion_feel.get("STAND_GYRO") >= 1     # on while the board plays the rise (the gyro-on stand-up was 10 of 10)
+            allowed = self._gyro_allowed()                         # off unless fall recovery is switched on by name (owner, 2026-12-01)
+            keep_on = flag_explicit_on("gyro_balance") and allowed   # the gyro balance is on for the whole run (G2_GYRO_BALANCE=1): leave it
+            gyro = allowed and (keep_on or motion_feel.get("STAND_GYRO") >= 1)     # on while the board plays the rise only where allowed (2026-12-01: 4 of 5 gyro-on rises that day met the board's rc, 0 of 7 gyro-off)
             if gyro:
                 self._write_pose("gB")
                 time.sleep(0.05)
-            heard = self._play_eased(data, "stand-up", float(t["wait_s"]), min_s=float(t["wait_s"]))  # silent for the whole planned rise (its early completion echo does not end it, 2026-12-01) while the board plays the rise (a `j` read at 1.5 s cut 6 of 45 rises short into the firmware's own up), the legs polled only after
+            elif self.gyro_state != "off":
+                self._write_pose("gb")                             # make sure it is off before the rise (the firmware boots with it on; a skill can switch it on)
+                time.sleep(0.05)
+            heard = self._play_eased(data, "stand-up", float(t["wait_s"]), min_s=float(t["wait_s"]), tilt=True)  # silent for the whole planned rise (its early completion echo does not end it); the tilt read passively (owner, 2026-12-01)
+            ev["during"] = self._trace_summary(heard["trace"])     # the body's tilt through the rise, about one frame in 0.5 s, and its peak (where in the rise a fall starts) (a `j` read at 1.5 s cut 6 of 45 rises short into the firmware's own up), the legs polled only after
             ev["echo"] = {k: heard[k] for k in ("k_at", "ended", "silent_s", "interrupted")}
             goal = standup.balance_pose()
             waited, reached, jr, silent = heard["silent_s"], False, None, 0

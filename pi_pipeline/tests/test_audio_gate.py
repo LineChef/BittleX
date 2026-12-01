@@ -65,6 +65,7 @@ def test_beeps_and_speech_wait_for_each_other(monkeypatch):
 
 def test_the_serial_link_never_blocks_for_a_beep_it_defers_it_from_a_thread_when_speech_is_playing(monkeypatch):
     """2026-10-10: a wait inside link.send held the shared serial lock, starved the walk loop of IMU frames and G2 stopped walking."""
+    monkeypatch.setenv("G2_FALL_RECOVERY", "1")              # (this counts the writes: with fall recovery off a `gb` follows the skill)
     import threading as th
     import pi_pipeline.voice.audio_gate as g
     from pi_pipeline.link.serial_link import SerialLink

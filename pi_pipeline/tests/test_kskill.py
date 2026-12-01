@@ -173,14 +173,16 @@ def _arm_link(monkeypatch, wrote, *, reached=True):
 
 
 def test_the_eased_stand_up_runs_from_rest_sit_and_the_attention_pose(monkeypatch):
-    """Owner, 2026-11-08, a hard rule: every stand-up is the eased K stand-up. From rest, a sit and the attention pose; the gyro on for the rise and off right after."""
+    """Owner, 2026-11-08, a hard rule: every stand-up is the eased K stand-up. From rest, a sit and the attention pose; the gyro balance off for the rise (fall recovery off, owner 2026-12-01)."""
     wrote = []
     lk = _arm_link(monkeypatch, wrote)
+    monkeypatch.delenv("G2_FALL_RECOVERY", raising=False)
     for last, lift_in_first in (("krest", True), ("ksit", False), ("kcalib", False)):
         wrote.clear()
+        lk.gyro_state = "unknown"
         lk.last_motion_command = last
         assert lk._stand_up_kskill(standup) is True
-        assert wrote[0].strip() == b"gB" and wrote[-1].strip() == b"gb"                  # gyro on for the rise, off right after
+        assert b"gB" not in [w.strip() for w in wrote] and wrote[0].strip() == b"gb"     # never on; made sure it is off before the rise
         k = _k_message(wrote)
         assert k[:1] == b"K" and k[-1:] == b"~" and b"~" not in k[1:-1]
         first = [b - 256 if b > 127 else b for b in k[8:8 + 20]]
@@ -572,14 +574,24 @@ def test_an_eased_skill_is_logged_as_the_pis_own_move(monkeypatch, tmp_path):
     assert command_log.foreign_skill("up") is False                                                  # the board's echo right after it is not a move it started itself
 
 
-def test_with_the_gyro_on_by_default_the_rise_does_not_turn_it_off_afterwards(monkeypatch):
-    """2026-11-20: the firmware default (gyro balance on) everywhere except a learned walk: the eased stand-up plays with it on and leaves it on."""
+def test_the_rise_turns_the_gyro_on_only_with_fall_recovery_switched_on_by_name(monkeypatch):
+    """Owner, 2026-12-01: fall recovery off everywhere; the firmware's rc self-right runs whenever the gyro balance is on, so the rise never turns it on unless recovery is re-enabled on purpose.
+    With G2_FALL_RECOVERY=1 and the balance switched on by name the 2026-11-20 behavior comes back: the rise plays with it on and leaves it on."""
     wrote = []
     lk = _arm_link(monkeypatch, wrote)
     monkeypatch.delenv("G2_GYRO_BALANCE", raising=False)
+    monkeypatch.delenv("G2_FALL_RECOVERY", raising=False)
+    monkeypatch.setenv("G2_STAND_GYRO", "1")                                                    # even asked for: refused without fall recovery
     lk.last_motion_command = "krest"
     assert lk._stand_up_kskill(standup) is True
-    assert b"gb" not in [w.strip() for w in wrote]
+    assert b"gB" not in [w.strip() for w in wrote]
+    wrote.clear()
+    monkeypatch.setenv("G2_FALL_RECOVERY", "1")
+    monkeypatch.setenv("G2_GYRO_BALANCE", "1")
+    lk.last_motion_command = "krest"
+    assert lk._stand_up_kskill(standup) is True
+    ws = [w.strip() for w in wrote]
+    assert ws[0] == b"gB" and b"gb" not in ws
 
 
 def _legs_at(urdf):

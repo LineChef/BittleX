@@ -290,6 +290,15 @@ def flag_explicit_on(key: str) -> bool:
         return False
 
 
+def _gyro_balance_allowed() -> bool:
+    """link/opencat.gyro_balance_allowed (the one rule: off unless fall recovery is switched on by name). Never raises; an error counts as not allowed."""
+    try:
+        from ..link import opencat
+        return opencat.gyro_balance_allowed()
+    except Exception:  # noqa: BLE001
+        return False
+
+
 def flag_safe(key: str) -> bool:
     """`flag` for the gait and link code, which must never fail on it: any error logs and counts as on (the behaviour from before profiles had switches)."""
     try:
@@ -405,8 +414,8 @@ def startup_check(link) -> bool | None:
         return None
     if not flag("firmware_check", att):                # the fitted attachment is stored (`g2attach`), so the firmware is not asked at every start (owner, 2026-11-12: the arm is the permanent build; the ask took 1 s with the board on and 7 s, then switched the arm's skills off, with it off). `G2_FIRMWARE_CHECK=1` asks anyway.
         log.info("attachment %s: firmware check skipped (profile; G2_FIRMWARE_CHECK=1 runs it)", att)
-        if not flag("gyro_balance", att):
-            link.send("gb", read_reply=False, settle=0.0)              # the firmware boots with its gyro balance on; this attachment runs with it off (the same as after a passed check)
+        if not _gyro_balance_allowed():
+            link.send("gb", read_reply=False, settle=0.0)              # the firmware boots with its gyro balance on; it runs with it off (fall recovery off, owner 2026-12-01; the same as after a passed check)
             log.info("attachment %s: firmware gyro balance off (profile)", att)
         return True
     try:
@@ -425,8 +434,8 @@ def startup_check(link) -> bool | None:
     ok, msg = check_firmware(banner, att)
     if ok:
         log.info("attachment %s: %s", att, msg)
-        if not flag("gyro_balance", att):
-            link.send("gb", read_reply=False, settle=0.0)          # the firmware boots with its gyro balance on; this attachment runs with it off
+        if not _gyro_balance_allowed():
+            link.send("gb", read_reply=False, settle=0.0)          # the firmware boots with its gyro balance on; it runs with it off (fall recovery off, owner 2026-12-01)
             log.info("attachment %s: firmware gyro balance off (profile)", att)
         return True
     from ..voice import skills
