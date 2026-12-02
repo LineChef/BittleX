@@ -963,12 +963,12 @@ class VoiceLoop:
             if cmd == "recap_query":
                 reply = recap_text(ExperienceLog().latest() or {})
             else:
-                from ..reflection.reflect import experience_notes
+                from ..reflection.recap import learned_notes
                 try:
-                    notes = experience_notes(self._memory.store)[:3] if self._memory else []
+                    notes = learned_notes(self._memory.store) if self._memory else []
                 except Exception:  # noqa: BLE001
                     notes = []
-                reply = (" ".join(n if n.endswith((".", "!", "?")) else n + "." for n in notes)) if notes else "I haven't learned anything new from my explorations yet."
+                reply = (" ".join(n if n.endswith((".", "!", "?")) else n + "." for n in notes)) if notes else "I haven't learned anything new yet."
             self._cue.set("speaking")
             self._speak(reply)
             self._set_session()

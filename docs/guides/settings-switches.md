@@ -57,9 +57,8 @@ Exploration and walls
 - `G2_HIT_WALL`: Default: on; What it does: `0` turns off the hit-a-wall sequence
 - `G2_WALL_DRYRUN`: Default: on; What it does: `0` turns off the wall estimator and its log entirely
 - `G2_PLACE_LOG`: Default: on; What it does: `0` stops the place-memory record of survey stops (`place_stops.jsonl` beside the exploration pictures)
-- `G2_REFLECT`: Default: `dry`; What it does: Reflection on his own experience (one Claude call per new exploration session): `off`; `dry` logs the notes it WOULD save to `~/.local/share/g2/reflections_dry.jsonl`; `on` saves them as facts (source "experience")
 - `G2_EXPERIENCES`: Default: `~/.local/share/g2/experiences.jsonl`; What it does: Where the per-session exploration recaps are kept (on the Pi)
-- `G2_MEMORY_CALL_LOG`: Default: `~/.local/share/g2/memory_calls.jsonl`; What it does: The record of every memory-processing call (tidy-up and reflection): `python -m pi_pipeline.memory calls [--days N]`
+- `G2_MEMORY_CALL_LOG`: Default: `~/.local/share/g2/memory_calls.jsonl`; What it does: The record of every memory-processing call (the memory tidy-up): `python -m pi_pipeline.memory calls [--days N]`
 - `XIAOZHI_MCP_ENDPOINT`: Default: unset; What it does: The AI head agent's secret MCP access-point address (`wss://…`), from the xiaozhi.me console. Only in the Pi's `.env`, never in chat, logs or the repo. `python -m pi_pipeline.head` connects to it and offers the head's model a few harmless tools
 - `G2_WALL_LOOK_SLOW_S`: Default: 6; What it does: the look interval when no wall was seen within 40 in in the last 20 s (3 s otherwise)
 - `G2_INTEREST_EVERY_S`: Default: 3 with steering, else 10; What it does: the look interval (overrides the above)

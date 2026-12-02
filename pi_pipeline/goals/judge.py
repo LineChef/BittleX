@@ -211,6 +211,8 @@ class Judge:
     def _stage_score(self, name: str, outcome: Outcome):
         stage = self.stage_of.get(name)
         stages = getattr(outcome, "stages", None)
+        if stages is None and outcome.fell:
+            return None                                                         # a fall with no stage record: nothing shows which setting it came at, so it is no evidence about any (2026-12-01)
         if stage is None or stages is None:
             return outcome.score
         return stages.get(stage)

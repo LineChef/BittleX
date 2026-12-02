@@ -248,15 +248,6 @@ def main() -> None:
                 lambda: memory.recency()[0], idle_s=settings.consolidate_idle_s,
                 min_interval_s=settings.consolidate_min_interval_s, gate=call_gate).start()
 
-        watcher_r = None
-        if memory and settings.consolidate and settings.anthropic_api_key and settings.reflect in ("dry", "on"):
-            from ..memory.consolidate import ConsolidationWatcher, make_llm
-            from ..reflection.reflect import ExperienceReflector
-            from .usage import UsageTracker
-            watcher_r = ConsolidationWatcher(
-                ExperienceReflector(memory.store, make_llm(settings, "reflect"), mode=settings.reflect, usage=UsageTracker(settings.usage_path) if settings.usage_path else None),
-                lambda: memory.recency()[0], idle_s=settings.consolidate_idle_s, min_interval_s=settings.consolidate_min_interval_s, gate=call_gate, kind="reflection").start()      # level 2: his own experience, one call per new session
-
         wake = make_wake_word(
             "vosk" if use_wake else "none",
             vosk_model_path=settings.vosk_model_path,
@@ -278,8 +269,6 @@ def main() -> None:
             # landed inside the command window (2026-10-08). Readings are taken before each walk and on the slow backstop timer instead.
             if watcher_c and kw.get("told_sleep"):
                 watcher_c.nudge()
-            if watcher_r and kw.get("told_sleep"):
-                watcher_r.nudge()
             if kw.get("arm_goal") and args.actuator == "serial":                       # "G2, ball goal"
                 from ..goals import inprocess as _goals_inprocess
                 ok, why = _goals_inprocess.ready(lend, kw["arm_goal"])
@@ -399,8 +388,6 @@ def main() -> None:
                 camera.close()
             if watcher_c:
                 watcher_c.stop()
-            if watcher_r:
-                watcher_r.stop()
             if link is not None:
                 link.close()
             if stop_pi_watch:

@@ -37,7 +37,7 @@ Remembering
 - Lasting facts: State: Working; Notes: G2 saves facts worth keeping, such as names and preferences.
 - Recall of past conversations: State: Working; Notes: Before each reply, G2 looks up older exchanges related to what was just said.
 - Tidying: State: Working; Notes: When idle, G2 merges duplicate facts and drops trivial ones.
-- Reflection on a session: State: Parked; Notes: A short recap is written after each session. A deeper reflection step is switched off.
+- Reflection on a session: State: Parked; Notes: A short recap is written after each session. The idle-time reflection step is retired; "what have you learned" reads the goal lessons.
 
 Seeing
 ------

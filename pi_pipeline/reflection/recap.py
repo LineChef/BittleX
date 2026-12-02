@@ -189,3 +189,11 @@ class ExperienceLog:
 
     def after(self, last_id: int) -> list[dict]:
         return [r for r in self.read() if int(r.get("id", 0)) > last_id]
+
+
+LEARNED_SOURCES = ("goal_lesson", "experience")        # facts G2 wrote about what worked for him: the goal learner's lessons (and any older reflection notes)
+
+
+def learned_notes(store, limit: int = 3) -> list[str]:
+    """What "what have you learned?" reads out: the newest goal lessons (and any older experience notes) from memory, no API call."""
+    return [f["fact"] for f in store.list_facts() if f["source"] in LEARNED_SOURCES][:limit]

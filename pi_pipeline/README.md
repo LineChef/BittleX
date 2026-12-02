@@ -24,7 +24,7 @@ Packages
 - [`voice/`](voice/README.md): What it does: Wake word, speech to text, Claude, text to speech; `perform_skill` and `remember` tools; local spoken commands; sounds; README: yes
 - [`memory/`](memory/README.md): What it does: SQLite exchange log (BM25 search) and facts G2 saves himself; consolidation; review UI; README: yes
 - [`personality/`](personality/README.md): What it does: Composable traits that shape the Claude prompt, the behavior knobs and the cues; README: yes
-- [`reflection/`](reflection/README.md): What it does: Session recaps and the idle-time reflection notes; README: yes
+- [`reflection/`](reflection/README.md): What it does: Session recaps and the local answers about what he did and learned; README: yes
 
 ### Autonomy
 

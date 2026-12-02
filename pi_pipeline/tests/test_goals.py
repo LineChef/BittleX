@@ -136,8 +136,20 @@ def test_a_fall_while_trying_a_value_bans_it_and_goes_back_to_the_best():
         j.update(n, oc("hit", 0.9, True), BASE)                                                        # a = 3 has a record
     j.update(3, oc("bad", 0.2), BASE)
     j.state["focus"] = "a"
-    d = j.update(4, Outcome("fell", 0.0, False, "I fell"), dict(BASE, a=2.0))
+    fell = Outcome("fell", 0.0, False, "I fell")
+    fell.stages = {"search": 0.5}                                                                       # no stage_of: the knob has no stage of its own, a record of stages is what says the attempt got going
+    d = j.update(4, fell, dict(BASE, a=2.0))
     assert d[0].action == "undo" and j.settings(BASE)["a"] == 3.0 and j._banned("a", 2.0)
+
+
+def test_a_fall_with_no_stage_record_is_no_evidence_about_any_setting():
+    j = J()
+    j.begin_session(BASE)
+    for n in (1, 2):
+        j.update(n, oc("hit", 0.9, True), BASE)
+    j.state["focus"] = "a"
+    d = j.update(3, Outcome("fell", 0.0, False, "I fell"), dict(BASE, a=2.0))
+    assert not any(x.action == "undo" for x in d) and not j._banned("a", 2.0) and j.record("a", 2.0) is None
 
 
 def test_a_fall_before_the_knobs_stage_bans_nothing():

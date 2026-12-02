@@ -51,7 +51,6 @@ def main() -> None:
     p_unpin = sub.add_parser("unpin"); p_unpin.add_argument("id", type=int)
     p_si = sub.add_parser("sightings"); p_si.add_argument("n", type=int, nargs="?", default=10)
     p_co = sub.add_parser("consolidate"); p_co.add_argument("--apply", action="store_true")
-    p_rf = sub.add_parser("reflect"); p_rf.add_argument("--apply", action="store_true")
     sub.add_parser("recaps")
     p_ca = sub.add_parser("calls"); p_ca.add_argument("--days", type=float, default=7)
     sub.add_parser("usage")
@@ -102,21 +101,6 @@ def main() -> None:
         print(_json.dumps(out, indent=2, default=str))
         if out.get("ok") and not out.get("applied"):
             print("  (dry run: nothing changed; add --apply to do it)")
-
-    elif args.cmd == "reflect":
-        import json as _json
-
-        from ..reflection.reflect import ExperienceReflector
-        from ..voice.usage import UsageTracker
-        from .consolidate import make_llm
-        rf = ExperienceReflector(Store(db), make_llm(settings, "reflect"), mode=settings.reflect if settings.reflect in ("dry", "on") else "dry",
-                                 usage=UsageTracker(settings.usage_path) if settings.usage_path else None)
-        out = rf.run(apply=args.apply, force=args.apply)
-        from .call_log import log_call
-        log_call("reflection", "called" if out.get("ok") else "failed", mode="cli", applied=out.get("applied"))
-        print(_json.dumps(out, indent=2, default=str))
-        if out.get("ok") and not out.get("applied"):
-            print("  (dry run: nothing saved; add --apply to save the notes)")
 
     elif args.cmd == "calls":
         from .call_log import summary

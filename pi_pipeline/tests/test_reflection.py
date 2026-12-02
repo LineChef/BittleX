@@ -4,8 +4,7 @@ import time
 
 from pi_pipeline.memory.consolidate import ConsolidationWatcher
 from pi_pipeline.memory.store import Store
-from pi_pipeline.reflection.recap import ExperienceLog, SessionTally, build_recap, recap_text
-from pi_pipeline.reflection.reflect import ExperienceReflector, experience_notes, validate_notes
+from pi_pipeline.reflection.recap import ExperienceLog, SessionTally, build_recap, learned_notes, recap_text
 from pi_pipeline.voice.commands import match_local_command
 
 
@@ -52,66 +51,12 @@ def test_recaps_are_numbered_and_read_back(tmp_path):
     assert ExperienceLog(str(tmp_path / "no" / "such")).append({"x": 1})["id"] == 1                 # the folder is created
 
 
-def test_notes_must_be_first_person_short_timeless_and_new():
-    plan = {"notes": [{"text": "I keep turning away from walls.", "importance": 2},
-                      {"text": "The kitchen is where they cook dinner.", "importance": 2},          # not about himself
-                      {"text": "I explored this morning.", "importance": 1},                         # a time of day
-                      {"text": "I keep turning away from the walls.", "importance": 1},             # a near-duplicate of the first
-                      {"text": "I rarely reach the foyer.", "importance": 9},
-                      {"text": "I " + "x" * 200, "importance": 1}]}
-    assert validate_notes(plan, ["I fell down once on the rug."]) == [{"text": "I keep turning away from walls.", "importance": 2}, {"text": "I rarely reach the foyer.", "importance": 2}]
-    assert validate_notes(plan, ["I keep turning away from walls."]) == [{"text": "I rarely reach the foyer.", "importance": 2}]
-    assert validate_notes(None, []) == [] and validate_notes({"notes": "nope"}, []) == []
-
-
-def _reflector(tmp_path, notes, mode):
+def test_what_have_you_learned_reads_the_newest_goal_lessons_from_memory(tmp_path):
     st = Store(str(tmp_path / "m.db"))
-    log = ExperienceLog(str(tmp_path / "e.jsonl"))
-    log.append({"started": "2026-10-10 10:00:00", "duration_s": 600, "events": {"wall.steer": 4}, "stops": 2, "seen": {"cat": 2}})
-    calls = []
-
-    def llm(system, user):
-        calls.append(json.loads(user))
-        return json.dumps({"notes": notes}), None
-    return st, log, ExperienceReflector(st, llm, log, mode=mode, dry_path=str(tmp_path / "dry.jsonl")), calls
-
-
-def test_dry_mode_logs_what_it_would_save_and_waits_for_a_new_session(tmp_path):
-    st, log, rf, calls = _reflector(tmp_path, [{"text": "I turned away from walls four times.", "importance": 2}], "dry")
-    assert rf.has_enough_new()
-    out = rf.run(apply=True)                                       # the idle watcher's call
-    assert out["applied"] is False and out["would_save"] == ["I turned away from walls four times."] and experience_notes(st) == []
-    assert json.loads((tmp_path / "dry.jsonl").read_text())["after_session"] == 1
-    assert not rf.has_enough_new() and calls[0]["recaps"][0]["summary"].startswith("I explored for about 10 minutes")
-    log.append({"duration_s": 60})
-    assert rf.has_enough_new()
-
-
-def test_on_mode_saves_notes_as_experience_facts_and_force_saves_in_dry_mode(tmp_path):
-    st, log, rf, calls = _reflector(tmp_path, [{"text": "I turned away from walls four times.", "importance": 2}], "on")
-    assert rf.run(apply=True) == {"ok": True, "applied": True, "saved": ["I turned away from walls four times."]}
-    f = st.list_facts()[0]
-    assert f["source"] == "experience" and not f["core"] and f["importance"] == 2 and experience_notes(st) == ["I turned away from walls four times."]
-    other = tmp_path / "x"
-    other.mkdir()
-    st2, log2, rf2, _ = _reflector(other, [{"text": "I rarely reach the foyer.", "importance": 1}], "dry")
-    assert rf2.run(apply=True, force=True)["applied"] is True
-
-
-def test_an_unusable_reply_changes_nothing_and_the_watcher_runs_it_when_idle(tmp_path):
-    st = Store(str(tmp_path / "m.db"))
-    log = ExperienceLog(str(tmp_path / "e.jsonl"))
-    log.append({"duration_s": 60})
-    rf = ExperienceReflector(st, lambda s, u: ("sorry, no json", None), log, mode="on", dry_path=str(tmp_path / "d.jsonl"))
-    assert rf.run()["ok"] is False and rf.has_enough_new()
-    ran = []
-    w = ConsolidationWatcher(types_ns(rf, ran), lambda: 5000.0, idle_s=1200.0)
-    assert w.tick() == {"ran": True} and ran == [True]
-
-
-def types_ns(rf, ran):
-    import types
-    return types.SimpleNamespace(has_enough_new=rf.has_enough_new, run=lambda apply=True: ran.append(apply) or {"ran": True})
+    assert learned_notes(st) == []
+    st.add_fact("The kitchen is where my food bowl is.", importance=3, source="told")
+    st.add_fact("Punt the ball: searching by back_turn works best so far.", importance=2, source="goal_lesson")
+    assert learned_notes(st) == ["Punt the ball: searching by back_turn works best so far."]
 
 
 def test_the_questions_are_local_commands_and_do_not_catch_vision_or_other_questions():

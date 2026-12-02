@@ -1,18 +1,9 @@
 # Reflection
 
-G2 reflecting on his own experience. The notes are stored as ordinary memory facts: [`../memory/README.md`](../memory/README.md).
+G2 looking back on his own experience, all local (no API call). Lessons are stored as ordinary memory facts: [`../memory/README.md`](../memory/README.md).
 
-- `recap.py`: Level: 1; What it does: A recap of each exploration session, counted from events the behavior layer already emits (turns away from a wall, hits, survey stops). No picture, no API call. The recap is appended to `experiences.jsonl` when a session ends
-- `reflect.py`: Level: 2; What it does: While G2 is idle, one Claude call reads the latest recaps and writes up to three short notes about himself (see below)
+- `recap.py`: A recap of each exploration session, counted from events the behavior layer already emits (turns away from a wall, hits, survey stops). No picture, no API call. The recap is appended to `experiences.jsonl` when a session ends.
 
-- reflect.py: While G2 is idle, one Claude call reads the latest recaps and writes up to three short notes about himself ("I keep turning away from walls in the kitchen"). Saved as facts with source `experience`, importance 1 or 2, never core; guarded so a note is never about a person or about where or when anyone was
+"What did you do?" is answered from the newest recap, and "What have you learned?" from the newest goal lessons in memory (`learned_notes`), both locally.
 
-
-`G2_REFLECT` sets the mode: `off`; `dry` (the default: the call is made and the notes it would save go to `reflections_dry.jsonl` for you to read; nothing is saved); `on` (saved). One memory-processing call per session is shared with the memory tidy-up, and every attempt is recorded (`python -m pi_pipeline.memory calls`).
-
-```bash
-python -m pi_pipeline.memory reflect            # a dry run now
-python -m pi_pipeline.memory reflect --apply    # save the notes
-```
-
-"What did you do?" and "What have you learned?" are answered locally, with no API call.
+The idle-time reflection (one Claude call writing notes about himself, `G2_REFLECT`) is retired: its notes were never saved in the default dry mode, and the goal journal with the local failure report (`python tools/g2_failure_factors.py`) answers what goes with failing without a model call.

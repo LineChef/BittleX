@@ -1,6 +1,6 @@
-"""Reflection (docs/planned/reflection-plan.md (removed; see git history)): G2 looks back on what happened to him.
+"""Reflection: G2 looks back on what happened to him.
 
   recap.py     level 1: a plain recap of each exploration session, counted from his own logs (no API call), kept in `experiences.jsonl`
-  reflect.py   level 2: one Claude call over the latest recaps writes up to three short notes about his own experience (dry run by default)
-  Level 3 is local too: "what did you do?" and "what have you learned?" are answered from the recaps and the notes (voice/commands.py, voice/loop.py).
+  Level 2 (an idle-time Claude call writing notes about himself) was retired 2026-12-01: the goal journal and the local reports (`tools/g2_failure_factors.py`) do that work.
+  Level 3 is local: "what did you do?" and "what have you learned?" are answered from the recaps and the goal lessons in memory (voice/commands.py, voice/loop.py).
 """
