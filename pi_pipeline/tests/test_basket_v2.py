@@ -274,3 +274,20 @@ def test_a_puck_seen_again_in_the_line_up_is_logged_against_the_pick(tmp_path, m
     assert rows[0][0] == "held_lost.jsonl" and rows[0][1]["pick_n"] == 2 and rows[0][1]["held_source"] == "jaw_votes"
     br.log_lost_after_held(SimpleNamespace(run_stamp=None), SimpleNamespace(claw_in=6.0, bearing_deg=3.0))
     assert len(rows) == 1
+
+
+def _wide():
+    return SimpleNamespace(puck_sized=False, width_px=69, base_row=211, col_err_px=2)
+
+
+def test_two_wide_only_jaw_pictures_are_checked_by_a_back_up(monkeypatch):
+    """2026-12-01 19:34: 69 and 65 px passed as held while the puck lay at the claw tip. Wider than puck-sized alone no longer makes a held call."""
+    monkeypatch.setattr(br, "approach_version", lambda: "v2")
+    env = _HeldEnv([_wide(), _jaw(), None], floor=SimpleNamespace(claw_in=4.0, bearing_deg=0.0))
+    assert br.held_verdict(env)[:2] == ("not_held", "floor") and env.backs == [br.HELD_CHECK_BACK_IN]
+
+
+def test_a_wide_only_puck_that_stays_in_the_jaw_after_the_back_up_is_held(monkeypatch):
+    monkeypatch.setattr(br, "approach_version", lambda: "v2")
+    env = _HeldEnv([_wide(), _wide(), _wide()])
+    assert br.held_verdict(env)[:2] == ("held", "moved_with_him")

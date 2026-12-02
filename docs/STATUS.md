@@ -168,7 +168,7 @@ The following have not been run on G2:
 - The retrieval's side-edge pivot, 22 px pick tolerance and shorter back-off
 - Ending a goal on a silent board
 - The camera's faster re-ask
-- The closer look after a back-up that loses the tub, the finder's skipped pale blue pixels when it widens the tub's band, the red tests' and the blue test's skipped bottom rows (the held puck and the claw tip), and the drop watch's jaw check (deployed Dec 1, 4:23 PM, commit 1729745f; the first run is the test)
+- The closer look after a back-up that loses the tub, the finder's skipped pale blue pixels when it widens the tub's band, the red tests' and the blue test's skipped bottom rows (the held puck and the claw tip), and the drop watch's jaw check (deployed Dec 1, 4:23 PM, commit 1729745f; the first run is the test). Not yet deployed or run on G2 (Dec 1, evening): the drop watch now also trips on an empty jaw (two of the last three line-up pictures) with no floor puck seen, the held check backs up and looks again when a jaw picture passes only by the wide rule, and the held-lost log records why. Replayed on three saved runs: no false trip while the puck was held. Watch how often the extra back-up runs, since held pucks at 76 to 102 px read wide
 - The arm skills
 - The walls goal
 - "G2, practise"

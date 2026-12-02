@@ -750,6 +750,7 @@ def close_align(env, st, say=print) -> str:
 
 DROP_NEAR_IN = GONE_WITHIN_IN          # a puck seen on the floor this near during the line-up, while he is holding it
 DROP_PICTURES, DROP_OF_LAST = 2, 3     # in this many of the last DROP_OF_LAST line-up pictures: it was dropped (2026-11-27 run: the first line-up pivot dropped it, the floor puck read 5.7 to 11 inches in the next pictures and the run lined up empty-handed for 11 minutes). Held, the puck is never read on the floor: the pick-up check relies on that
+JAW_EMPTY_PICTURES = 2                  # an empty jaw in this many of the last DROP_OF_LAST line-up pictures: the puck is lost (watch_for_drop)
 MAX_DROPS = 2                          # fetches of a dropped puck per attempt; after that the line-up runs unwatched
 
 
@@ -758,7 +759,8 @@ class PuckDropped(Exception):
 
     def __init__(self, puck):
         super().__init__("puck dropped")
-        self.puck = puck
+        self.puck = puck                                                 # the floor puck seen, or None when the jaw went empty and no puck was seen (`why` says which)
+        self.why = "floor" if puck is not None else "jaw_empty"
 
 
 HELD_FILLS_JAW_PX = (111, 170)         # a puck held low in the jaw fills the picture's bottom centre and reads this wide (127 to 154 px in the 2026-12-01 15:41 run's pictures, the puck plainly in the claw in each), above the width a puck held higher reads (HELD_WIDTH_PX)
@@ -775,19 +777,28 @@ def puck_in_claw_now(env) -> bool:
 
 
 def watch_for_drop(env):
-    """The line-up's look, watching for the held puck lying on the floor: it takes the picture as `env.quick_basket` does, and raises `PuckDropped` when the same picture's floor puck (`env.last_floor_puck`, set by the real env; a mock without it never trips) read within DROP_NEAR_IN in DROP_PICTURES of the last DROP_OF_LAST pictures."""
+    """The line-up's look, watching for a held puck that is lost: it takes the picture as `env.quick_basket` does, and raises `PuckDropped` when (1) the same picture's floor puck (`env.last_floor_puck`, set by the real env; a mock without it never trips) read within DROP_NEAR_IN in DROP_PICTURES of the last DROP_OF_LAST pictures, or (2) the jaw picture shows no puck (`puck_in_claw_now`, needs `env.close_reading`; a mock without it never trips) in
+    JAW_EMPTY_PICTURES of the last DROP_OF_LAST pictures, whether or not the puck is seen on the floor (owner approved 2026-12-01: after a grab that left the puck lying at the claw tip he scanned for the basket empty-handed for 90 s, the puck behind him out of every picture)."""
     hist: list = []
+    jaw_hist: list = []
+    has_jaw = hasattr(env, "close_reading")
 
     def look():
         basket = env.quick_basket()
         puck = getattr(env, "last_floor_puck", None)
         near = puck if puck is not None and float(puck.claw_in) <= DROP_NEAR_IN else None
-        if near is not None and puck_in_claw_now(env):
+        in_claw = puck_in_claw_now(env) if has_jaw else None
+        if near is not None and in_claw:
             near = None                                                  # the same picture shows the puck in the claw: the "floor puck" is something else in the room (owner, 2026-12-01: he picked it up, could not find the basket, then went looking for a puck he was still holding)
         hist.append(near)
         del hist[:-DROP_OF_LAST]
+        if has_jaw:
+            jaw_hist.append(not in_claw)
+            del jaw_hist[:-DROP_OF_LAST]
         if sum(x is not None for x in hist) >= DROP_PICTURES:
             raise PuckDropped(next(x for x in reversed(hist) if x is not None))
+        if has_jaw and sum(jaw_hist) >= JAW_EMPTY_PICTURES:
+            raise PuckDropped(None)
         return basket
     return look
 
@@ -796,6 +807,11 @@ def jaw_shows_puck(reading) -> bool:
     """Does this close (jaw) picture show a puck held in the claw: puck-sized, or at v2 a wider one held high in the jaw, with its base at row HELD_BASE_ROW_MIN or lower and centred."""
     wide_ok = approach_version() == "v2" and reading is not None and HELD_WIDTH_PX[0] <= reading.width_px <= HELD_WIDTH_PX[1]
     return bool(reading is not None and (reading.puck_sized or wide_ok) and reading.base_row >= HELD_BASE_ROW_MIN and abs(reading.col_err_px) <= 2 * 10)
+
+
+def jaw_wide_only(reading) -> bool:
+    """A jaw picture that shows a puck only by the wide rule (v2: wider than the close finder's puck-sized width): a puck lying at the claw tip reads like this too, so two such pictures alone do not make a held call (2026-12-01 19:34: 69 px, passed, the puck lay in front of the claw)."""
+    return bool(jaw_shows_puck(reading) and not reading.puck_sized)
 
 
 def _jaw_row(reading) -> dict | None:
@@ -807,11 +823,12 @@ def _jaw_row(reading) -> dict | None:
 
 def held_verdict(env) -> tuple[str, str, dict]:
     """After the pick-up: is the puck in the claw? Returns (verdict, source, detail); verdict is "held", "not_held", "unsure" or "fell". Owner approved 2026-11-29.
-    1. Two jaw pictures (the one just taken and one more): both show a puck in the jaw, held (source "jaw_votes").
+    1. Two jaw pictures (the one just taken and one more): both show a puck in the jaw, held (source "jaw_votes"), unless either shows it only by the wide rule (`jaw_wide_only`): then the back-up of step 2 decides (owner approved 2026-12-01).
     2. They disagree, or neither shows one: a short back-up, then the jaw picture again. A puck still in the jaw after the body moved went with him: held ("moved_with_him"). Otherwise a puck on the floor near him is "not_held" ("floor"), a puck cut off by the picture's edge beside the claw is "not_held" ("side"), and nothing anywhere is "unsure" ("silent"; it used to be called held, which passed two misses on 2026-11-27: the caller still goes on as if held, and the ledger says unsure).
     An env without `look` (a mock) gets the one picture."""
     detail: dict = {"jaw": [_jaw_row(env.close_reading())]}
-    votes = [jaw_shows_puck(env.close_reading())]
+    readings = [env.close_reading()]
+    votes = [jaw_shows_puck(readings[0])]
     if hasattr(env, "look"):
         try:
             env.look()
@@ -819,8 +836,9 @@ def held_verdict(env) -> tuple[str, str, dict]:
             return "fell", "jaw_votes", detail
         r1 = env.close_reading()
         detail["jaw"].append(_jaw_row(r1))
+        readings.append(r1)
         votes.append(jaw_shows_puck(r1))
-    if all(votes):
+    if all(votes) and not (hasattr(env, "look") and any(jaw_wide_only(r) for r in readings)):
         return "held", "jaw_votes", detail
     if env.mover.back(HELD_CHECK_BACK_IN) == "fell":
         return "fell", "back", detail
@@ -844,13 +862,13 @@ def held_check(env) -> str:
     return held_verdict(env)[0]
 
 
-def log_lost_after_held(env, puck) -> None:
-    """A puck seen on the floor again during the line-up, after the pick that was called held: one line in held_lost.jsonl with how long after the pick, so `g2ledger` shows which "held" calls were wrong (the delayed confirmation, owner approved 2026-11-29). Only the real env writes."""
+def log_lost_after_held(env, puck, why: str = "floor") -> None:
+    """A puck seen on the floor again during the line-up, or the jaw found empty (`why`: "floor" or "jaw_empty"), after the pick that was called held: one line in held_lost.jsonl with how long after the pick, so `g2ledger` shows which "held" calls were wrong (the delayed confirmation, owner approved 2026-11-29). Only the real env writes."""
     if getattr(env, "run_stamp", None) is None:
         return
     lp = getattr(env, "last_pick", None) or {}
     basket_ledger.append("held_lost.jsonl", {"t": round(time.time(), 1), "time": time.strftime("%Y-%m-%d %H:%M:%S"), "run": env.run_stamp, "pick_t": lp.get("t"), "pick_n": lp.get("pick_n"), "pick_outcome": lp.get("outcome"), "held_source": lp.get("held_source"),
-                                                    "seconds_after_pick": None if lp.get("t") is None else round(time.time() - lp["t"], 1), "puck": (round(float(puck.claw_in), 1), round(float(puck.bearing_deg), 1))})
+                                                    "seconds_after_pick": None if lp.get("t") is None else round(time.time() - lp["t"], 1), "why": why, "puck": None if puck is None else (round(float(puck.claw_in), 1), round(float(puck.bearing_deg), 1))})
 
 
 def pick_before(env, act, st) -> dict:
@@ -1266,11 +1284,11 @@ def lineup_phase(env, rec: dict, say=print, persist=lambda state="running": None
             break
         except PuckDropped as e:
             drops += 1
-            log_lost_after_held(env, e.puck)
-            where.setdefault("dropped", []).append({"puck": (round(float(e.puck.claw_in), 1), round(float(e.puck.bearing_deg), 1))})
-            say("line-up: the puck is on the floor again (dropped): fetching it")
+            log_lost_after_held(env, e.puck, e.why)
+            where.setdefault("dropped", []).append({"why": e.why, "puck": None if e.puck is None else (round(float(e.puck.claw_in), 1), round(float(e.puck.bearing_deg), 1))})
+            say("line-up: the puck is on the floor again (dropped): fetching it" if e.puck is not None else "line-up: the claw is empty (the puck was lost): looking for it")
             _say_target(announce)
-            r = retrieve(env, say=say, on_step=on_step, first=(None, e.puck), announce=announce)
+            r = retrieve(env, say=say, on_step=on_step, first=None if e.puck is None else (None, e.puck), announce=announce)
             where["retrieval"] = r
             persist()
             if r["outcome"] != "retrieved":

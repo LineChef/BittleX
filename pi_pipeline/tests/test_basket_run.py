@@ -1039,3 +1039,40 @@ def test_the_round_start_is_off_with_the_switch(monkeypatch):
     env = Env([ok()], puck_after=["in"])
     r = br.run_sequence(env, say=lambda s: None)
     assert env.thrown == [False] and r["attempts"][0]["round_format"] == "canned16" and "start" not in r["attempts"][0]
+
+
+def test_an_empty_jaw_in_two_of_the_last_three_line_up_pictures_is_a_drop_even_with_no_floor_puck():
+    """2026-12-01 19:34: the puck was lost after the pick and never read on the floor; the jaw was empty in every line-up picture."""
+    from pi_pipeline.vision.puck_close import CloseReading, PICK_COL
+
+    class E:
+        def __init__(self, jaws):
+            self.jaws = iter(jaws)
+            self.last_floor_puck = None
+        def quick_basket(self):
+            self.cur = next(self.jaws)
+            return None
+        def close_reading(self):
+            return self.cur
+    held = CloseReading(59, 72, 211, PICK_COL)
+    look = br.watch_for_drop(E([held, None, held, held, None, held]))
+    for _ in range(6):
+        look()                                                                                         # never two empty of the last three
+    look = br.watch_for_drop(E([held, None, None]))
+    look()
+    look()
+    try:
+        look()
+    except br.PuckDropped as e:
+        assert e.puck is None and e.why == "jaw_empty"
+    else:
+        raise AssertionError("an empty jaw was not seen")
+
+
+def test_a_lost_puck_is_logged_with_why(monkeypatch):
+    rows = []
+    monkeypatch.setattr(br.basket_ledger, "append", lambda name, row: rows.append((name, row)))
+    from types import SimpleNamespace
+    env = SimpleNamespace(run_stamp="r", last_pick={"t": 1.0, "pick_n": 1, "outcome": "held", "held_source": "jaw_votes"})
+    br.log_lost_after_held(env, None, "jaw_empty")
+    assert rows[0][0] == "held_lost.jsonl" and rows[0][1]["why"] == "jaw_empty" and rows[0][1]["puck"] is None
