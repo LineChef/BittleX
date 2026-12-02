@@ -9,7 +9,8 @@ It runs `g2_fall_report.py` (the newest fall record, the lie-down and sag events
     (which attempt of its session each was, and its verdict);
   - whether the fall wrote a record in `falls/` at all, and the day's falls in the journal against the records;
   - whether the goal's learner blamed a setting for the fall (an "undo" decision on the falling attempt), which wrongly shelves that setting;
-  - the memory line of the session (free memory and swap).
+  - the memory line of the session (free memory and swap);
+  - the fall log (`g2_fall_log.py`): every fall of any kind from every trace of it, added to the Mac's log.
 Pure functions (`throw_phase`, `fall_attempts`, `blamed_setting`, `unrecorded`, `throw_table`) are tested without a Pi. If the Pi does not answer it says "could not verify" and exits 3."""
 from __future__ import annotations
 
@@ -147,6 +148,14 @@ def main() -> None:
         ph = throw_phase(fell[-1])
         if ph:
             print("\nnewest bad throw: the roll left %d degrees at %.2f s (roll %.0f, pitch %.0f), after the largest pitch swing of %.0f degrees at %s s; a good throw stays under 4 degrees of roll" % (ROLL_LEFT_DEG, ph["t_s"], ph["roll"], ph["pitch"], ph["swing_deg"], ph["swing_t_s"]))
+    try:
+        import g2_fall_log as flog
+        add = flog.update()
+        print("\n== the fall log (every fall of any kind; `g2falls` shows it): %d new fall(s) added" % len(add))
+        for ln in flog.table(add)[1:]:
+            print("  " + ln)
+    except Exception as e:  # noqa: BLE001
+        print("\n== the fall log: not updated (%s)" % e)
     print("\nStill to do by hand (the skill's steps): the owner's account, the pictures before the fall, and the guard question. Nothing here moved G2.")
 
 
