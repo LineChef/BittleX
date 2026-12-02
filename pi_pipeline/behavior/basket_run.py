@@ -750,7 +750,7 @@ def close_align(env, st, say=print) -> str:
 
 DROP_NEAR_IN = GONE_WITHIN_IN          # a puck seen on the floor this near during the line-up, while he is holding it
 DROP_PICTURES, DROP_OF_LAST = 2, 3     # in this many of the last DROP_OF_LAST line-up pictures: it was dropped (2026-11-27 run: the first line-up pivot dropped it, the floor puck read 5.7 to 11 inches in the next pictures and the run lined up empty-handed for 11 minutes). Held, the puck is never read on the floor: the pick-up check relies on that
-JAW_FILL_MIN = 0.12                     # the jaw box's puck-colour fraction at or over this means a puck is in it (held 0.30 to 0.52, empty 0.00, a puck lying at the claw tip 0.05 to 0.07)
+JAW_FILL_MIN = 0.22                     # the jaw box's puck-colour fraction (`puck_close.jaw_fill`) at or over this means a puck is in it: held 0.24 and over, a puck lying at the claw tip 0.18 to 0.20, empty 0.00 to 0.11 (2026-12-01 pictures)
 JAW_EMPTY_PICTURES = 2                  # an empty jaw in this many of the last DROP_OF_LAST line-up pictures: the puck is lost (watch_for_drop)
 MAX_DROPS = 2                          # fetches of a dropped puck per attempt; after that the line-up runs unwatched
 
@@ -767,13 +767,16 @@ class PuckDropped(Exception):
 HELD_FILLS_JAW_PX = (111, 170)         # a puck held low in the jaw fills the picture's bottom centre and reads this wide (127 to 154 px in the 2026-12-01 15:41 run's pictures, the puck plainly in the claw in each), above the width a puck held higher reads (HELD_WIDTH_PX)
 
 
-def puck_in_claw_now(env) -> bool:
-    """Does the picture just taken show the puck held in the claw? The jaw (close) reading: a puck-sized or held-high one (`jaw_shows_puck`), or one that fills the jaw view (HELD_FILLS_JAW_PX), with its base at row HELD_BASE_ROW_MIN or lower and centred. Or, when the close finder reads nothing, the jaw box full of puck colour (`env.jaw_fill()` at JAW_FILL_MIN). False for an env without either (a mock)."""
-    reading = getattr(env, "close_reading", lambda: None)()
+def jaw_holds_puck(reading, fill) -> bool:
+    """One jaw picture's verdict, from the close finder's reading (or None) and the jaw box's puck colour (`puck_close.jaw_fill`, or None): a puck-sized or held-high reading (`jaw_shows_puck`), or one that fills the jaw view (HELD_FILLS_JAW_PX) with its base at row HELD_BASE_ROW_MIN or lower and centred, OR the jaw box full of puck colour (JAW_FILL_MIN), because the finder reads a held puck 3 to 32 px wide when its pale face is up and over 170 px when it fills the jaw (2026-12-01: 14 of 19 picks called unsure or missed had the puck in the claw)."""
     if reading is not None and (jaw_shows_puck(reading) or (HELD_FILLS_JAW_PX[0] <= reading.width_px <= HELD_FILLS_JAW_PX[1] and reading.base_row >= HELD_BASE_ROW_MIN and abs(reading.col_err_px) <= 2 * 10)):
         return True
-    fill = getattr(env, "jaw_fill", lambda: None)()
-    return bool(fill is not None and fill >= JAW_FILL_MIN)                     # the finder missed it, but the jaw box is full of puck colour (2026-12-01 20:04: the empty-jaw watch sent him looking for a puck he held)
+    return bool(fill is not None and fill >= JAW_FILL_MIN)
+
+
+def puck_in_claw_now(env) -> bool:
+    """Does the picture just taken show the puck held in the claw (`jaw_holds_puck` on the env's last jaw reading and jaw colour)? False for an env with neither (a mock)."""
+    return jaw_holds_puck(getattr(env, "close_reading", lambda: None)(), getattr(env, "jaw_fill", lambda: None)())
 
 
 def watch_for_drop(env):
@@ -814,31 +817,42 @@ def jaw_wide_only(reading) -> bool:
     return bool(jaw_shows_puck(reading) and not reading.puck_sized)
 
 
-def _jaw_row(reading) -> dict | None:
-    """A jaw (close) reading as the small dict the pick ledger keeps, with this rule's verdict on it (so `g2ledger` can judge the rule again against the owner's verdicts)."""
-    if reading is None:
+def _jaw_row(reading, fill=None) -> dict | None:
+    """A jaw (close) reading and the jaw box's puck colour as the small dict the pick ledger keeps, with this rule's verdict on them (so `g2ledger` can judge the rule again against the owner's verdicts)."""
+    if reading is None and fill is None:
         return None
-    return {"base_row": reading.base_row, "width_px": reading.width_px, "col_err_px": reading.col_err_px, "puck_sized": bool(getattr(reading, "puck_sized", False)), "shows_puck": jaw_shows_puck(reading)}
+    row = {"fill": None if fill is None else round(float(fill), 2), "shows_puck": jaw_holds_puck(reading, fill)}
+    if reading is not None:
+        row.update({"base_row": reading.base_row, "width_px": reading.width_px, "col_err_px": reading.col_err_px, "puck_sized": bool(getattr(reading, "puck_sized", False))})
+    return row
+
+
+def _jaw_now(env) -> tuple:
+    """The env's last jaw picture: (close reading or None, jaw colour fraction or None, whether it shows a puck, whether that rests only on the wide rule: a reading wider than puck-sized with the jaw box not full of puck colour, which a puck lying at the claw tip also gives)."""
+    reading, fill = getattr(env, "close_reading", lambda: None)(), getattr(env, "jaw_fill", lambda: None)()
+    holds = jaw_holds_puck(reading, fill)
+    coloured = fill is not None and fill >= JAW_FILL_MIN
+    return reading, fill, holds, bool(holds and not coloured and reading is not None and jaw_wide_only(reading))
 
 
 def held_verdict(env) -> tuple[str, str, dict]:
     """After the pick-up: is the puck in the claw? Returns (verdict, source, detail); verdict is "held", "not_held", "unsure" or "fell". Owner approved 2026-11-29.
-    1. Two jaw pictures (the one just taken and one more): both show a puck in the jaw, held (source "jaw_votes"), unless either shows it only by the wide rule (`jaw_wide_only`): then the back-up of step 2 decides (owner approved 2026-12-01).
+    1. Two jaw pictures (the one just taken and one more): both show a puck in the jaw (`jaw_holds_puck`: the finder's reading or the jaw box full of puck colour, whichever sees it), held (source "jaw_votes"), unless either rests only on the wide rule (a wide reading with no puck colour): then the back-up of step 2 decides (owner approved 2026-12-01).
     2. They disagree, or neither shows one: a short back-up, then the jaw picture again. A puck still in the jaw after the body moved went with him: held ("moved_with_him"). Otherwise a puck on the floor near him is "not_held" ("floor"), a puck cut off by the picture's edge beside the claw is "not_held" ("side"), and nothing anywhere is "unsure" ("silent"; it used to be called held, which passed two misses on 2026-11-27: the caller still goes on as if held, and the ledger says unsure).
     An env without `look` (a mock) gets the one picture."""
-    detail: dict = {"jaw": [_jaw_row(env.close_reading())]}
-    readings = [env.close_reading()]
-    votes = [jaw_shows_puck(readings[0])]
+    r0, f0, h0, soft0 = _jaw_now(env)
+    detail: dict = {"jaw": [_jaw_row(r0, f0)]}
+    votes, soft = [h0], [soft0]
     if hasattr(env, "look"):
         try:
             env.look()
         except Fell:
             return "fell", "jaw_votes", detail
-        r1 = env.close_reading()
-        detail["jaw"].append(_jaw_row(r1))
-        readings.append(r1)
-        votes.append(jaw_shows_puck(r1))
-    if all(votes) and not (hasattr(env, "look") and any(jaw_wide_only(r) for r in readings)):
+        r1, f1, h1, soft1 = _jaw_now(env)
+        detail["jaw"].append(_jaw_row(r1, f1))
+        votes.append(h1)
+        soft.append(soft1)
+    if all(votes) and not (hasattr(env, "look") and any(soft)):
         return "held", "jaw_votes", detail
     if env.mover.back(HELD_CHECK_BACK_IN) == "fell":
         return "fell", "back", detail
@@ -846,9 +860,9 @@ def held_verdict(env) -> tuple[str, str, dict]:
         _b, puck = env.look()
     except Fell:
         return "fell", "back", detail
-    after = env.close_reading()
-    detail["jaw_after_back"] = _jaw_row(after)
-    if jaw_shows_puck(after):
+    ra, fa, ha, _sa = _jaw_now(env)
+    detail["jaw_after_back"] = _jaw_row(ra, fa)
+    if ha:
         return "held", "moved_with_him", detail
     if puck is not None and float(puck.claw_in) <= GONE_WITHIN_IN:
         return "not_held", "floor", detail
@@ -990,7 +1004,7 @@ def retrieve(env, say=print, on_step=None, first=None, announce=None) -> dict:
             note = "puck gone from the floor" if gone else "puck still on the floor"
             after_pick = basket_ledger.snapshot(env)
             held, source, detail, gone_before = None, None, None, gone
-            jaw_first = not gone and close_align_on() and hasattr(env, "close_reading") and jaw_shows_puck(env.close_reading())
+            jaw_first = not gone and close_align_on() and hasattr(env, "close_reading") and puck_in_claw_now(env)
             if (gone or jaw_first) and close_align_on() and hasattr(env, "close_reading"):
                 held, source, detail = held_verdict(env)                                 # 2026-11-29: the fourth pick of the drill was held (row 211, 59 px) and called still in front because the floor finder read the puck in the jaw as one on the floor, so the jaw is looked at first, and twice
                 if held == "fell":

@@ -291,3 +291,47 @@ def test_a_wide_only_puck_that_stays_in_the_jaw_after_the_back_up_is_held(monkey
     monkeypatch.setattr(br, "approach_version", lambda: "v2")
     env = _HeldEnv([_wide(), _wide(), _wide()])
     assert br.held_verdict(env)[:2] == ("held", "moved_with_him")
+
+
+class _FillEnv(_HeldEnv):
+    """The held-check env with the jaw colour fraction given per picture, as the real env's `jaw_fill()` returns it."""
+
+    def __init__(self, jaws, fills, **kw):
+        super().__init__(jaws, **kw)
+        self.fills = list(fills)
+        self.fill_now = self.fills.pop(0)
+
+    def jaw_fill(self):
+        return self.fill_now
+
+    def look(self):
+        out = super().look()
+        self.fill_now = self.fills.pop(0) if self.fills else None
+        return out
+
+
+def test_a_held_puck_the_finder_reads_as_a_sliver_is_held_by_its_colour():
+    """2026-12-01 8:01, 8:03, 8:13 PM and 3:21, 3:47, 3:55 PM: the finder read 3 to 23 px for a puck in the claw; the jaw box was full of puck colour."""
+    sliver = SimpleNamespace(puck_sized=False, width_px=12, base_row=211, col_err_px=12)
+    env = _FillEnv([sliver, sliver], [0.31, 0.32])
+    assert br.held_verdict(env)[:2] == ("held", "jaw_votes") and env.backs == []
+
+
+def test_a_puck_filling_the_jaw_wider_than_the_finder_cap_is_held_by_its_colour():
+    """3:25 PM: 200 px wide, called not held and the round ended."""
+    wide = SimpleNamespace(puck_sized=False, width_px=200, base_row=211, col_err_px=13)
+    env = _FillEnv([wide, wide], [0.4, 0.4])
+    assert br.held_verdict(env)[:2] == ("held", "jaw_votes") and env.backs == []
+
+
+def test_a_wide_reading_with_puck_colour_needs_no_back_up_but_one_without_it_does(monkeypatch):
+    monkeypatch.setattr(br, "approach_version", lambda: "v2")
+    env = _FillEnv([_wide(), _wide()], [0.3, 0.3])
+    assert br.held_verdict(env)[:2] == ("held", "jaw_votes") and env.backs == []
+    tip = _FillEnv([_wide(), _wide(), None], [0.19, 0.19, 0.0], floor=SimpleNamespace(claw_in=4.0, bearing_deg=0.0))        # 7:34 PM: a puck lying at the claw tip reads 0.18 to 0.20
+    assert br.held_verdict(tip)[:2] == ("not_held", "floor") and tip.backs == [br.HELD_CHECK_BACK_IN]
+
+
+def test_the_ledger_row_keeps_the_jaw_colour_next_to_the_reading():
+    row = br._jaw_row(SimpleNamespace(puck_sized=False, width_px=12, base_row=211, col_err_px=12), 0.31)
+    assert row["fill"] == 0.31 and row["shows_puck"] is True and row["width_px"] == 12
