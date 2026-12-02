@@ -58,6 +58,19 @@ class CloseReading:
         return abs(self.col_err_px) <= COL_TOL_PX and abs(self.row_err_px) <= ROW_TOL_PX and WIDTH_PX[0] <= self.width_px <= WIDTH_PX[1]
 
 
+JAW_BOX = (200, 240, 70, 170)          # rows and columns of the claw-down picture where a puck held in the jaw sits (the claw's own prongs are dark; the floor is grey)
+JAW_FILL_SAT, JAW_FILL_VALUE = 0.3, 0.5   # a pixel in the box counts as puck colour when it is this saturated and this bright
+
+
+def jaw_fill(rgb: np.ndarray) -> float:
+    """The fraction of the jaw box (`JAW_BOX`) with puck colour: a colour test that does not depend on the close finder's blob rules, which read a held puck 3 to 8 px wide when its pale face was up (2026-12-01 20:04, pictures 25 and 26: the puck plainly in the claw). Measured on saved pictures: held 0.30 to 0.52, empty jaw 0.00, a puck lying at the claw tip 0.05 to 0.07."""
+    r0, r1, c0, c1 = JAW_BOX
+    box = rgb[r0:r1, c0:c1].astype(float) / 255.0
+    mx, mn = box.max(2), box.min(2)
+    sat = (mx - mn) / np.maximum(mx, 1e-6)
+    return float(((sat > JAW_FILL_SAT) & (mx > JAW_FILL_VALUE)).mean())
+
+
 def find_close_array(rgb: np.ndarray) -> CloseReading | None:
     """The puck near the pick-up spot in a decoded picture, or None (nothing wide and coloured on the near floor rows)."""
     im = rgb.astype(float) / 255.0

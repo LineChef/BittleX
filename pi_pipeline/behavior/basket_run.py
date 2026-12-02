@@ -750,6 +750,7 @@ def close_align(env, st, say=print) -> str:
 
 DROP_NEAR_IN = GONE_WITHIN_IN          # a puck seen on the floor this near during the line-up, while he is holding it
 DROP_PICTURES, DROP_OF_LAST = 2, 3     # in this many of the last DROP_OF_LAST line-up pictures: it was dropped (2026-11-27 run: the first line-up pivot dropped it, the floor puck read 5.7 to 11 inches in the next pictures and the run lined up empty-handed for 11 minutes). Held, the puck is never read on the floor: the pick-up check relies on that
+JAW_FILL_MIN = 0.12                     # the jaw box's puck-colour fraction at or over this means a puck is in it (held 0.30 to 0.52, empty 0.00, a puck lying at the claw tip 0.05 to 0.07)
 JAW_EMPTY_PICTURES = 2                  # an empty jaw in this many of the last DROP_OF_LAST line-up pictures: the puck is lost (watch_for_drop)
 MAX_DROPS = 2                          # fetches of a dropped puck per attempt; after that the line-up runs unwatched
 
@@ -767,13 +768,12 @@ HELD_FILLS_JAW_PX = (111, 170)         # a puck held low in the jaw fills the pi
 
 
 def puck_in_claw_now(env) -> bool:
-    """Does the picture just taken show the puck held in the claw? The jaw (close) reading: a puck-sized or held-high one (`jaw_shows_puck`), or one that fills the jaw view (HELD_FILLS_JAW_PX), with its base at row HELD_BASE_ROW_MIN or lower and centred. False for an env without a close reading (a mock)."""
+    """Does the picture just taken show the puck held in the claw? The jaw (close) reading: a puck-sized or held-high one (`jaw_shows_puck`), or one that fills the jaw view (HELD_FILLS_JAW_PX), with its base at row HELD_BASE_ROW_MIN or lower and centred. Or, when the close finder reads nothing, the jaw box full of puck colour (`env.jaw_fill()` at JAW_FILL_MIN). False for an env without either (a mock)."""
     reading = getattr(env, "close_reading", lambda: None)()
-    if reading is None:
-        return False
-    if jaw_shows_puck(reading):
+    if reading is not None and (jaw_shows_puck(reading) or (HELD_FILLS_JAW_PX[0] <= reading.width_px <= HELD_FILLS_JAW_PX[1] and reading.base_row >= HELD_BASE_ROW_MIN and abs(reading.col_err_px) <= 2 * 10)):
         return True
-    return bool(HELD_FILLS_JAW_PX[0] <= reading.width_px <= HELD_FILLS_JAW_PX[1] and reading.base_row >= HELD_BASE_ROW_MIN and abs(reading.col_err_px) <= 2 * 10)
+    fill = getattr(env, "jaw_fill", lambda: None)()
+    return bool(fill is not None and fill >= JAW_FILL_MIN)                     # the finder missed it, but the jaw box is full of puck colour (2026-12-01 20:04: the empty-jaw watch sent him looking for a puck he held)
 
 
 def watch_for_drop(env):
@@ -1592,6 +1592,10 @@ class RealEnv:
         except Exception:  # noqa: BLE001
             self._last_close = None
         try:
+            self._last_jaw_fill = puck_close.jaw_fill(rgb) if rgb is not None else None          # the jaw's puck colour, for `puck_in_claw_now` when the close finder cannot read a held puck
+        except Exception:  # noqa: BLE001
+            self._last_jaw_fill = None
+        try:
             self._last_side = puck_close.find_side_array(rgb) if rgb is not None else None       # a puck cut off beside the claw (the close finder rejects its sliver as clutter)
         except Exception:  # noqa: BLE001
             self._last_side = None
@@ -1653,6 +1657,10 @@ class RealEnv:
     def close_reading(self):
         """The last quick picture's puck against the pick-up spot (`puck_close.CloseReading`), or None."""
         return getattr(self, "_last_close", None)
+
+    def jaw_fill(self):
+        """The last quick picture's jaw puck colour (`puck_close.jaw_fill`), or None."""
+        return getattr(self, "_last_jaw_fill", None)
 
     def side_puck(self):
         """The last quick picture's puck beside the claw, cut off by the left or right edge (`puck_close.SidePuck`), or None."""

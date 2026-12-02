@@ -1076,3 +1076,44 @@ def test_a_lost_puck_is_logged_with_why(monkeypatch):
     env = SimpleNamespace(run_stamp="r", last_pick={"t": 1.0, "pick_n": 1, "outcome": "held", "held_source": "jaw_votes"})
     br.log_lost_after_held(env, None, "jaw_empty")
     assert rows[0][0] == "held_lost.jsonl" and rows[0][1]["why"] == "jaw_empty" and rows[0][1]["puck"] is None
+
+
+def test_jaw_fill_tells_a_held_puck_from_an_empty_jaw_and_a_puck_at_the_tip():
+    import numpy as np
+    from pi_pipeline.vision.puck_close import jaw_fill
+    grey = np.full((240, 240, 3), 90, np.uint8)
+    assert jaw_fill(grey) == 0.0
+    held = grey.copy()
+    held[205:240, 80:160] = (230, 120, 60)                                                             # a coloured disc across most of the jaw box
+    assert jaw_fill(held) >= br.JAW_FILL_MIN
+    tip = grey.copy()
+    tip[200:204, 90:150] = (230, 120, 60)                                                              # a puck lying just ahead of the claw: a sliver of the box
+    assert jaw_fill(tip) < br.JAW_FILL_MIN
+
+
+def test_a_held_puck_the_close_finder_cannot_read_still_counts_as_in_the_claw_and_is_no_drop():
+    """2026-12-01 20:04: the finder read 8 and 7 px for a puck plainly in the claw (pale face up); the empty-jaw watch sent him looking for it."""
+    from types import SimpleNamespace
+
+    class E:
+        def __init__(self, fill):
+            self.fill = fill
+            self.last_floor_puck = None
+        def quick_basket(self):
+            return None
+        def close_reading(self):
+            return SimpleNamespace(puck_sized=False, width_px=8, base_row=211, col_err_px=10)
+        def jaw_fill(self):
+            return self.fill
+    look = br.watch_for_drop(E(0.31))
+    for _ in range(6):
+        look()                                                                                         # never raises
+    assert br.puck_in_claw_now(E(0.31)) and not br.puck_in_claw_now(E(0.0)) and not br.puck_in_claw_now(E(None))
+    look = br.watch_for_drop(E(0.0))
+    look()
+    try:
+        look()
+    except br.PuckDropped:
+        pass
+    else:
+        raise AssertionError("an empty jaw was not seen")
