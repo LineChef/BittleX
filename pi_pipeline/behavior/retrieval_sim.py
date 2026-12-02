@@ -198,15 +198,16 @@ def run_once(version: str, rng: random.Random, max_actions: int = 60) -> dict:
 
 
 def compare(trials: int = 400, seed: int = 1) -> dict:
-    """Both versions on the same starts: the share picked, actions, picks, plows and seconds (medians and means)."""
+    """Every version (v1, v2, v3) on the same starts: the share picked, actions, picks, plows and seconds (medians and means)."""
     import statistics
     out = {}
-    for version in ("v1", "v2"):
+    for version in ("v1", "v2", "v3"):
         old = {k: os.environ.get(k) for k in ("G2_BASKET_MOVES", "G2_RETRIEVAL_APPROACH")}
-        os.environ["G2_BASKET_MOVES"] = os.environ["G2_RETRIEVAL_APPROACH"] = version
+        os.environ["G2_BASKET_MOVES"] = "v1" if version == "v1" else "v2"                # v3 is v2's moves and finder with the station line-up (2026-12-02)
+        os.environ["G2_RETRIEVAL_APPROACH"] = version
         try:
             rng = random.Random(seed)
-            runs = [run_once(version, rng) for _ in range(trials)]
+            runs = [run_once("v1" if version == "v1" else "v2", rng) for _ in range(trials)]
         finally:
             for k, v in old.items():
                 if v is None:
@@ -222,7 +223,7 @@ def compare(trials: int = 400, seed: int = 1) -> dict:
 
 def main(argv: list | None = None) -> None:
     import argparse
-    ap = argparse.ArgumentParser(description="The retrieval on a made-up floor: version 1 against version 2")
+    ap = argparse.ArgumentParser(description="The retrieval on a made-up floor: versions 1, 2 and 3 side by side")
     ap.add_argument("--trials", type=int, default=400)
     ap.add_argument("--seed", type=int, default=1)
     a = ap.parse_args(argv)

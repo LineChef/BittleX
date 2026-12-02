@@ -37,6 +37,8 @@ BLUE_SPREAD_PALE_PURITY = BLUE_PALE_PURITY   # the band's loose spread along the
 BLUE_IGNORE_FROM_ROW = 190           # the blue test ignores the rows from here down: the claw tip (dark, bluish metal) sits there and read as a tub 6 inches out in two confirm pictures with no tub in view, so the confirm walk-up stopped facing a cabinet and judged a miss (2026-12-01 16:19). Real bands read at rows 68 to 135 even with the tub filling the frame
 RED_IGNORE_FROM_ROW = 196            # the red tape tests (the old red-taped tub) ignore the rows from here down: the puck held in the claw sits there (its red read as a tub 16 inches out, at the bottom of two pictures, and he threw at nothing, 2026-12-01 15:56)
 BLUE_MIN_HEIGHT = 4                  # the blue band's seed is at least this many rows tall (2026-11-26)
+NEAR_CHECK_MIN_WIDTH = 55            # a blue band this wide or wider (the tub within about 10 inches) must also look like tape over its whole box (NEAR_*): 2026-12-02 review of the Dec 1-2 runs, about 113 of 201 close readings checked by eye were the pet bed's lower edge or the dark band under the sofa and table
+NEAR_MIN_PURITY, NEAR_WEAK_PURITY, NEAR_MIN_FILL = 0.30, 0.35, 0.70   # the box's tape-coloured pixels (the loose test over the seed's rows and the band's columns) average a purity of at least the first, and a purity under the second needs at least the third of the box to be tape: real close tape read 0.36 to 0.52 (fill 0.46 to 0.94), the pet bed 0.24 to 0.28 and the furniture shadows 0.26 to 0.34 with fill 0.27 to 0.67. Widths are never changed by this check (the distance fit rests on them); it only turns a band down
 BLUE_MIN_ASPECT = 1.6                # the blue band is thicker than the red tape was: 3.1 to 1 at 8 inches, 3.3 at 16
 MIN_SEED_PX = 30                     # the seed blob's size (50 pixels at 22 inches, about 300 at 8)
 MIN_WIDTH_PX, MAX_WIDTH_PX = 20, 200
@@ -149,7 +151,7 @@ def _find_basket(rgb: np.ndarray, seed_thr: tuple, blue: bool = False, trace: li
     else:
         m[BLUE_IGNORE_FROM_ROW:, :] = False                             # the claw tip's dark metal, not tape
     m[:HORIZON_Y, :] = False
-    best = None
+    cands: list = []
     seen: list = []
 
     def why(reason, n, xs, ys, bw, bh, **more):
@@ -177,19 +179,32 @@ def _find_basket(rgb: np.ndarray, seed_thr: tuple, blue: bool = False, trace: li
             why("too thin", n, xs, ys, bw, bh)
             continue                                                     # a thin blue line at the wall's base (3 rows tall, 24 to 33 wide), static room clutter read as a tub 16 to 21 inches out in 3 goal-run pictures; the far tub's band is 5 rows or more
         why("candidate", n, xs, ys, bw, bh)
-        if best is None or n > best[0]:
-            best = (n, xs, ys, bw, bh)
+        cands.append((n, xs, ys, bw, bh))
     if trace is not None:
         trace.extend(sorted(seen, key=lambda b: -b["n"])[:TRACE_KEEP])
-    if best is None:
+    if not cands:
         return None
-    _, xs, ys, bw, bh = best
-    top, bottom = int(ys.min()), int(ys.max())
+    cands.sort(key=lambda c: -c[0])                                      # the largest seed first, as before
     loose = _tape_mask(rgb, BLUE_LOOSE if blue else TAPE_LOOSE, blue)
     if blue:
         r_, b_ = rgb[..., 0].astype(float), rgb[..., 2].astype(float)
         pale_bright = (b_ > BLUE_BLOB_MAX_BLUE) & ((b_ - r_) / np.maximum(b_, 1.0) < BLUE_SPREAD_PALE_PURITY)
         loose = loose & ~pale_bright                                       # the spread stays on the tape's own colour, not the pale bed beside it
+    for c in cands:
+        got = _band_reading(rgb, loose, c, blue, trace, pose)
+        if got != _NOT_TAPE:
+            return got
+    return None                                                          # every seed failed the near check: only furniture in view
+
+
+_NOT_TAPE = "not tape"
+
+
+def _band_reading(rgb: np.ndarray, loose: np.ndarray, best: tuple, blue: bool, trace: list | None, pose: str):
+    """The reading for one seed blob: its band spread along the rows with the loose mask, then the band checks. Returns None when the band fails a shape check, _NOT_TAPE when a near blue band fails the near check (the caller then tries the next seed: the tub's own tape can be a smaller seed than the furniture shadow beside it)."""
+    h, w_img = rgb.shape[:2]
+    _, xs, ys, bw, bh = best
+    top, bottom = int(ys.min()), int(ys.max())
     band = np.zeros_like(loose)
     r0, r1 = max(top - BAND_UP, 0), min(bottom + BAND_DOWN + 1, h)
     band[r0:r1, :] = loose[r0:r1, :]
@@ -211,6 +226,12 @@ def _find_basket(rgb: np.ndarray, seed_thr: tuple, blue: bool = False, trace: li
             if trace is not None:
                 trace.append({"why": f"band {width} px wide, {bh} rows, bottom row {bottom}: too wide and high, or too thin for its width"})
             return None
+        if width >= NEAR_CHECK_MIN_WIDTH:
+            purity, fill = near_band_colour(rgb, top, bottom, left, right)
+            if purity < NEAR_MIN_PURITY or (purity < NEAR_WEAK_PURITY and fill < NEAR_MIN_FILL):
+                if trace is not None:
+                    trace.append({"why": f"near band {width} px: purity {purity:.2f}, tape fill {fill:.2f}: furniture, not the tub's tape"})
+                return _NOT_TAPE
     cx, cy = (left + right) / 2.0, (top + bottom) / 2.0
     if blue:
         lens = (BLUE_K_DOWN / width + BLUE_C_DOWN if pose == "down" else BLUE_K / width + BLUE_C) + LENS_OFFSET_IN
@@ -219,6 +240,16 @@ def _find_basket(rgb: np.ndarray, seed_thr: tuple, blue: bool = False, trace: li
     edge = bool(left <= 0 or right >= w_img - 1)
     return BasketReading(cx, cy, width, bh, math.degrees(math.atan2(cx - w_img / 2, BEARING_FOCAL_PX)), lens, lens - LENS_OFFSET_IN, edge,
                          left, right, float(bottom), float(bottom + (BLUE_BASE_RATIO if blue else BASE_RATIO) * width), blue)
+
+
+def near_band_colour(rgb: np.ndarray, top: int, bottom: int, left: int, right: int) -> tuple:
+    """The band box's colour, for the near check: (mean purity of its tape-coloured pixels by the loose blue test, the fraction of the box that is tape-coloured). The box is the seed's rows and the band's columns."""
+    box = rgb[top:bottom + 1, left:right + 1]
+    m = _tape_mask(box, BLUE_LOOSE, True)
+    if not m.any():
+        return 0.0, 0.0
+    mean = box[m].astype(float).mean(0)
+    return float((mean[2] - mean[0]) / max(mean[2], 1.0)), float(m.mean())
 
 
 def in_footprint(basket: BasketReading | None, x: float, y: float) -> bool:

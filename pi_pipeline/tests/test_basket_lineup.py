@@ -309,8 +309,32 @@ def test_a_look_after_the_last_attempt_that_shows_him_lined_up_is_an_ordinary_sh
     st = bl.LineupState()
     for _ in range(bl.ALIGN_ATTEMPTS):
         bl.next_action(NS(claw_in=30.0, bearing_deg=0.0, width_px=40), st)
-    a = bl.next_action(NS(claw_in=bl.TARGET_IN - 0.8 * bl.DIST_TOL_IN, bearing_deg=1.0, width_px=40), st)               # 2026-11-29 run 1: 13.8 inches, 1 degree off, after four attempts: lined up
+    a = bl.next_action(NS(claw_in=bl.TARGET_IN - 0.8 * bl.SHOT_CLOSE_TOL_IN, bearing_deg=1.0, width_px=40), st)          # 2026-11-29 run 1: just inside the near side, 1 degree off, after the attempts: lined up
     assert a.kind == "shoot" and not st.forced and "aligned" in a.why
+
+
+def test_the_shot_accepts_only_half_an_inch_on_the_near_side_and_the_confirm_walk_up_keeps_its_window():
+    """Owner approved 2026-12-02 (plan item 6): 8 of 31 shots were taken at the near edge, 14.2 (40 px); the shot window's near side is now SHOT_CLOSE_TOL_IN."""
+    from types import SimpleNamespace as NS
+    t = bl.TARGET_IN
+    assert bl.next_action(NS(claw_in=t - 0.4, bearing_deg=0.0, width_px=38), bl.LineupState()).kind == "shoot"
+    a = bl.next_action(NS(claw_in=t - 0.8, bearing_deg=0.0, width_px=40), bl.LineupState())          # 14.2 at a target of 15.0: too close now
+    assert a.kind == "back" and "too close" in a.why
+    assert bl.next_action(NS(claw_in=t + bl.DIST_TOL_IN - 0.1, bearing_deg=0.0, width_px=35), bl.LineupState()).kind == "shoot"     # the far side is unchanged
+    c = bl.next_action(NS(claw_in=bl.CONFIRM_READING_IN - 1.5, bearing_deg=0.0, width_px=80), bl.LineupState(cap=None), bl.CONFIRM_READING_IN, bl.CONFIRM_TOL_IN, bl.CONFIRM_ALIGN_TOL_DEG)
+    assert c.kind == "shoot"                                                                            # the walk-up keeps its 2 inch near side
+
+
+def test_a_forced_shot_is_taken_only_from_a_reading_of_12_inches_or_more():
+    """Owner approved 2026-12-02 (plan item 7): forced shots from 4.7 to 8 inches (one a false tub reading) all missed."""
+    from types import SimpleNamespace as NS
+    st = bl.LineupState()
+    for _ in range(bl.ALIGN_ATTEMPTS):
+        bl.next_action(NS(claw_in=30.0, bearing_deg=0.0, width_px=25), st)
+    a = bl.next_action(NS(claw_in=10.5, bearing_deg=10.0, width_px=60), st)          # attempts used up, 10.5 inches and off to the side: keep correcting
+    assert a.kind != "shoot" and not st.forced
+    a = bl.next_action(NS(claw_in=bl.FORCE_MIN_IN + 1.0, bearing_deg=10.0, width_px=50), st)
+    assert a.kind == "shoot" and st.forced
 
 
 class _R:
@@ -361,3 +385,35 @@ def test_a_line_up_that_loses_the_tub_after_a_back_up_walks_forward_first_then_s
     names = [m[0] for m in moves]
     assert names[:3] == ["back", "forward", "scan"], names
     assert out["outcome"] in ("aligned", "forced")
+
+
+def test_a_reading_far_from_where_the_move_should_have_put_the_tub_gets_a_second_picture():
+    """Plan item 3 (owner approved 2026-12-02): the 13:27 follow-up line-up pivoted 23 times, the reading flipping between the tub and furniture on the other side."""
+    from types import SimpleNamespace as NS
+    tub = NS(claw_in=20.0, bearing_deg=31.0, width_px=32)
+    after_pivot = NS(claw_in=20.0, bearing_deg=31.0 - bl.TURN_REAL_RATIO * 27.0, width_px=32)
+    sofa = NS(claw_in=7.0, bearing_deg=-31.0, width_px=70)
+    pred = bl.predict(tub, bl.Action("pivot", 27.0))
+    assert abs(pred[1] - after_pivot.bearing_deg) < 0.01 and pred[0] == 20.0
+    assert bl.doubted(sofa, pred) and not bl.doubted(after_pivot, pred)
+    assert bl.nearer_prediction(sofa, after_pivot, pred) is after_pivot
+    assert bl.nearer_prediction(sofa, None, pred) is sofa
+    assert bl.predict(tub, bl.Action("forward", 4.0)) == (16.0, 31.0) and bl.predict(None, bl.Action("forward", 4.0)) is None
+
+    looks = iter([sofa, after_pivot, NS(claw_in=bl.TARGET_IN + 0.2, bearing_deg=0.5, width_px=38)])
+    moves = []
+
+    class M:
+        def __getattr__(self, kind):
+            return lambda v, *a, **k: moves.append((kind, v)) or "ok"
+    r = bl.lineup(lambda: next(looks), M(), say=lambda *_: None, first=tub, attempt_cap=None)
+    assert any(s["action"] == "doubt" for s in r["steps"])
+    kinds = [k for k, _v in moves if k != "set_distance"]
+    assert kinds[0] == "pivot" and "back" not in kinds and r["outcome"] == "aligned"          # the sofa read was set aside: no back-up from "7 inches"
+
+
+def test_the_search_for_the_tub_turns_to_the_side_it_was_last_seen():
+    st = bl.LineupState(search_sign=-1)
+    a = bl.next_action(None, st)
+    assert a.kind == "scan" and a.value < 0 and "left" in a.why
+    assert bl.next_action(None, bl.LineupState()).value > 0

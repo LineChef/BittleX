@@ -129,7 +129,7 @@ def test_a_v2_pick_skips_the_close_look_and_the_last_walk():
 def test_the_made_up_floor_runs_both_versions():
     from pi_pipeline.behavior import retrieval_sim as rs
     out = rs.compare(trials=40, seed=2)
-    assert set(out) == {"v1", "v2"} and all(0.0 <= r["picked"] <= 1.0 for r in out.values())
+    assert set(out) == {"v1", "v2", "v3"} and all(0.0 <= r["picked"] <= 1.0 for r in out.values())
     assert out["v2"]["plows_mean"] < out["v1"]["plows_mean"]          # version 2 walks into the puck less (the point of it)
 
 
@@ -335,3 +335,21 @@ def test_a_wide_reading_with_puck_colour_needs_no_back_up_but_one_without_it_doe
 def test_the_ledger_row_keeps_the_jaw_colour_next_to_the_reading():
     row = br._jaw_row(SimpleNamespace(puck_sized=False, width_px=12, base_row=211, col_err_px=12), 0.31)
     assert row["fill"] == 0.31 and row["shows_puck"] is True and row["width_px"] == 12
+
+
+def test_v3_lines_up_by_sideways_inches_at_the_station_then_walks_once(monkeypatch):
+    """Plan item 8 (owner approved 2026-12-02): 21 times he stepped in "centred" and arrived 26 to 71 px to the side."""
+    from types import SimpleNamespace as NS
+    monkeypatch.setenv("G2_RETRIEVAL_APPROACH", "v3")
+    off = NS(claw_in=6.0, bearing_deg=6.0, x=140.0, clipped=False, relaxed=False, width_px=20)      # about an inch to the side
+    a = br._next_retrieval_action(off, None, br.RState())
+    assert a.kind == "nudge" and "station" in a.why
+    on = NS(claw_in=6.0, bearing_deg=1.0, x=120.0, clipped=False, relaxed=False, width_px=20)
+    a = br._next_retrieval_action(on, None, br.RState())
+    assert a.kind == "forward" and abs(a.value - (6.0 - br.STATION_WALK_LEAVES_IN)) < 1e-6 and "one measured walk" in a.why
+    far = NS(claw_in=9.0, bearing_deg=1.0, x=120.0, clipped=False, relaxed=False, width_px=14)    # outside the station: v2 as before
+    monkeypatch.setenv("G2_RETRIEVAL_APPROACH", "v2")
+    v2 = br._next_retrieval_action(far, None, br.RState())
+    monkeypatch.setenv("G2_RETRIEVAL_APPROACH", "v3")
+    assert br._next_retrieval_action(far, None, br.RState()) == v2
+    assert abs(br.side_inches(6.0, 0.0)) < 1e-9 and br.side_inches(6.0, 10.0) > 1.5

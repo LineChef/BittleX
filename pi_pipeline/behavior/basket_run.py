@@ -15,6 +15,7 @@ Stops: 5 attempts, a fall, no picture after the throw, a basket never found, a p
 from __future__ import annotations
 
 import json
+import math
 import os
 import time
 from dataclasses import dataclass, field
@@ -177,8 +178,32 @@ SIDE_TURNS_MAX = 3                   # pivots toward a puck seen only by the sid
 
 
 def approach_version() -> str:
-    """'v2' (default) or 'v1' (G2_RETRIEVAL_APPROACH=v1: the approach before 2026-11-28)."""
-    return "v1" if os.environ.get("G2_RETRIEVAL_APPROACH", "v2").strip().lower() == "v1" else "v2"
+    """'v3' (default since 2026-12-02: v2 with the station line-up, `_station_action`, owner-approved plan item 8), 'v2' (G2_RETRIEVAL_APPROACH=v2: without the station) or 'v1' (the approach before 2026-11-28)."""
+    v = os.environ.get("G2_RETRIEVAL_APPROACH", "v3").strip().lower()
+    return v if v in ("v1", "v2") else "v3"
+
+
+STATION_IN = (4.5, 7.5)              # (v3, plan item 8, 2026-12-02) the puck this far out is the station: line up by sideways inches there, then one measured walk to the pick spot
+SIDE_TOL_IN = 0.4                    # the puck's sideways offset from the claw's line, in inches, accepted at the station (the pick-up holds with half an inch or less to the side)
+CAMERA_BEHIND_IN = 4.0               # the camera's bearing is read from about this far behind the claw tip (retrieval_sim's model)
+STATION_WALK_LEAVES_IN = 1.5         # the measured walk from the station aims to leave the puck this far out (the next look picks it at REACH_IN or steps the last 0.4 s)
+
+
+def side_inches(d: float, bearing_deg: float) -> float:
+    """The puck's offset to the right of the claw's line, in inches, from its distance and bearing."""
+    return (d + CAMERA_BEHIND_IN) * math.tan(math.radians(bearing_deg))
+
+
+def _station_action(puck, st: RState) -> RAction | None:
+    """(v3) The station step, or None to fall through to v2: a puck in STATION_IN is lined up by its sideways inches (a timed turn), then walked to in one measured walk. 21 times on Dec 1-2 he stepped in "centred" in 0.4 s steps and arrived 26 to 71 px to the side."""
+    d, b = float(puck.claw_in), float(puck.bearing_deg)
+    if not STATION_IN[0] <= d <= STATION_IN[1] or abs(b) >= bl.PIVOT_MIN_DEG:
+        return None
+    side = side_inches(d, b)
+    st.steps += 1
+    if abs(side) > SIDE_TOL_IN:
+        return RAction("nudge", b, f"the puck is {d:.1f} in out, {side:+.1f} in to the side: a timed turn onto it at the station")
+    return RAction("forward", max(SMALL_STEP_IN, d - STATION_WALK_LEAVES_IN), f"the puck is {d:.1f} in out, {side:+.1f} in to the side: one measured walk to the pick spot")
 
 
 def _next_retrieval_action_v2(puck, basket, st: RState) -> RAction:
@@ -210,6 +235,10 @@ def _next_retrieval_action_v2(puck, basket, st: RState) -> RAction:
     if abs(b) >= bl.PIVOT_MIN_DEG:
         st.steps += 1
         return RAction("pivot", bl._pivot_for(b), "puck far off to the side: pivot toward it")
+    if approach_version() == "v3":
+        got = _station_action(puck, st)
+        if got is not None:
+            return got
     if d <= MID_IN:
         if abs(b) > MID_ALIGN_DEG:
             st.steps += 1
@@ -228,7 +257,7 @@ def _next_retrieval_action_v2(puck, basket, st: RState) -> RAction:
 def _next_retrieval_action(puck, basket, st: RState, v1: bool = False) -> RAction:
     """The next step toward the puck from a fresh look (a PuckReading or None, and the basket reading or None in the same picture).
     The tub's nearness never ends the retrieval (owner, 2026-11-27: two runs gave up with the puck a few inches from the claw and the tub 11 inches off; the puck is never dangerously close to it): the basket reading is only logged."""
-    if not v1 and approach_version() == "v2":
+    if not v1 and approach_version() in ("v2", "v3"):
         return _next_retrieval_action_v2(puck, basket, st)
     if st.steps >= MAX_RETRIEVAL_STEPS:
         return RAction("give_up", 0.0, "could_not_reach_puck")
@@ -751,17 +780,18 @@ def close_align(env, st, say=print) -> str:
 DROP_NEAR_IN = GONE_WITHIN_IN          # a puck seen on the floor this near during the line-up, while he is holding it
 DROP_PICTURES, DROP_OF_LAST = 2, 3     # in this many of the last DROP_OF_LAST line-up pictures: it was dropped (2026-11-27 run: the first line-up pivot dropped it, the floor puck read 5.7 to 11 inches in the next pictures and the run lined up empty-handed for 11 minutes). Held, the puck is never read on the floor: the pick-up check relies on that
 JAW_FILL_MIN = 0.22                     # the jaw box's puck-colour fraction (`puck_close.jaw_fill`) at or over this means a puck is in it: held 0.24 and over, a puck lying at the claw tip 0.18 to 0.20, empty 0.00 to 0.11 (2026-12-01 pictures)
-JAW_EMPTY_PICTURES = 2                  # an empty jaw in this many of the last DROP_OF_LAST line-up pictures: the puck is lost (watch_for_drop)
+JAW_EMPTY_PICTURES = 2                  # an empty jaw in this many of the last DROP_OF_LAST line-up pictures, with the puck seen on the floor (DROP_FLOOR_PICTURES): the puck is lost (watch_for_drop)
+DROP_FLOOR_PICTURES = 1                 # and the puck read on the floor within DROP_NEAR_IN in at least this many of those pictures. Owner approved 2026-12-02 (plan item 5): of 12 drop calls on Dec 1-2 at least 4 had the puck plainly in the claw (two from a floor reading alone, one from the jaw alone); a drop now needs both. A puck lost out of every picture is no longer called dropped (the 2026-12-01 jaw-only rule is replaced)
 MAX_DROPS = 2                          # fetches of a dropped puck per attempt; after that the line-up runs unwatched
 
 
 class PuckDropped(Exception):
     """The line-up's pictures show the puck on the floor again: it is no longer in the claw."""
 
-    def __init__(self, puck):
+    def __init__(self, puck, why: str | None = None):
         super().__init__("puck dropped")
-        self.puck = puck                                                 # the floor puck seen, or None when the jaw went empty and no puck was seen (`why` says which)
-        self.why = "floor" if puck is not None else "jaw_empty"
+        self.puck = puck                                                 # the floor puck seen (None only from older callers: the jaw went empty and no puck was seen)
+        self.why = why or ("floor" if puck is not None else "jaw_empty")     # "jaw_and_floor" (the jaw rule with the floor puck, 2026-12-02), "floor" (an env with no jaw reading) or "jaw_empty"
 
 
 HELD_FILLS_JAW_PX = (111, 170)         # a puck held low in the jaw fills the picture's bottom centre and reads this wide (127 to 154 px in the 2026-12-01 15:41 run's pictures, the puck plainly in the claw in each), above the width a puck held higher reads (HELD_WIDTH_PX)
@@ -780,8 +810,8 @@ def puck_in_claw_now(env) -> bool:
 
 
 def watch_for_drop(env):
-    """The line-up's look, watching for a held puck that is lost: it takes the picture as `env.quick_basket` does, and raises `PuckDropped` when (1) the same picture's floor puck (`env.last_floor_puck`, set by the real env; a mock without it never trips) read within DROP_NEAR_IN in DROP_PICTURES of the last DROP_OF_LAST pictures, or (2) the jaw picture shows no puck (`puck_in_claw_now`, needs `env.close_reading`; a mock without it never trips) in
-    JAW_EMPTY_PICTURES of the last DROP_OF_LAST pictures, whether or not the puck is seen on the floor (owner approved 2026-12-01: after a grab that left the puck lying at the claw tip he scanned for the basket empty-handed for 90 s, the puck behind him out of every picture)."""
+    """The line-up's look, watching for a held puck that is lost: it takes the picture as `env.quick_basket` does, and raises `PuckDropped` when the jaw picture shows no puck (`puck_in_claw_now`, needs `env.close_reading`) in JAW_EMPTY_PICTURES of the last DROP_OF_LAST pictures AND the same pictures' floor puck (`env.last_floor_puck`, set by the real env) read within DROP_NEAR_IN in
+    DROP_FLOOR_PICTURES of them (owner approved 2026-12-02, plan item 5: either alone gave false drops). An env without a jaw reading (a mock) keeps the floor rule alone: the floor puck in DROP_PICTURES of the last DROP_OF_LAST pictures; a mock with neither never trips."""
     hist: list = []
     jaw_hist: list = []
     has_jaw = hasattr(env, "close_reading")
@@ -798,17 +828,19 @@ def watch_for_drop(env):
         if has_jaw:
             jaw_hist.append(not in_claw)
             del jaw_hist[:-DROP_OF_LAST]
-        if sum(x is not None for x in hist) >= DROP_PICTURES:
+        floor_seen = sum(x is not None for x in hist)
+        if has_jaw:
+            if sum(jaw_hist) >= JAW_EMPTY_PICTURES and floor_seen >= DROP_FLOOR_PICTURES:
+                raise PuckDropped(next(x for x in reversed(hist) if x is not None), why="jaw_and_floor")
+        elif floor_seen >= DROP_PICTURES:
             raise PuckDropped(next(x for x in reversed(hist) if x is not None))
-        if has_jaw and sum(jaw_hist) >= JAW_EMPTY_PICTURES:
-            raise PuckDropped(None)
         return basket
     return look
 
 
 def jaw_shows_puck(reading) -> bool:
     """Does this close (jaw) picture show a puck held in the claw: puck-sized, or at v2 a wider one held high in the jaw, with its base at row HELD_BASE_ROW_MIN or lower and centred."""
-    wide_ok = approach_version() == "v2" and reading is not None and HELD_WIDTH_PX[0] <= reading.width_px <= HELD_WIDTH_PX[1]
+    wide_ok = approach_version() != "v1" and reading is not None and HELD_WIDTH_PX[0] <= reading.width_px <= HELD_WIDTH_PX[1]
     return bool(reading is not None and (reading.puck_sized or wide_ok) and reading.base_row >= HELD_BASE_ROW_MIN and abs(reading.col_err_px) <= 2 * 10)
 
 
@@ -941,6 +973,8 @@ def retrieve(env, say=print, on_step=None, first=None, announce=None) -> dict:
     """Search for the puck, walk to it and pick it up. Returns {"outcome": "retrieved" | a give-up reason | "fell", "steps": [...]}."""
     st = RState()
     lost = False                                   # he was scanning for the puck: when it comes back into view he says so
+    tub_b = None                                   # the tub's bearing as last seen in this retrieval, carried through his turns (plan item 3): the line-up after the pick searches toward it
+    _set_tub_hint(env, None)
     while True:
         if bl.stop_requested():
             return {"outcome": "stopped", "steps": st.log}
@@ -951,8 +985,11 @@ def retrieve(env, say=print, on_step=None, first=None, announce=None) -> dict:
                 basket, puck = env.look()
             except Fell:
                 return {"outcome": "fell", "steps": st.log}
+        if basket is not None:
+            tub_b = float(basket.bearing_deg)
+            _set_tub_hint(env, tub_b)
         side = env.side_puck() if puck is None and hasattr(env, "side_puck") else None
-        if side is not None and st.side_turns < SIDE_TURNS_MAX and approach_version() == "v2":
+        if side is not None and st.side_turns < SIDE_TURNS_MAX and approach_version() != "v1":
             st.side_turns += 1                                  # the floor finder lost the puck but the side finder reads it cut off by the picture's edge (5 of 5 lost frames in the 2026-11-29 drill had it beside the claw): pivot toward it, not the 4 inch back-up
             st.steps += 1
             st.last_seen_in = None
@@ -1030,6 +1067,31 @@ def retrieve(env, say=print, on_step=None, first=None, announce=None) -> dict:
         result = getattr(env.mover, {"scan": "scan", "pivot": "pivot", "nudge": "nudge", "forward": "forward", "back": "back"}[act.kind])(act.value)
         if result == "fell":
             return {"outcome": "fell", "steps": st.log}
+        if tub_b is not None and act.kind in ("scan", "pivot", "nudge"):
+            tub_b = _wrap_deg(tub_b - (act.value if act.kind == "nudge" else bl.TURN_REAL_RATIO * act.value))
+            _set_tub_hint(env, tub_b)
+
+
+TUB_LEFT_HINT_DEG = -10.0              # the tub last seen (carried through his turns) more than this far to his left: the line-up's search turns left first (plan item 3, 2026-12-02); otherwise to his right as before
+
+
+def _wrap_deg(a: float) -> float:
+    return (a + 180.0) % 360.0 - 180.0
+
+
+def _set_tub_hint(env, bearing: float | None) -> None:
+    """Keep where the retrieval last saw the tub (its bearing carried through the turns since) on the env, for the line-up's search after the pick."""
+    try:
+        env.tub_bearing_hint = bearing
+    except AttributeError:
+        pass
+
+
+def search_sign_from_hint(env) -> int:
+    """-1 (search left first) when the retrieval last saw the tub to his left, else +1; the hint is used once."""
+    hint = getattr(env, "tub_bearing_hint", None)
+    _set_tub_hint(env, None)
+    return -1 if hint is not None and hint < TUB_LEFT_HINT_DEG else 1
 
 
 AGREE_X, AGREE_Y = 0.15, 0.25          # two pictures agree on a puck inside the tub when it sits within this fraction of the tape's width of the same spot (sideways, up and down)
@@ -1300,7 +1362,7 @@ def lineup_phase(env, rec: dict, say=print, persist=lambda state="running": None
     drops = 0
     while True:
         try:
-            lu = bl.lineup(watch_for_drop(env) if drops < MAX_DROPS else env.quick_basket, env.mover, say=say, announce=announce, attempt_cap=cap)
+            lu = bl.lineup(watch_for_drop(env) if drops < MAX_DROPS else env.quick_basket, env.mover, say=say, announce=announce, attempt_cap=cap, search_sign=search_sign_from_hint(env))
             break
         except PuckDropped as e:
             drops += 1

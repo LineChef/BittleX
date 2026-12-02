@@ -111,3 +111,18 @@ def test_a_dark_blue_band_at_the_claw_tips_rows_is_not_the_tub():
     tape = (71, 88, 115)
     assert bf.find_basket_array(with_band(floor(), 80, 160, 200, 215, tape)) is None
     assert bf.find_basket_array(with_band(floor(), 80, 160, 100, 112, tape)) is not None          # the same band higher up reads as before
+
+
+def test_a_near_band_in_the_furnitures_washed_out_blue_is_not_the_tub_and_the_tub_beside_it_is_read():
+    """2026-12-02 review of the Dec 1-2 runs: about 113 of 201 close tub readings were the pet bed's lower edge or the dark band under the sofa and table (purity 0.24 to 0.34); the real tub's tape reads 0.36 to 0.52. The near check only turns a band down, it never changes a width."""
+    bed = (85, 98, 118)                                                             # purity 0.28, the whole box tape-coloured
+    assert bf.find_basket_array(with_band(floor(), 40, 120, 62, 74, bed), pose="down") is None
+    tub = bf.find_basket_array(with_band(floor(), 40, 120, 62, 74, (78, 95, 113)), pose="down")      # purity 0.31 over a full box: the tape in dim light
+    assert tub is not None and tub.width_px == 81
+    a = with_band(floor(), 10, 100, 58, 74, bed)                                    # the bed is the larger seed and wins first
+    a = with_band(a, 160, 200, 64, 72, (71, 88, 115))
+    r = bf.find_basket_array(a, pose="down")
+    assert r is not None and (r.left, r.right) == (160, 200)                       # the next seed, the real tub, is read
+    tr: list = []
+    bf.find_basket_array(with_band(floor(), 40, 120, 62, 74, bed), trace=tr, pose="down")
+    assert any("furniture" in str(t) for t in tr)

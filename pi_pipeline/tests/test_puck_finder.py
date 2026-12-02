@@ -13,6 +13,12 @@ def picture(*boxes):
 
 
 RED = (169, 91, 66)
+PALE_GREEN = (95, 120, 100)          # the puck's green top seen washed out: hue 132, saturation 0.21 (below every pass's pixel test, so the blob keeps its size; counted by the near green check)
+
+
+def green_top(x0, y0, x1, y1, c):
+    """The puck's green top as a 3 row strip just above a box: the claw-down camera always sees it on a real puck (the relaxed pass's near green check, 2026-12-02)."""
+    return (x0, y0 - 3, x1, y0, PALE_GREEN)
 
 
 def test_the_puck_is_found_with_a_bearing_and_a_distance_that_falls_with_its_row():
@@ -111,7 +117,8 @@ def test_the_hardwood_grain_is_not_a_puck_by_hue_and_a_bright_yellow_face_is():
     GRAIN = (96, 86, 63)                                                                      # hue 40, dark: the false reads on the puck-free tub pictures
     assert pf.find_puck_array(picture((113, 104, 125, 113, GRAIN)), by="width") is None
     YELLOW_FACE = (153, 144, 102)                                                             # a yellow face at 6 inches in an older picture: hue 49, bright
-    assert pf.find_puck_array(picture((113, 124, 127, 143, YELLOW_FACE)), by="width") is not None
+    face = (113, 124, 127, 143, YELLOW_FACE)
+    assert pf.find_puck_array(picture(face, green_top(*face)), by="width") is not None
     GREEN = (77, 109, 83)                                                                     # a green face 9 inches out
     assert pf.find_puck_array(picture((113, 104, 125, 113, GREEN)), by="width") is not None
 
@@ -153,7 +160,8 @@ def test_a_sliver_or_a_blob_the_wrong_size_for_the_tub_is_not_a_puck_inside():
 def test_a_clear_puck_a_little_under_the_strict_saturation_is_read_compactly_by_the_first_relaxed_pass():
     """2026-11-26 goal run: pucks at 4 to 8 inches read 0.34 to 0.39 mean saturation against the strict 0.40, and the pixel threshold of the last pass grew them past the size limit; 6 of 8 were missed."""
     DULL = (123, 96, 78)                                                         # saturation 0.37, hue 24
-    p = pf.find_puck_array(picture((112, 120, 126, 138, DULL)), by="width")      # 14 by 18 pixels
+    box = (112, 120, 126, 138, DULL)
+    p = pf.find_puck_array(picture(box, green_top(*box)), by="width")             # 14 by 18 pixels
     assert p is not None and p.relaxed and p.width_px == 14 and p.height_px == 18
 
 
@@ -170,4 +178,28 @@ def test_a_tall_big_blob_of_dull_colour_is_not_a_puck_but_a_flat_one_cropped_at_
     # 2026-11-27 9:34 run: dark knots in the hardwood (22 by 32 to 21 by 40, found by the relaxed colour pass) were read as a puck 4 to 5 inches off
     dull = (160, 130, 100)
     assert pf.find_puck_array(picture((100, 130, 122, 162, dull)), None, by="width") is None         # 22 x 32: taller than wide by 1.45
-    assert pf.find_puck_array(picture((100, 130, 130, 154, dull)), None, by="width") is not None     # 30 x 24: a puck seen near
+    flat = (100, 130, 130, 154, dull)
+    assert pf.find_puck_array(picture(flat, green_top(*flat)), None, by="width") is not None     # 30 x 24 with the puck's green top: a puck seen near
+
+
+def test_a_near_knot_in_the_wood_found_only_by_the_relaxed_pass_is_not_the_puck():
+    """2026-12-02 review: the hardwood's knots and glare spots read as a puck 4.2 to 7 inches off by the relaxed pass (the 13:38 to 13:44 loop chased them while the real puck sat in the picture); the claw-down camera always sees the puck's green top, the knots have none."""
+    import numpy as np
+    from pi_pipeline.vision import puck_finder as pf
+    a = np.full((240, 240, 3), (110, 108, 105), dtype=np.uint8)
+    a[118:132, 110:124] = (165, 125, 95)                                   # a 14 px orange-brown knot at about 5.5 inches
+    tr: list = []
+    assert pf.find_puck_array(a, by="width", trace=tr) is None
+    assert any("no green band" in str(t) for t in tr)
+    a[118:122, 110:124] = (60, 150, 80)                                    # the same blob with the puck's green top is read
+    r = pf.find_puck_array(a, by="width")
+    assert r is not None and abs(r.claw_in - 5.5) < 1.0
+    far = np.full((240, 240, 3), (110, 108, 105), dtype=np.uint8)
+    far[96:104, 110:120] = (165, 125, 95)                                  # past 7 inches the relaxed pass is unchanged
+    k = pf.NEAR_GREEN_IN
+    try:
+        pf.NEAR_GREEN_IN = -1.0
+        before = pf.find_puck_array(far, by="width")
+    finally:
+        pf.NEAR_GREEN_IN = k
+    assert pf.find_puck_array(far, by="width") == before

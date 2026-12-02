@@ -244,6 +244,10 @@ def find_puck_array(rgb: np.ndarray, basket=None, by: str = "row", trace: list |
     for i, (sat_min, min_px, blob_mean_min, blob_p90_min) in enumerate(passes):
         sub = [] if trace is not None else None
         best = _best_blob(a, mx, sat, basket, by, sat_min, min_px, blob_mean_min, blob_p90_min, relaxed=i > 0, trace=sub)
+        if best is not None and i > 0 and not _near_has_green(a, mx, sat, best):
+            if sub is not None:
+                sub.append({"x": round(best[1]), "y": round(best[2]), "w": best[3], "h": best[4], "why": "near relaxed blob with no green band (a knot or glare in the wood)"})
+            best = None
         if trace is not None:
             trace.append({"pass": i, "blobs": sub})
         if best is not None:
@@ -263,11 +267,39 @@ def find_puck_array(rgb: np.ndarray, basket=None, by: str = "row", trace: list |
     if best is None:
         return None
     n, cx, cy, w, h, clipped, base = best
-    dist = (min(ROW_K_CD / (cy - ROW_HORIZON_CD), 60.0) if cy > ROW_HORIZON_CD + 4 else 60.0) if by == "width" else distance_from_row(cy)
-    if by == "width" and base >= NEAR_TABLE_ROW:
+    if by == "width":
+        dist, base = _claw_down_distance(a, sat, best)
+    else:
+        dist = distance_from_row(cy)
+    return PuckReading(cx, cy, w, h, n, math.degrees(math.atan2(cx - rgb.shape[1] / 2, BEARING_FOCAL_PX)), dist, relaxed=relaxed, clipped=clipped, base_row=base)
+
+
+def _claw_down_distance(a: np.ndarray, sat: np.ndarray, best: tuple) -> tuple:
+    """(distance from the claw tip, base row) of a blob in a claw-down picture: by its centre row, or near the claw by its base row (NEAR_TABLE_ROW)."""
+    n, cx, cy, w, h, clipped, base = best
+    dist = min(ROW_K_CD / (cy - ROW_HORIZON_CD), 60.0) if cy > ROW_HORIZON_CD + 4 else 60.0
+    if base >= NEAR_TABLE_ROW:
         base = near_base(int(base - h + 1), w, h, base, _box_hue(a, sat, cx, cy, w, h) if h < NEAR_FLAT_RATIO * w else None)
         dist = near_distance(base)
-    return PuckReading(cx, cy, w, h, n, math.degrees(math.atan2(cx - rgb.shape[1] / 2, BEARING_FOCAL_PX)), dist, relaxed=relaxed, clipped=clipped, base_row=base)
+    return dist, base
+
+
+NEAR_GREEN_IN, NEAR_GREEN_MIN_PX, NEAR_GREEN_PAD_PX = 7.0, 20, 3   # a blob the relaxed pass finds nearer than this many inches is the puck only with at least this many green pixels (hue 80 to 165, saturation over 0.2, brightest channel over 60) in its box padded by this much: the puck's top is its green band and the claw-down camera always sees it. 2026-12-02 review of the Dec 1-2 runs: of the relaxed reads under 7.5 inches, the knots and glare spots of the hardwood (read at 4.2 to 7 inches, chased in the 13:38 to 13:44 loop while the real puck sat in the picture) held 0 to 16 green pixels, every real puck 26 or more (one 7.2 inches off 13)
+
+
+def _near_has_green(a: np.ndarray, mx: np.ndarray, sat: np.ndarray, best: tuple) -> bool:
+    """For a blob of a relaxed pass in a claw-down picture: False when it reads nearer than NEAR_GREEN_IN with too few green pixels around it (not the puck), True otherwise."""
+    n, cx, cy, w, h, clipped, base = best
+    if _claw_down_distance(a, sat, best)[0] >= NEAR_GREEN_IN:
+        return True
+    p = NEAR_GREEN_PAD_PX
+    y0, y1 = max(int(cy - h / 2) - p, 0), int(cy + h / 2) + p
+    x0, x1 = max(int(cx - w / 2) - p, 0), int(cx + w / 2) + p
+    box, s, m = a[y0:y1, x0:x1], sat[y0:y1, x0:x1], mx[y0:y1, x0:x1]
+    r, g, b = box[..., 0], box[..., 1], box[..., 2]
+    d = np.maximum(m - box.min(2), 1e-6)
+    hue = np.where(m == r, 60.0 * (((g - b) / d) % 6.0), np.where(m == g, 60.0 * ((b - r) / d + 2.0), 60.0 * ((r - g) / d + 4.0)))
+    return int(((hue >= GREEN_HUES[0]) & (hue <= GREEN_HUES[1]) & (s > 0.2) & (m > 60)).sum()) >= NEAR_GREEN_MIN_PX
 
 
 NEAR_FLAT_RATIO = 0.5                              # a near blob less than this tall for its width is only the puck's upper bands (a puck on the floor line read 42 by 13 px, base row 163, so 3.1 inches); a whole near puck reads 0.69 to 1.9 (its reflection included)

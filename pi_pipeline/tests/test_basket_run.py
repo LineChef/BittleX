@@ -1041,32 +1041,40 @@ def test_the_round_start_is_off_with_the_switch(monkeypatch):
     assert env.thrown == [False] and r["attempts"][0]["round_format"] == "canned16" and "start" not in r["attempts"][0]
 
 
-def test_an_empty_jaw_in_two_of_the_last_three_line_up_pictures_is_a_drop_even_with_no_floor_puck():
-    """2026-12-01 19:34: the puck was lost after the pick and never read on the floor; the jaw was empty in every line-up picture."""
+def test_a_drop_needs_an_empty_jaw_in_two_of_the_last_three_pictures_and_the_puck_seen_on_the_floor():
+    """Owner approved 2026-12-02 (plan item 5): of 12 drop calls on Dec 1-2 at least 4 had the puck plainly in the claw, from a floor reading alone or the jaw alone; a drop now needs both."""
+    from types import SimpleNamespace
     from pi_pipeline.vision.puck_close import CloseReading, PICK_COL
 
     class E:
-        def __init__(self, jaws):
-            self.jaws = iter(jaws)
+        def __init__(self, frames):
+            self.frames = iter(frames)
             self.last_floor_puck = None
         def quick_basket(self):
-            self.cur = next(self.jaws)
+            self.cur, self.last_floor_puck = next(self.frames)
             return None
         def close_reading(self):
             return self.cur
     held = CloseReading(59, 72, 211, PICK_COL)
-    look = br.watch_for_drop(E([held, None, held, held, None, held]))
+    floor = SimpleNamespace(claw_in=6.0, bearing_deg=3.0)
+    look = br.watch_for_drop(E([(held, None), (None, None), (held, None), (held, None), (None, None), (held, None)]))
     for _ in range(6):
         look()                                                                                         # never two empty of the last three
-    look = br.watch_for_drop(E([held, None, None]))
+    look = br.watch_for_drop(E([(held, None), (None, None), (None, None), (None, None)]))
+    for _ in range(4):
+        look()                                                                                         # the jaw empty but no puck on the floor: not a drop (2026-12-01 20:04, the puck was in the claw)
+    look = br.watch_for_drop(E([(held, floor), (held, floor), (held, floor)]))
+    for _ in range(3):
+        look()                                                                                         # a floor "puck" while the jaw shows it held: something else in the room
+    look = br.watch_for_drop(E([(held, None), (None, floor), (None, None)]))
     look()
     look()
     try:
         look()
     except br.PuckDropped as e:
-        assert e.puck is None and e.why == "jaw_empty"
+        assert e.puck is floor and e.why == "jaw_and_floor"
     else:
-        raise AssertionError("an empty jaw was not seen")
+        raise AssertionError("an empty jaw with the puck on the floor was not a drop")
 
 
 def test_a_lost_puck_is_logged_with_why(monkeypatch):
@@ -1109,7 +1117,9 @@ def test_a_held_puck_the_close_finder_cannot_read_still_counts_as_in_the_claw_an
     for _ in range(6):
         look()                                                                                         # never raises
     assert br.puck_in_claw_now(E(0.31)) and not br.puck_in_claw_now(E(0.0)) and not br.puck_in_claw_now(E(None))
-    look = br.watch_for_drop(E(0.0))
+    e = E(0.0)
+    e.last_floor_puck = SimpleNamespace(claw_in=5.0, bearing_deg=0.0)       # an empty jaw counts toward a drop only with the puck on the floor (2026-12-02)
+    look = br.watch_for_drop(e)
     look()
     try:
         look()
@@ -1133,3 +1143,15 @@ def test_only_the_rounds_first_shot_has_the_alignment_attempt_cap(monkeypatch):
     assert br.lineup_phase(env, {}, where={}, first_shot=True) is None
     assert br.lineup_phase(env, {}, where={}) is None                                          # a follow-up shot (the default)
     assert caps == [br.bl.ALIGN_ATTEMPTS, None]
+
+
+def test_the_retrieval_remembers_where_the_tub_was_and_the_line_up_searches_that_way():
+    """Plan item 3 (2026-12-02): the tub's bearing is carried through the retrieval's turns; seen to his left, the search after the pick starts left."""
+    from types import SimpleNamespace
+    env = SimpleNamespace()
+    br._set_tub_hint(env, -40.0)
+    assert br.search_sign_from_hint(env) == -1 and env.tub_bearing_hint is None      # used once
+    br._set_tub_hint(env, 25.0)
+    assert br.search_sign_from_hint(env) == 1
+    assert br.search_sign_from_hint(SimpleNamespace()) == 1
+    assert br._wrap_deg(190.0) == -170.0
