@@ -24,7 +24,7 @@ KNOBS = {
     "aim_offset_deg": ("basket_lineup", "AIM_OFFSET_DEG", 0.0, -6.0, 6.0, 1.0, "aiming to the right of the centre by", "deg", "throw"),
     "pick_undershoot_in": ("basket_run", "PICK_UNDERSHOOT_IN", 1.5, 0.5, 2.5, 0.5, "stopping short of the puck by", "in", "retrieve"),
     "blind_step_in": ("basket_run", "BLIND_STEP_IN", 1.5, 0.5, 3.0, 0.5, "the last blind step", "in", "retrieve"),
-    "dist_tol_in": ("basket_lineup", "DIST_TOL_IN", 1.5, 1.0, 4.0, 0.5, "accepting a distance error of", "in", "lineup"),
+    "dist_tol_in": ("basket_lineup", "DIST_TOL_IN", 1.5, 0.5, 4.0, 0.5, "accepting a distance error of", "in", "lineup"),
     "align_tol_deg": ("basket_lineup", "ALIGN_TOL_DEG", 3.0, 2.0, 6.0, 1.0, "accepting an aim error of", "deg", "lineup"),
 }
 STAGE_OF = {name: v[8] for name, v in KNOBS.items()}

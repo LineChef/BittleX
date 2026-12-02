@@ -32,6 +32,7 @@ from ..vision.object_finder import ObjectReading
 # _S for a difference): he circles exactly where he did (owner, 2026-11-28: keep the spot, convert the targets).
 _T, _S = bf_true_from_old, bf_true_span
 MAX_ATTEMPTS = 5
+FORCE_FIRST_SHOT = False                 # True: the round's first shot is taken after `bl.ALIGN_ATTEMPTS` alignment attempts, lined up or not (owner, 2026-11-29); off since 2026-12-02: every throw must be inside the shot window first
 LINEUP_GO = ("aligned", "forced")          # a line-up that ends this way goes on to the shot (forced: after the last alignment attempt, aligned or not; owner, 2026-11-29)
 MAX_RETRIEVAL_STEPS = 30             # walking steps (pivots, turns, walks, pick-ups); the pivot scans have their own cap
 MAX_SCANS = 30                        # about two full circles of scan pivots in all, however often the puck is seen and lost (owner, 2026-11-23: scans must not use up the walking steps)
@@ -1361,7 +1362,7 @@ def lineup_phase(env, rec: dict, say=print, persist=lambda state="running": None
     Only the round's first shot has the alignment-attempt cap (`first_shot`: the owner's rule of 2026-12-02, so the first shot is hard to force and leads to puck recoveries and second shots); a follow-up shot after a retrieval keeps
     correcting until the line-up's own limits (`bl.MAX_CORRECTIONS`, `max_steps`) and then ends as could not align, never a forced throw from wherever he stands."""
     where = rec if where is None else where
-    cap = bl.ALIGN_ATTEMPTS if (first_shot and not getattr(env, "one_throw", False)) else None   # the shot-distance series (--one-throw) never forces a shot: every throw is from the tub reading under test (owner, 2026-12-02)
+    cap = bl.ALIGN_ATTEMPTS if (first_shot and FORCE_FIRST_SHOT and not getattr(env, "one_throw", False)) else None   # no shot is ever forced (owner, 2026-12-02: every throw must be inside the shot window before an attempt); the cap is kept behind FORCE_FIRST_SHOT
     drops = 0
     while True:
         try:

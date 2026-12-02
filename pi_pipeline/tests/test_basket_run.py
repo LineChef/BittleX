@@ -1027,8 +1027,9 @@ def test_the_round_ends_when_the_one_pick_up_try_leaves_the_puck_on_the_floor(mo
     assert r["attempts"][0]["start"]["pick"]["outcome"] == "not_held"
 
 
-def test_a_tub_that_cannot_be_reached_in_four_attempts_still_gets_the_shot(monkeypatch):
+def test_a_tub_that_cannot_be_reached_in_four_attempts_still_gets_the_shot_with_the_switch_on(monkeypatch):
     monkeypatch.setenv("G2_BASKET_FULL_ROUND", "1")
+    monkeypatch.setattr(br, "FORCE_FIRST_SHOT", True)                                          # off since 2026-12-02: no shot is forced
     env = Env([ok()], puck_after=[(30.0, 0.0)], basket_start=(60.0, 0.0))
     r = br.run_sequence(env, say=lambda s: None, max_attempts=1)
     a = r["attempts"][0]
@@ -1140,12 +1141,17 @@ def test_only_the_rounds_first_shot_has_the_alignment_attempt_cap(monkeypatch):
     monkeypatch.setattr(br.bl, "lineup", fake_lineup)
     monkeypatch.setattr(br, "watch_for_drop", lambda env: None)
     env = type("E", (), {"quick_basket": staticmethod(lambda: None), "mover": None})()
+    monkeypatch.setattr(br, "FORCE_FIRST_SHOT", True)                                          # the cap is behind a switch, off since 2026-12-02 (no forced shot)
     assert br.lineup_phase(env, {}, where={}, first_shot=True) is None
     assert br.lineup_phase(env, {}, where={}) is None                                          # a follow-up shot (the default)
     assert caps == [br.bl.ALIGN_ATTEMPTS, None]
+    monkeypatch.setattr(br, "FORCE_FIRST_SHOT", False)
+    assert br.lineup_phase(env, {}, where={}, first_shot=True) is None
+    assert caps[-1] is None                                                                    # switch off: no cap on any shot
+    monkeypatch.setattr(br, "FORCE_FIRST_SHOT", True)
     env.one_throw = True                                                                       # the shot-distance series: no forced shot even on the first
     assert br.lineup_phase(env, {}, where={}, first_shot=True) is None
-    assert caps == [br.bl.ALIGN_ATTEMPTS, None, None]
+    assert caps == [br.bl.ALIGN_ATTEMPTS, None, None, None]
 
 
 def test_the_retrieval_remembers_where_the_tub_was_and_the_line_up_searches_that_way():
