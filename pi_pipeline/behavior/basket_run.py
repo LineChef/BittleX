@@ -1177,6 +1177,7 @@ def _attempt_once(env, rec: dict, holding: bool, say=print, persist=lambda state
     sent_at = time.time()
     t = env.throw(holding)
     rec["throw"] = {k: t.get(k) for k in ("ok", "fell", "path", "pack_pct")}
+    rec["throw"]["after_retrieval"] = bool(rec.get("retrieval"))                  # a follow-up shot: the throw after a retrieval and a second line-up
     rec["throw"]["sent_at"] = round(sent_at, 1)                      # the owner's make/miss verdict belongs to the latest throw sent before it (goals/owner_verdict.py)
     if t.get("fell"):
         return "fell", holding

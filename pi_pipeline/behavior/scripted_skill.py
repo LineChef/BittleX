@@ -218,6 +218,8 @@ def play(a, script: dict, overrides: dict, link=None, robot=None, looker=None, r
         print(f"{script.get('name', a.script)}: {len(plan)} frames, about {sum(p['nominal_s'] for p in plan):.1f} s at amount {a.amount}; hands near")
         watch = a.watch if a.watch is not None else round(sum(p["nominal_s"] - p["delay"] * 0.05 for p in plan) * 2.6 + sum(p["delay"] * 0.05 for p in plan) + 0.6, 1)
 
+        pre_send = {"wall": time.time(), "roll": list(getattr(robot, "_roll", []) or [])[-3:], "pitch": list(getattr(robot, "_pitch", []) or [])[-3:]}      # what the IMU stream last had, read with no wait (a wait is time for the legs to sag)
+
         def _send():
             link.pop_other()                                  # only what the board says after the script went out
             if on_send is not None:
@@ -232,8 +234,12 @@ def play(a, script: dict, overrides: dict, link=None, robot=None, looker=None, r
             return r, list(link.pop_other()[:40])
 
         res, echoes, retried = play_with_retry(_play)
+        pre_throw = pre_throw_context(link, robot, pre_send)
+        if res.get("fell"):
+            from ..gait import fall_recorder
+            fall_recorder.record_from_throw(res, context={"pre_throw": pre_throw})            # a process with no stand guard would leave no fall record
         print("the board said after the script was sent:", echoes or "nothing (no K echo: the script may not have been taken)")
-        path = ast.write_log(res, {"script": a.script, "amount": a.amount, "plan": plan, "base_joints": base, "attention": a.attention, "overrides": {f"{k[0]}.{k[1]}": v for k, v in overrides.items()}, "picked_first": a.pick, "pick_gap_s": a.pick_gap, "board_after_send": echoes, "retried_after_not_taken": retried, "grip_look": grip, "gyro_off": a.gyro_off, "pack_pct": pct, "pack_v": volts, "floor": a.floor}, log_dir=LOG_DIR)
+        path = ast.write_log(res, {"script": a.script, "amount": a.amount, "plan": plan, "base_joints": base, "attention": a.attention, "overrides": {f"{k[0]}.{k[1]}": v for k, v in overrides.items()}, "picked_first": a.pick, "pick_gap_s": a.pick_gap, "board_after_send": echoes, "retried_after_not_taken": retried, "grip_look": grip, "gyro_off": a.gyro_off, "pack_pct": pct, "pack_v": volts, "floor": a.floor, "pre_throw": pre_throw}, log_dir=LOG_DIR)
         print(f"RESULT {a.script}: body {res['verdict']} (roll {res['max_roll_dev']} pitch {res['max_pitch_dev']} deg){'; logged ' + path if path else ''}")
         out.update({"ok": True, "res": res, "path": path, "grip": grip, "pack_pct": pct})
     except KeyboardInterrupt:
@@ -268,6 +274,23 @@ def parser():
     ap.add_argument("--no-prompt", action="store_true")
     ap.add_argument("--dry-run", action="store_true")
     return ap
+
+
+def pre_throw_context(link, robot, pre_send: dict | None = None) -> dict:
+    """What came before a throw, for comparing a throw that fell with one that did not (2026-12-02: second and later throws of a session fell 4 of 9 times, first throws 0 of 19; no stand-up time or pack level told them apart): seconds since the last stand-up
+    ended and since the last motion command, that command, the stand-up's outcome and the IMU's last few roll and pitch readings. Reads nothing from the board; never raises."""
+    try:
+        now = time.time()
+        lsu = getattr(link, "last_stand_up", None) or {}
+        end = lsu.get("wall_end")
+        out = {"since_stand_up_s": None if end is None else round(now - float(end), 1), "stand_up_outcome": lsu.get("outcome"), "stand_up_caller": lsu.get("caller"),
+               "last_motion_command": getattr(link, "last_motion_command", None), "imu_before": {k: v for k, v in (pre_send or {}).items() if k in ("roll", "pitch")}}
+        lm = getattr(link, "_last_motion_t", None)
+        if lm:
+            out["since_last_motion_s"] = round(time.monotonic() - float(lm), 1)
+        return out
+    except Exception:  # noqa: BLE001
+        return {}
 
 
 def main(argv: list | None = None) -> None:

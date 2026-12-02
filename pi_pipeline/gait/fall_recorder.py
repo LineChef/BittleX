@@ -18,6 +18,7 @@ import logging
 import math
 import os
 import time
+import weakref
 from collections import deque
 from pathlib import Path
 
@@ -28,6 +29,7 @@ log = logging.getLogger("g2.fall_recorder")
 PRE_S = 20.0           # seconds of frames kept before the fall call
 POST_S = 8.0           # seconds collected after it
 CMD_WINDOW_S = 40.0    # the Pi's commands this far back are copied in
+_LIVE: "weakref.WeakSet" = weakref.WeakSet()      # the recorders that exist in this process (a stand guard owns each); none means nothing here would write a fall record
 
 
 def enabled() -> bool:
@@ -117,6 +119,7 @@ class FallRecorder:
         self._link, self._clock, self._wall = link, clock, wall
         self._dir, self._pre_s, self._post_s = directory, pre_s, post_s
         self._buf: deque = deque()                 # (t, roll, pitch, yaw, gx, gy, gz, ax, ay, az), degrees
+        _LIVE.add(self)
         self._pending: dict | None = None
         self.saved: list[Path] = []
 
@@ -196,3 +199,35 @@ class FallRecorder:
         except Exception:  # noqa: BLE001
             log.exception("could not save the fall record")
             return None
+
+
+def guard_running() -> bool:
+    """True when a stand guard's recorder exists in this process (the voice service); a standalone test process has none."""
+    return bool(_LIVE)
+
+
+def record_from_throw(res: dict, *, directory: Path | None = None, context: dict | None = None) -> Path | None:
+    """A throw that ended in a fall, in a process with no stand guard (2026-12-02: a standalone basket run fell mid-lob and left no `falls/` record): save what the script's own watch saw as the same kind of file, marked `source: throw_trace`.
+    `res` is the scripted skill's result (`imu_trace` rows [t_s after the send, roll, pitch], `sent_at`, `max_*_dev`). Never raises; None when it wrote nothing (a guard is running and writes its own, or there is no trace)."""
+    try:
+        if not enabled() or guard_running() or not res.get("fell") or not res.get("imu_trace") or res.get("sent_at") is None:
+            return None
+        rows = [[float(r[0]), float(r[1]), float(r[2])] for r in res["imu_trace"]]
+        tilt = [max(abs(r[1]), abs(r[2])) for r in rows]
+        fell_i = next((i for i, t in enumerate(tilt) if t > 60.0), len(rows) - 1)
+        t_fall = rows[fell_i][0]
+        summary = {"frames": len(rows), "peak_tilt_euler_deg": round(max(tilt), 1), "tilt_source": "angles", "source": "throw_trace",
+                   "first_over_20_s": next((round(r[0] - t_fall, 2) for r, t in zip(rows, tilt) if t > 20.0 and r[0] >= 0.5), None), "first_over_60_s": round(rows[fell_i][0] - t_fall, 2) if tilt[fell_i] > 60.0 else None}
+        wall = float(res["sent_at"]) + t_fall
+        d = directory or folder()
+        d.mkdir(parents=True, exist_ok=True)
+        stamp = time.strftime("%Y%m%d_%H%M%S", time.localtime(wall))
+        doc = {"when": time.strftime("%Y-%m-%d %H:%M:%S", time.localtime(wall)), "columns": ["t_s", "roll", "pitch"], "context": dict(context or {}, source="throw_trace", skill=res.get("skill"), verdict=res.get("verdict")),
+               "phases": [], "summary": summary, "commands": _recent_commands(CMD_WINDOW_S, wall), "trace": [[round(r[0] - t_fall, 2), r[1], r[2]] for r in rows]}
+        path = d / f"{stamp}.json"
+        path.write_text(json.dumps(doc) + "\n")
+        log.warning("fall recorded from the throw's own trace (no stand guard in this process): %s", path)
+        return path
+    except Exception:  # noqa: BLE001
+        log.exception("could not save the throw-trace fall record")
+        return None
