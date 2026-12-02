@@ -118,6 +118,7 @@ def fake_anthropic(monkeypatch):
 def _no_shutter_sound(monkeypatch):
     """Tests never play the picture click through the dev machine's speaker (tests that check it patch `shutter.play`)."""
     monkeypatch.setenv("G2_SHUTTER", "off")
+    monkeypatch.setenv("G2_WALK_LIFT", "0")                      # the claw lift before a gait (link/serial_link.py) adds a command; the tests of it switch it on
 
 
 @pytest.fixture(autouse=True)

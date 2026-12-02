@@ -70,6 +70,8 @@ GYRO_GAIT_GAP_S = float(os.environ.get("G2_GYRO_GAIT_GAP_S", "0.3") or 0.3)
 # skill on purpose). 0 turns it off (G2_SKILL_QUIET_S=0).
 SKILL_QUIET_S = float(os.environ.get("G2_SKILL_QUIET_S", "10") or 0)
 # The eased K skills (the stand-up, the lie-down, the attention-pose entry, the re-seat) are behaviors too: `_play_eased` writes nothing while one plays.
+WALK_LIFT_DEFAULT_DEG = 15      # the claw's lift (joint 1) during any gait, so it is off the floor (owner, 2026-12-02: "just enough to get it off the ground"); the attachment profile's walk_lift_deg overrides it
+WALK_LIFT_SETTLE_S = 0.25       # the lift's travel before the gait starts
 EASED_PRINT_GAP_S = 0.1        # the IMU print is switched on this long BEFORE an eased skill that records the tilt (a `gP` during it aborts it)
 EASED_ECHO_MIN_S = 0.5         # a second `K` echo this long after the skill was written is its completion (the first comes as the board takes it)
 EASED_READS_AFTER_S = 1.5      # after the silent wait, at least this long is left for the leg reads that confirm the pose
@@ -292,6 +294,7 @@ class SerialLink:
                 self._ser.write(b"gB\n")                 # the gyro balance on for a gait only (G2_GYRO_GAITS=1; user, 2026-11-08). The stop `kbalance` is followed by `gb` as before, so it is never on in the attention / sit poses,
                 self._ser.flush()                         # where the board took a pose for a fall and started its own rc / up (the flip of 2026-11-08)
                 time.sleep(GYRO_GAIT_GAP_S)               # a toggle right next to a gait token stopped the walk once (2026-10-25): leave a gap
+            self._lift_claw_for_gait(command)
             self._ser.write((command + "\n").encode("ascii", "ignore"))
             if read_reply or settle:
                 self._ser.flush()                  # wait until it is on the wire (a reply or a settle follows)
@@ -329,6 +332,40 @@ class SerialLink:
             self._mark_down(f"send failed: {e}")
             self._failed(command, f"send failed: {e}")
             return ""
+
+    def _lift_claw_for_gait(self, command: str) -> None:
+        """The arm's claw touches the floor at lift 0 and dragged on every walk, back-up and turn (owner, 2026-12-02). Just before a gait is written the lift joint is set to the walking lift (the profile's `walk_lift_deg`, else
+        `WALK_LIFT_DEFAULT_DEG`): the firmware's gait leaves the arm joint where it is (tested by eye on G2 2026-12-02: held through a walk and a back-up) and the `kbalance` that ends every move puts it back to about 0, so
+        the camera pictures stay claw-down. One `i1 N` per move: the gaits played straight after each other (the straightened back-up) share it. `G2_WALK_LIFT=0` switches it off. Never raises: a gait must not fail over the claw's height."""
+        try:
+            c = command.strip()
+            if command[:1] == "i":
+                parts = c[1:].split()
+                for k in range(0, len(parts) - 1, 2):
+                    if parts[k] == "1":
+                        self._arm_lift = float(parts[k + 1])                   # the arm was moved by a look or a test: remember where it is
+                return
+            if command[:1] != "k":
+                return
+            if c in transitions.STOP_SKILLS or transitions.kind(c) != "gait":
+                self._arm_lift = 0.0                                           # a balance, a stand-up or any other skill puts the arm back at its own angle
+                return
+            if os.environ.get("G2_WALK_LIFT", "1") == "0":
+                return
+            from pi_pipeline import attachments
+            if attachments.current() != "arm":
+                return
+            from pi_pipeline.gait import standup
+            n = standup.walk_lift()
+            n = WALK_LIFT_DEFAULT_DEG if n is None else n
+            if getattr(self, "_arm_lift", 0.0) >= n - 1.0:
+                return                                                          # already up (the claw look's raise, or the first gait of a straightened back-up)
+            self._ser.write(f"i1 {int(n)}\n".encode("ascii"))
+            self._ser.flush()
+            self._arm_lift = float(n)
+            time.sleep(WALK_LIFT_SETTLE_S)
+        except Exception:  # noqa: BLE001
+            log.debug("walk lift not applied", exc_info=True)
 
     def _note_written(self, command: str) -> None:
         """What a written command did to the servos' power and the handling watch: `d` powers the legs off (the firmware rest), a skill, a `K` payload or a leg move powers them.
