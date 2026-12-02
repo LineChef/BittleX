@@ -1169,13 +1169,15 @@ def _attempt_once(env, rec: dict, holding: bool, say=print, persist=lambda state
     if not holding and rec["round_format"] == "full_round":
         why = start_round(env, rec, say, persist)
         if why is None:
-            why = lineup_phase(env, rec, say, persist, announce, None, where=rec["start"])
+            why = lineup_phase(env, rec, say, persist, announce, None, where=rec["start"], first_shot=True)
         if why is not None:
             return why, False
         holding = True
     say(f"attempt {n}: {'throw (holding the puck)' if holding else 'pick up and throw'}")
+    sent_at = time.time()
     t = env.throw(holding)
     rec["throw"] = {k: t.get(k) for k in ("ok", "fell", "path", "pack_pct")}
+    rec["throw"]["sent_at"] = round(sent_at, 1)                      # the owner's make/miss verdict belongs to the latest throw sent before it (goals/owner_verdict.py)
     if t.get("fell"):
         return "fell", holding
     if not t.get("ok"):
@@ -1287,14 +1289,17 @@ def start_round(env, rec: dict, say=print, persist=lambda state="running": None)
     return None
 
 
-def lineup_phase(env, rec: dict, say=print, persist=lambda state="running": None, announce=None, on_step=None, where: dict | None = None) -> str | None:
+def lineup_phase(env, rec: dict, say=print, persist=lambda state="running": None, announce=None, on_step=None, where: dict | None = None, first_shot: bool = False) -> str | None:
     """The line-up for the shot, with the dropped-puck loop: None when he is lined up for the shot (aligned, or the shot is taken after the last alignment attempt: `forced`), else why it ended. The record goes in `where` (the attempt's `rec` after a retrieval; `rec["start"]`
-    at the round's start, which keeps the attempt's own retrieval and line-up keys for the later steps)."""
+    at the round's start, which keeps the attempt's own retrieval and line-up keys for the later steps).
+    Only the round's first shot has the alignment-attempt cap (`first_shot`: the owner's rule of 2026-12-02, so the first shot is hard to force and leads to puck recoveries and second shots); a follow-up shot after a retrieval keeps
+    correcting until the line-up's own limits (`bl.MAX_CORRECTIONS`, `max_steps`) and then ends as could not align, never a forced throw from wherever he stands."""
     where = rec if where is None else where
+    cap = bl.ALIGN_ATTEMPTS if first_shot else None
     drops = 0
     while True:
         try:
-            lu = bl.lineup(watch_for_drop(env) if drops < MAX_DROPS else env.quick_basket, env.mover, say=say, announce=announce)
+            lu = bl.lineup(watch_for_drop(env) if drops < MAX_DROPS else env.quick_basket, env.mover, say=say, announce=announce, attempt_cap=cap)
             break
         except PuckDropped as e:
             drops += 1

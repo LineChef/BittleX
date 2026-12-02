@@ -1117,3 +1117,19 @@ def test_a_held_puck_the_close_finder_cannot_read_still_counts_as_in_the_claw_an
         pass
     else:
         raise AssertionError("an empty jaw was not seen")
+
+
+def test_only_the_rounds_first_shot_has_the_alignment_attempt_cap(monkeypatch):
+    """Owner, 2026-12-02: the cap that makes the first shot hard (and forces puck recoveries and second shots) must not apply to the follow-up shot after a retrieval."""
+    caps = []
+
+    def fake_lineup(look, mover, say=print, announce=None, attempt_cap="unset", **kw):
+        caps.append(attempt_cap)
+        return {"outcome": "aligned", "steps": [], "attempts": 0, "resets": 0, "forced": False}
+
+    monkeypatch.setattr(br.bl, "lineup", fake_lineup)
+    monkeypatch.setattr(br, "watch_for_drop", lambda env: None)
+    env = type("E", (), {"quick_basket": staticmethod(lambda: None), "mover": None})()
+    assert br.lineup_phase(env, {}, where={}, first_shot=True) is None
+    assert br.lineup_phase(env, {}, where={}) is None                                          # a follow-up shot (the default)
+    assert caps == [br.bl.ALIGN_ATTEMPTS, None]

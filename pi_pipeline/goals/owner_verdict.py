@@ -1,7 +1,7 @@
 """The owner's word on a throw is the truth (owner, 2026-12-02): `g2verdict make|miss` overrides whatever the finders concluded, for the goal learner and every report.
 
-Shared by every goal whose approach has `owner_outcome(outcome, verdict, extra)` (the basket goal). A verdict (`behavior/basket_verdicts.py`) belongs to the attempt that threw while it was running, or else to the latest
-attempt that threw and ended within GRACE_S before it (the owner often speaks while the attempt is still retrieving the puck, or just after it).
+Shared by every goal whose approach has `owner_outcome(outcome, verdict, extra)` (the basket goal). A verdict (`behavior/basket_verdicts.py`) belongs to the latest throw sent before it (within GRACE_S): a later throw, in the same attempt or the next, can never take a verdict given before it was thrown, and
+a second verdict for the same throw replaces the first (the earlier one is recorded as superseded and never applied again).
 
 - `in_attempt` runs in the runner right after an attempt is scored, before it is journaled and learned: the corrected outcome is what the judge learns.
 - `reconcile` runs at the start of a session and before each attempt: a verdict that came after its attempt was learned takes the old outcome out of the records and learns the corrected one.
@@ -13,7 +13,7 @@ import time
 
 from .approach import Outcome
 
-GRACE_S = 180.0
+GRACE_S = 300.0
 LOOKBACK_S = 86400.0
 
 
@@ -29,6 +29,18 @@ def _as_dict(o: Outcome) -> dict:
     return {"code": o.code, "score": o.score, "success": o.success, "text": o.text, "stages": o.stages}
 
 
+def throw_time(extra: dict | None, fallback: float | None = None) -> float | None:
+    """When the attempt's throw was sent (epoch s): the recorded `sent_at`, else the stamp in the throw's log file name (older records), else `fallback`."""
+    t = ((extra or {}).get("rec") or {}).get("throw") or {}
+    if t.get("sent_at"):
+        return float(t["sent_at"])
+    path = str(t.get("path") or "")
+    try:
+        return time.mktime(time.strptime(path.rsplit("/", 1)[-1][:15], "%Y%m%d_%H%M%S"))
+    except ValueError:
+        return fallback
+
+
 def _threw(extra: dict | None) -> bool:
     return ((extra or {}).get("rec") or {}).get("throw") is not None
 
@@ -41,17 +53,19 @@ def pending(rows: list, goal_id: str, now: float | None = None) -> list:
     return [v for v in bv.read() if v.get("verdict") in bv.THROW_VERDICTS and v.get("t") not in done and now - float(v.get("t", 0.0)) <= LOOKBACK_S]
 
 
-def in_attempt(approach, outcome: Outcome, extra: dict, start_t: float, end_t: float, rows: list, goal_id: str) -> tuple[Outcome, dict | None]:
-    """(the outcome the owner's verdict gives this attempt, the verdict used) or (the outcome as scored, None). Only a verdict given while the attempt ran counts; the latest of them wins."""
+def in_attempt(approach, outcome: Outcome, extra: dict, start_t: float, end_t: float, rows: list, goal_id: str) -> tuple[Outcome, dict | None, list]:
+    """(the outcome the owner's verdict gives this attempt, the verdict used, the earlier verdicts it replaced) or (the outcome as scored, None, []). Only a verdict given after this attempt's throw was sent counts, so one
+    given for the previous throw is never taken by this one; the latest of them wins."""
     fn = getattr(approach, "owner_outcome", None)
     if fn is None or not _threw(extra):
-        return outcome, None
-    given = [v for v in pending(rows, goal_id, end_t) if start_t - 1.0 <= float(v["t"]) <= end_t + 1.0]      # (a verdict's time is rounded to 0.1 s)
+        return outcome, None, []
+    sent = throw_time(extra, start_t)
+    given = sorted((v for v in pending(rows, goal_id, end_t) if sent - 1.0 <= float(v["t"]) <= end_t + 1.0), key=lambda x: x["t"])     # (a verdict's time is rounded to 0.1 s)
     if not given:
-        return outcome, None
-    v = max(given, key=lambda x: x["t"])
+        return outcome, None, []
+    v = given[-1]
     new = fn(outcome, v["verdict"], extra)
-    return (new if new is not None else outcome), v
+    return (new if new is not None else outcome), v, given[:-1]
 
 
 def record_applied(journal, goal_id: str, session: str, index: int, number, v: dict, was: Outcome, now: Outcome, changed: bool, when: str) -> dict:
@@ -72,25 +86,27 @@ def reconcile(approach, journal, judge, goal_id: str, say=lambda s: None, now: f
     attempts = []
     for r in rows:
         if r.get("kind") == "attempt" and r.get("goal") == goal_id and r.get("number") is not None and (r.get("outcome") or {}).get("score") is not None and _threw(r.get("extra")):
-            end = _epoch(r["time"])
-            attempts.append((end - float(r.get("seconds") or 0.0), end, r))
-    out = []
+            sent = throw_time(r.get("extra"))
+            if sent is not None:
+                attempts.append((sent, r))
+    out, owner_of = [], {}
     for v in sorted(todo, key=lambda x: x["t"]):
         vt = float(v["t"])
-        inside = [a for a in attempts if a[0] - 1.0 <= vt <= a[1] + 1.0]
-        after = [a for a in attempts if a[1] < vt <= a[1] + GRACE_S]
-        pick = (inside or sorted(after, key=lambda a: a[1])[-1:] or [None])[-1]
-        if pick is None:
+        before = [a for a in attempts if a[0] - 1.0 <= vt <= a[0] + GRACE_S]
+        if not before:
             continue
-        row = pick[2]
+        row = max(before, key=lambda a: a[0])[1]                                   # the latest throw sent before the verdict
+        owner_of.setdefault((row.get("session"), row.get("index")), []).append((v, row))
+    for key, items in owner_of.items():
+        for v, row in items[:-1]:                                                  # a later verdict for the same throw replaces it
+            out.append(record_applied(journal, goal_id, row["session"], row["index"], row["number"], v, _outcome(row["outcome"]), _outcome(row["outcome"]), False, "superseded"))
+        v, row = items[-1]
         old = _outcome(row["outcome"])
         new = fn(old, v["verdict"], row.get("extra"))
-        key = (row.get("session"), row.get("index"))
         if new is not None and key not in wrong:
             judge.retract(old, row["settings"])
             judge._learn(row["number"], new, row["settings"])
             judge.state["count"] = judge.state.get("count", 0) + 1
             say(f"owner's verdict on attempt #{row['number']}: {v['verdict']} (I had scored {old.code}); the records now count it as {new.code}")
         out.append(record_applied(journal, goal_id, row["session"], row["index"], row["number"], v, old, new or old, new is not None and key not in wrong, "later"))
-        row["outcome"] = _as_dict(new or old)                  # a second verdict for the same attempt starts from this one
     return out

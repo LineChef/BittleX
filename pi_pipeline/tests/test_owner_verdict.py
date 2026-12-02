@@ -61,7 +61,7 @@ class _Fake:
     def run_attempt(self, settings, ctx):
         if self.verdict_during:
             bv.add(self.verdict_during)
-        return AttemptResult("done", 1.0, [], extra=THREW)
+        return AttemptResult("done", 1.0, [], extra={"rec": {"throw": {"pack_pct": 80, "sent_at": time.time()}}})
     def score(self, result, settings): return self.outcomes.pop(0)
 
 
@@ -118,3 +118,47 @@ def test_the_ledger_lists_each_throw_verdict_against_its_attempt():
     rows = [{"kind": "owner_verdict", "verdict_t": 1.0, "number": 74, "changed": True, "was": {"code": "made"}, "now": {"code": "missed"}}]
     out = led.throw_lines(rows, v)
     assert "attempt #74 scored made, now counted as missed" in out[0] and "no throw attempt has taken it yet" in out[1] and len(out) == 2
+
+
+def _threw_at(t):
+    return {"rec": {"throw": {"sent_at": t}}}
+
+
+def _row(session, index, number, t, outcome):
+    return {"kind": "attempt", "goal": "basket", "session": session, "index": index, "number": number, "time": time.strftime("%Y-%m-%d %H:%M:%S", time.localtime(t + 20)),
+            "seconds": 25.0, "settings": {"a": 3.0}, "outcome": ov._as_dict(outcome), "extra": _threw_at(t)}
+
+
+def test_a_verdict_goes_to_the_latest_throw_before_it_and_a_later_throw_cannot_take_it(tmp_path):
+    now = time.time()
+    j = Journal(str(tmp_path / "j.jsonl"))
+    for r in (_row("s", 1, 1, now - 400, _miss()), _row("s", 2, 2, now - 100, _miss())):
+        j.write(r["kind"], **{k: v for k, v in r.items() if k not in ("kind", "time")})
+    bv.add("make", now=now - 250)                                         # said about throw 1, while throw 2's attempt was still ahead
+    s = _session(tmp_path, _Fake([]))
+    s.judge.state = s.state.for_goal("basket", s.cond_key)
+    out = ov.reconcile(s.approach, j, s.judge, "basket", now=now)
+    assert [(o["number"], o["changed"]) for o in out] == [(1, True)]      # throw 1 took it; throw 2 stays a miss
+    codes = {r["number"]: r["outcome"]["code"] for r in j.read() if r["kind"] == "attempt"}
+    assert codes == {1: "made", 2: "missed"}
+
+
+def test_a_verdict_given_before_a_throw_is_not_taken_by_it_in_the_attempt(tmp_path):
+    now = time.time()
+    bv.add("make", now=now - 30)                                          # about the previous throw
+    j = Journal(str(tmp_path / "j.jsonl"))
+    out, v, replaced = ov.in_attempt(_basket(), _miss(), _threw_at(now - 5), now - 60, now, j.read(), "basket")
+    assert v is None and out.code == "missed" and replaced == []
+
+
+def test_a_second_verdict_for_the_same_throw_replaces_the_first_and_the_first_never_returns(tmp_path):
+    now = time.time()
+    bv.add("miss", now=now - 20)
+    bv.add("make", now=now - 10)
+    out, v, replaced = ov.in_attempt(_basket(), _miss(), _threw_at(now - 40), now - 60, now, [], "basket")
+    assert v["verdict"] == "make" and out.code == "made" and [r["verdict"] for r in replaced] == ["miss"]
+    j = Journal(str(tmp_path / "j.jsonl"))
+    for r in replaced:
+        ov.record_applied(j, "basket", "s", 1, 1, r, _miss(), _miss(), False, "superseded")
+    ov.record_applied(j, "basket", "s", 1, 1, v, _miss(), out, True, "in_attempt")
+    assert ov.pending(j.read(), "basket", now) == []                      # both are settled: the earlier one cannot be applied later over the winner

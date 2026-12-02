@@ -155,12 +155,14 @@ class GoalSession:
                 result = self.approach.run_attempt(settings, ctx)
                 outcome = self.approach.score(result, settings)
                 scored = outcome
-                outcome, owner_v = owner_verdict.in_attempt(self.approach, outcome, result.extra, wall0, time.time(), self.journal.read(), g.id)     # the owner's make or miss given during the attempt overrides the finders
+                outcome, owner_v, owner_replaced = owner_verdict.in_attempt(self.approach, outcome, result.extra, wall0, time.time(), self.journal.read(), g.id)     # the owner's make or miss given during the attempt overrides the finders
                 if owner_v is not None and outcome is not scored:
                     self.say(f"  owner's verdict: {owner_v['verdict']} (I had scored {scored.code})")
                 self.journal.write("attempt", session=self.session, goal=g.id, index=i, scoring_epoch=epoch_now(g.id), number=n if outcome.counted else None, ended=result.ended, seconds=result.seconds,
                                    settings=settings, outcome={"code": outcome.code, "score": outcome.score, "success": outcome.success, "text": outcome.text, "stages": outcome.stages},
                                    numbers=outcome.numbers, extra=result.extra, trace=result.trace, pack_pct=getattr(self.approach, "last_pack_pct", None), pack_volts=getattr(self.approach, "last_pack_volts", None), round_format=getattr(self.approach, "round_format", None))
+                for earlier in (owner_replaced if owner_v is not None else []):
+                    owner_verdict.record_applied(self.journal, g.id, self.session, i, n if outcome.counted else None, earlier, scored, scored, False, "superseded")
                 if owner_v is not None:
                     owner_verdict.record_applied(self.journal, g.id, self.session, i, n if outcome.counted else None, owner_v, scored, outcome, outcome is not scored, "in_attempt")
                 if outcome.counted:
