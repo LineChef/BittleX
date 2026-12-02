@@ -1264,6 +1264,9 @@ def _attempt_once(env, rec: dict, holding: bool, say=print, persist=lambda state
     rec["after"]["pictures"] = getattr(env, "look_readings", None)                    # what each picture of the look read (the merge keeps one basket and one puck)
     say(f"after the throw: {code}: {words}" + (f" (attention pose held {env.attention_hold_s} s)" if getattr(env, "attention_hold_s", None) is not None else ""))
     persist()
+    if getattr(env, "one_throw", False):
+        _rest(env, rec)                                                           # the shot-distance series (`--one-throw`): one throw and its look, then rest for the owner's verdict and reset
+        return "one_throw", holding
     if code == bo.NO_BASKET and hasattr(env, "confirm_look") and hasattr(env, "quick_basket"):
         try:
             found, bursts = find_tub_ahead(env, say, announce)
@@ -1810,7 +1813,12 @@ def main(argv: list | None = None) -> None:
     ap.add_argument("--pick-test", action="store_true", help="no throw: the pick-up reach test (plan item 8): stand up from rest, one claw-down picture, pickF, a picture of the jaw, lie down; the pick goes to the pick ledger with where the puck was placed (--placed, --side). Give your verdict with g2verdict afterwards")
     ap.add_argument("--placed", type=float, default=None, help="with --pick-test: inches from the claw tip at rest (the floor line) to the puck's centre, straight ahead")
     ap.add_argument("--side", type=float, default=0.0, help="with --pick-test: inches to the right of the body line (negative = left)")
+    ap.add_argument("--standoff", type=float, default=None, help="the shot distance as the tub reading (the line-up's target, `basket_lineup.TARGET_IN`; 15.0 reads where the tub's centre is 16 inches from the claw tip) for this run only: the shot-distance series (plan item 6, 2026-12-02)")
+    ap.add_argument("--one-throw", action="store_true", help="end the run after the first throw and the look that follows it (no confirm walk-up, no retrieval): he lies down for your verdict (g2verdict make|miss) and the next setup; the shot-distance series")
     a = ap.parse_args(argv)
+    if a.standoff is not None:
+        bl.TARGET_IN = float(a.standoff)
+        print(f"shot distance for this run: tub reading {bl.TARGET_IN:.1f} (accepted {bl.TARGET_IN - bl.SHOT_CLOSE_TOL_IN:.1f} to {bl.TARGET_IN + bl.DIST_TOL_IN:.1f})")
     from . import ball_chase as chase
     from . import chase_pace
     from ..link import imu_print
@@ -1834,6 +1842,7 @@ def main(argv: list | None = None) -> None:
     env = None
     try:
         env = RealEnv(link, robot, looker, book=chase_pace.book_for_now(save=False), show_picture=a.show_picture)
+        env.one_throw = bool(a.one_throw)
         if a.look_only:
             env.attempt = 0
             if robot.stand_up_from_rest() == "fell":

@@ -1155,3 +1155,13 @@ def test_the_retrieval_remembers_where_the_tub_was_and_the_line_up_searches_that
     assert br.search_sign_from_hint(env) == 1
     assert br.search_sign_from_hint(SimpleNamespace()) == 1
     assert br._wrap_deg(190.0) == -170.0
+
+
+def test_one_throw_ends_the_run_after_the_first_throw_and_its_look():
+    """The shot-distance series (plan item 6, 2026-12-02): `--one-throw` stops after the throw's look, no confirm walk-up and no retrieval."""
+    env = Env([ok(), ok()], puck_after=[(24.0, 25.0), "in"])
+    env.one_throw = True
+    r = br.run_sequence(env, say=lambda s: None)
+    a = r["attempts"][0]
+    assert r["outcome"] == "one_throw" and len(r["attempts"]) == 1 and env.thrown == [False]
+    assert "retrieval" not in a and "confirm" not in a and a["after"]["code"] == bo.MISSED
