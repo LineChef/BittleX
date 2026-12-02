@@ -193,9 +193,7 @@ class GoalSession:
                 pass
             lessons = lessons_from(decisions_all, g.title)
             from . import summary as _summary
-            saved = save_lessons(lessons, self.memory_store) if (self.save_memory and _summary.lessons_as_facts()) else 0       # (2026-11-06) the per-session notes stay in the journal; ONE note per goal goes to memory
-            if self.save_memory:
-                _summary.save_note(g.title, self.cond, self.state.for_goal(g.id, self.cond_key), self.memory_store)
+            saved = save_lessons(lessons, self.memory_store) if (self.save_memory and _summary.lessons_as_facts()) else 0       # (2026-11-06) the per-session notes stay in the journal; no goal summary goes to memory (2026-12-01: it went stale and contradicted the lessons)
             try:
                 from ..memory import places as _places
                 _places.record_goal(_places.current(), why, floor=self.cond.get("floor"))        # which room it ran in (a count), and the floor

@@ -197,6 +197,23 @@ def save_lessons(lessons: list[str], store=None) -> int:
         for text in lessons:
             if store.add_fact(text, importance=2, core=False, source=LESSON_SOURCE):
                 n += 1
+        if n:
+            trim_lessons(store, {t.split(": ", 1)[0] for t in lessons})
         return n
     except Exception:  # noqa: BLE001
         return 0
+
+
+def trim_lessons(store, titles, keep: int = MAX_LESSONS) -> int:
+    """A newer lesson replaces the older ones: keep only the newest `keep` goal lessons of each goal title (a lesson reads "Title: ...", and carries its own sample size: "2 of 3 good"). Returns how many were dropped. Never raises."""
+    dropped = 0
+    try:
+        facts = sorted((f for f in store.list_facts() if f["source"] == LESSON_SOURCE), key=lambda f: (f["ts"], f["id"]), reverse=True)
+        for title in titles:
+            mine = [f for f in facts if f["fact"].startswith(title + ": ")]
+            for f in mine[keep:]:
+                store.delete_fact(f["id"])
+                dropped += 1
+    except Exception:  # noqa: BLE001
+        pass
+    return dropped

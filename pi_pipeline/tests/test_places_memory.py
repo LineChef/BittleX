@@ -60,14 +60,6 @@ def test_the_goal_note_is_one_fact_that_replaces_the_last():
     assert note.startswith("Punt the ball (hardwood): ") and "good so far" in note
     assert "walk aim in 3.5 (17 of 23 good)" in note and "Still testing: search order" in note
 
-    class Store:
-        def __init__(self): self.facts, self.n = [], 0
-        def list_facts(self): return list(self.facts)
-        def delete_fact(self, i): self.facts = [f for f in self.facts if f["id"] != i]
-        def add_fact(self, text, importance, core, source): self.n += 1; self.facts.append({"id": self.n, "fact": text, "source": source}); return True
-    st = Store()
-    assert summary.save_note("Punt the ball", {"floor": "hardwood"}, state, st) and summary.save_note("Punt the ball", {"floor": "hardwood"}, state, st)
-    assert len(st.facts) == 1 and st.facts[0]["source"] == "goal_summary"                 # the second replaced the first
     assert summary.build_note("Punt the ball", {}, {}) == ""
 
 

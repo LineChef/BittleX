@@ -33,6 +33,7 @@ from .. import focus as _focus
 
 from .bindings import DriverBindings
 from .driver import BehaviorDriver, DriverInputs, DriverTick
+from .place_memory import facts_enabled as place_facts_enabled
 
 log = logging.getLogger("g2.behavior.runtime")
 
@@ -184,7 +185,7 @@ class BehaviorRuntime:
         i = self._assemble(now)
         t = self.driver.tick(i)
         self.bindings.dispatch(t)
-        for note in t.place_notes:
+        for note in (t.place_notes if place_facts_enabled() else ()):
             try:
                 self._on_observation(note)
             except Exception:  # noqa: BLE001 -- a memory write must not kill the loop

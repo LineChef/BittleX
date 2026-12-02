@@ -13,7 +13,13 @@ rejects anything with a date/clock/schedule anyway). Pure bookkeeping.
 from __future__ import annotations
 
 import math
+import os
 from dataclasses import dataclass, field
+
+
+def facts_enabled() -> bool:
+    """Whether the runtime saves place notes as memory facts (`G2_PLACE_FACTS=1`; off since 2026-12-01: \"the dog is often straight ahead\" came from a few detections in one run and was noise, one even named a visitor)."""
+    return os.environ.get("G2_PLACE_FACTS", "0").strip().lower() in ("1", "true", "on", "yes")
 
 
 # 4 coarse directions -- enough for "where does the cat hang out", no more.

@@ -72,7 +72,8 @@ def test_driver_surfaces_place_notes_during_explore():
     assert any("mug" in n.lower() for n in seen_notes)
 
 
-def test_runtime_forwards_place_notes_to_on_observation():
+def test_runtime_forwards_place_notes_to_on_observation(monkeypatch):
+    monkeypatch.setenv("G2_PLACE_FACTS", "1")
     import random
     from pi_pipeline.behavior import BehaviorDriver, BehaviorRuntime, DriverInputs
     from pi_pipeline.behavior.bindings import MockBindings
@@ -98,3 +99,11 @@ def test_runtime_forwards_place_notes_to_on_observation():
         c.adv(0.5)
         rt.tick()
     assert any("cat" in f.lower() for f in facts)
+
+
+def test_place_notes_are_not_saved_as_facts_unless_switched_on(monkeypatch):
+    from pi_pipeline.behavior.place_memory import facts_enabled
+    monkeypatch.delenv("G2_PLACE_FACTS", raising=False)
+    assert facts_enabled() is False
+    monkeypatch.setenv("G2_PLACE_FACTS", "1")
+    assert facts_enabled() is True

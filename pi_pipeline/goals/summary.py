@@ -42,21 +42,3 @@ def build_note(title: str, cond: dict | None, state_for_cond: dict | None) -> st
     if focus:
         note += f" Still testing: {str(focus).replace('_', ' ')}."
     return note
-
-
-def save_note(title: str, cond: dict | None, state_for_cond: dict | None, store=None) -> bool:
-    """Replace this goal's note in memory with the current one. Never raises."""
-    try:
-        note = build_note(title, cond, state_for_cond)
-        if not note:
-            return False
-        if store is None:
-            from ..config import settings
-            from ..memory.store import Store
-            store = Store(settings.memory_db_path)
-        for f in store.list_facts():
-            if f["source"] == SOURCE and f["fact"].startswith(title):
-                store.delete_fact(f["id"])
-        return bool(store.add_fact(note, importance=2, core=False, source=SOURCE))
-    except Exception:  # noqa: BLE001
-        return False
