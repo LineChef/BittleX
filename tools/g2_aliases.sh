@@ -498,6 +498,8 @@ g2pose() { (cd "$G2_ROOT" && PYTHONPATH=. pi_pipeline/.venv/bin/python tools/g2_
 g2wallrecal() { (cd "$G2_ROOT" && PYTHONPATH=. pi_pipeline/.venv/bin/python tools/g2_wall_recal.py "$@"); }
 # g2fall [--window SECONDS]  -- one printout after a fall (tools/g2_fall_report.py, read-only, needs the Pi): the newest fall record, the lie-down and sag events around it (the tilt 1 s and 3 s after every `krest`, the pack voltage), the board's own moves, and a first class for the fall. The fall-analysis skill's first step.
 g2fall() { (cd "$G2_ROOT" && python3 tools/g2_fall_report.py "$@"); }
+# g2case [--session ID]  -- the whole case file for a fall (tools/g2_fall_case.py, read-only, needs the Pi): g2fall plus the goal session, the day's throws with their attempt index and verdict, when a bad throw's roll left 10 degrees, falls with no record, and whether the learner blamed a setting. The fall-analysis skill's first step.
+g2case() { (cd "$G2_ROOT" && python3 tools/g2_fall_case.py "$@"); }
 # g2skillaudit [--since YYYY-MM-DD]  -- how the project skills are really used, from the Claude Code transcripts (tools/g2_skill_audit.py, local, read-only): skills invoked and never invoked, the steps a skill names that were never run, and command shapes typed by hand over and over that no skill covers (script candidates).
 g2skillaudit() { (cd "$G2_ROOT" && python3 tools/g2_skill_audit.py "$@"); }
 # g2turncalstop  -- end a turn calibration after the current turn (he is laid in rest).
