@@ -98,7 +98,7 @@ class Journal:
                         rows.append(json.loads(line))
                     except ValueError:
                         continue
-                return rows
+                return _lay_owner_verdicts(rows)
         except FileNotFoundError:
             return []
 
@@ -120,6 +120,18 @@ class Journal:
             elif r["kind"] == "session_end":
                 cur["end"] = r
         return out
+
+
+def _lay_owner_verdicts(rows: list) -> list:
+    """The owner's verdict wins (goals/owner_verdict.py): an attempt row's outcome becomes the one a later `owner_verdict` row gave it, with the old one kept as `scored_before`."""
+    latest = {(r.get("session"), r.get("index")): r for r in rows if r.get("kind") == "owner_verdict" and r.get("changed")}
+    if not latest:
+        return rows
+    for r in rows:
+        ov = latest.get((r.get("session"), r.get("index"))) if r.get("kind") == "attempt" else None
+        if ov is not None and r.get("outcome") != ov["now"]:
+            r["scored_before"], r["outcome"] = r.get("outcome"), ov["now"]
+    return rows
 
 
 def _read_json(p: str) -> dict:

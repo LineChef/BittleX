@@ -5,7 +5,7 @@
     python -m pi_pipeline.behavior.basket_verdicts --list
 
 held: the puck is in the claw after a pick-up; beside: the pick missed and the puck lies beside him; pushed: the walk or the pick pushed it away; whiffed: the pick closed on nothing with the puck still in front; make / miss: a throw.
-Each verdict is one line in `~/.local/share/g2/basket_verdicts.jsonl` (`G2_BASKET_VERDICTS` moves it; "off" writes nothing) with the time. `join` puts it on the latest pick-up (pick verdicts) or throw attempt (make, miss) before it, within JOIN_WINDOW_S.
+Each verdict is one line in `~/.local/share/g2/basket_verdicts.jsonl` (`G2_BASKET_VERDICTS` moves it; "off" writes nothing) with the time. `join` puts it on the latest pick-up (pick verdicts) or throw attempt (make, miss) before it, within JOIN_WINDOW_S. A make or miss also overrides the goal learner's score of that throw (`goals/owner_verdict.py`).
 """
 from __future__ import annotations
 

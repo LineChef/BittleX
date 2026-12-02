@@ -273,6 +273,20 @@ class BasketGoal:
             out["throw"] = value
         return out
 
+    def owner_outcome(self, outcome: Outcome, verdict: str, extra: dict) -> Outcome | None:
+        """What the attempt's outcome becomes when the owner said "make" or "miss" (`g2verdict`; owner, 2026-12-02: the owner's word is the truth and overrides what the finders concluded), or None when it
+        already agrees or the verdict cannot apply (no throw happened; a fall or a stopped attempt keeps its own outcome)."""
+        rec = (extra or {}).get("rec") or {}
+        if rec.get("throw") is None or outcome.code in ("aborted", "fell") or not outcome.counted:
+            return None
+        start_stages = {k: v for k, v in (outcome.stages or {}).items() if k not in ("throw", "retrieve", "lineup")}
+        if verdict == "make" and outcome.code != "made":
+            followup = bool(rec.get("holding"))
+            return Outcome("made", MADE_FOLLOWUP if followup else MADE_FIRST, True, f"in! (owner's verdict){' (the follow-up shot)' if followup else ''}", outcome.numbers, stages=self._throw_stages(rec, 1.0, start_stages))
+        if verdict == "miss" and outcome.code == "made":
+            return Outcome("missed", 0.0, False, "I missed (owner's verdict)", outcome.numbers, stages=self._throw_stages(rec, 0.0, start_stages))
+        return None
+
     def score(self, result: AttemptResult, settings: dict) -> Outcome:
         from ..behavior import basket_run as br
         rec = result.extra.get("rec") or {}

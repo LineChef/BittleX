@@ -14,6 +14,7 @@ import uuid
 from typing import Callable
 
 from .approach import Approach, AttemptContext
+from . import owner_verdict
 from .journal import Journal, State, conditions_key, current_conditions, lessons_from, next_number, save_lessons
 from .judge import Judge
 from .spec import Goal
@@ -60,6 +61,14 @@ class GoalSession:
         from .prior import find_prior
         return find_prior(self.goal, self.approach, self.knobs, self.state, self.cond, base, self.overrides)
 
+    def _apply_owner_verdicts(self) -> None:
+        """Verdicts the owner gave after their attempt was learned: take the old outcome out of the records and learn the corrected one (goals/owner_verdict.py)."""
+        try:
+            if owner_verdict.reconcile(self.approach, self.journal, self.judge, self.goal.id, say=self.say):
+                self.state.save()
+        except Exception as e:  # noqa: BLE001
+            self.say(f"(could not apply the owner's verdicts: {e})")
+
     def _speak(self, text: str) -> None:
         if self.announce is not None:
             try:
@@ -95,6 +104,7 @@ class GoalSession:
             self.say(f"not starting {g.id}: it needs the {need} fitted (the attachment is {self.cond.get('attachment')})")
             return {"session": self.session, "goal": g.id, "why": f"needs the {need}", "attempts": 0, "successes": 0, "minutes": 0.0, "lessons": [], "lessons_saved": 0, "settings_now": {}}
         base = self.approach.base_settings()
+        self._apply_owner_verdicts()                              # throws the owner called make or miss since the last session are the truth (owner, 2026-12-02)
         prior, prior_from = self._prior(base)
         start_settings = self.judge.begin_session(base, prior=prior, prior_from=prior_from)
         from ..vision import room_light
@@ -130,6 +140,8 @@ class GoalSession:
                     if "unreadable" not in bat:
                         self._speak("My battery is low, so I'm stopping.")           # (not for an unreadable pack: that is not the same thing)
                     break
+                if i > 1:
+                    self._apply_owner_verdicts()
                 settings = self.judge.settings(base)
                 n = next_number(self.judge.state)                     # the attempt's number across sessions (this goal and these conditions), never reused
                 self.say(f"attempt {i} of {g.attempts} (#{n}), {bat}")
@@ -139,11 +151,18 @@ class GoalSession:
                     memlog.note(f"{g.id} attempt {i} (#{n}) start")
                 except Exception:  # noqa: BLE001
                     pass
+                wall0 = time.time()
                 result = self.approach.run_attempt(settings, ctx)
                 outcome = self.approach.score(result, settings)
+                scored = outcome
+                outcome, owner_v = owner_verdict.in_attempt(self.approach, outcome, result.extra, wall0, time.time(), self.journal.read(), g.id)     # the owner's make or miss given during the attempt overrides the finders
+                if owner_v is not None and outcome is not scored:
+                    self.say(f"  owner's verdict: {owner_v['verdict']} (I had scored {scored.code})")
                 self.journal.write("attempt", session=self.session, goal=g.id, index=i, scoring_epoch=epoch_now(g.id), number=n if outcome.counted else None, ended=result.ended, seconds=result.seconds,
                                    settings=settings, outcome={"code": outcome.code, "score": outcome.score, "success": outcome.success, "text": outcome.text, "stages": outcome.stages},
                                    numbers=outcome.numbers, extra=result.extra, trace=result.trace, pack_pct=getattr(self.approach, "last_pack_pct", None), pack_volts=getattr(self.approach, "last_pack_volts", None), round_format=getattr(self.approach, "round_format", None))
+                if owner_v is not None:
+                    owner_verdict.record_applied(self.journal, g.id, self.session, i, n if outcome.counted else None, owner_v, scored, outcome, outcome is not scored, "in_attempt")
                 if outcome.counted:
                     self.judge.state["last_number"] = n
                 decisions = self.judge.update(n, outcome, settings)

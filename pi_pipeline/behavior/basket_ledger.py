@@ -169,6 +169,28 @@ def summarize_moves(rows: list) -> dict:
                 "dbearing": round(statistics.median(e["dbearing"] for e in v), 1)} for k, v in sorted(by.items())}
 
 
+def throw_lines(journal_rows: list, verdicts: list) -> list:
+    """The owner's make/miss verdicts against the throw attempts they belong to (goals/owner_verdict.py): what the finders scored, what the owner said, and whether the learner took the owner's word. A verdict no
+    attempt has taken yet is listed as waiting (it is applied at the next goal session)."""
+    applied = {r.get("verdict_t"): r for r in journal_rows if r.get("kind") == "owner_verdict"}
+    out = []
+    for v in verdicts:
+        if v.get("verdict") not in basket_verdicts_throw():
+            continue
+        m = applied.get(v.get("t"))
+        if m is None:
+            out.append(f"  {v['time']} owner: {v['verdict']}  (no throw attempt has taken it yet; the next goal session applies it)")
+            continue
+        was, now = (m.get("was") or {}).get("code"), (m.get("now") or {}).get("code")
+        out.append(f"  {v['time']} owner: {v['verdict']} -> attempt #{m.get('number')} scored {was}" + (f", now counted as {now} (the owner's word replaces it)" if m.get("changed") else ", agrees"))
+    return out
+
+
+def basket_verdicts_throw() -> tuple:
+    from . import basket_verdicts
+    return basket_verdicts.THROW_VERDICTS
+
+
 def main(argv: list | None = None) -> None:
     import argparse
     from . import basket_verdicts
@@ -184,12 +206,22 @@ def main(argv: list | None = None) -> None:
         print(f"pucks seen on the floor again after a pick called held: {len(lost)}")
         for r in lost:
             print(f"  {r.get('time')} pick {r.get('pick_n')} ({r.get('pick_outcome')}, decided by {r.get('held_source')}) {r.get('seconds_after_pick')} s later, puck at {r.get('puck')}")
-    joined = basket_verdicts.join(picks, basket_verdicts.read(a.since))
+    verdicts = basket_verdicts.read(a.since)
+    joined = basket_verdicts.join(picks, verdicts)
     print(f"picks: {len(picks)}")
     for p in joined:
         c = (p.get("before") or {}).get("close") or {}
         placed = "" if p.get("placed_in") is None else f"placed {p['placed_in']} in, {float(p.get('side_in') or 0):+} in right; "
         print(f"  {p.get('time')} {placed}walk {p.get('walk_in')} close row {c.get('base_row')} col {c.get('centre_col')} width {c.get('width_px')} tilt {p.get('tilt')} -> {p.get('outcome')}" + (f" ({p['held_source']})" if p.get("held_source") else "") + (f"  owner: {p['verdict']}" if p.get("verdict") else ""))
+
+    try:
+        from ..goals.journal import Journal
+        lines = throw_lines(Journal().read(), verdicts)
+    except Exception:  # noqa: BLE001
+        lines = []
+    if lines:
+        print("throws (your make/miss verdicts):")
+        print("\n".join(lines))
 
 
 if __name__ == "__main__":

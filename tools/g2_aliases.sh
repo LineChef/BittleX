@@ -601,7 +601,7 @@ g2basketrun() {
   ssh "$G2_PI" "cd ~/bittleX && PYTHONPATH=. pi_pipeline/.venv/bin/python -u -m pi_pipeline.behavior.basket_run$rest 2>&1 | grep -v 'g2.snapshot exposure unchanged'"
   _g2_voice_back
 }
-# g2verdict held|beside|pushed|whiffed|make|miss [--note TEXT] | g2verdict --list  -- your verdict on what G2 just did in a basket run or pick-up drill, saved on the Pi with the time (~/.local/share/g2/basket_verdicts.jsonl): held = the puck is in the claw, beside = the pick missed and it lies beside him, pushed = the walk or pick pushed it away, whiffed = the claw closed on nothing with the puck still in front, make / miss = a throw. Joined to the pick-up or throw it follows (within 3 minutes) by g2ledger. Moves nothing.
+# g2verdict held|beside|pushed|whiffed|make|miss [--note TEXT] | g2verdict --list  -- your verdict on what G2 just did in a basket run or pick-up drill, saved on the Pi with the time (~/.local/share/g2/basket_verdicts.jsonl): held = the puck is in the claw, beside = the pick missed and it lies beside him, pushed = the walk or pick pushed it away, whiffed = the claw closed on nothing with the puck still in front, make / miss = a throw. Joined to the pick-up or throw it follows (within 3 minutes) by g2ledger. A make or miss is the truth for the basket goal's learner: it replaces the finders' score of that throw (given during the attempt, it is learned as given; given later, the next goal session takes the old score out of his records and learns yours), and every goal report shows your version; a fall or a stopped attempt keeps its own outcome. Moves nothing.
 g2verdict() {
   : "${G2_PI:?set G2_PI to user@host of the Pi}"
   local rest; rest="$(printf ' %q' "$@")"
