@@ -1143,6 +1143,9 @@ def test_only_the_rounds_first_shot_has_the_alignment_attempt_cap(monkeypatch):
     assert br.lineup_phase(env, {}, where={}, first_shot=True) is None
     assert br.lineup_phase(env, {}, where={}) is None                                          # a follow-up shot (the default)
     assert caps == [br.bl.ALIGN_ATTEMPTS, None]
+    env.one_throw = True                                                                       # the shot-distance series: no forced shot even on the first
+    assert br.lineup_phase(env, {}, where={}, first_shot=True) is None
+    assert caps == [br.bl.ALIGN_ATTEMPTS, None, None]
 
 
 def test_the_retrieval_remembers_where_the_tub_was_and_the_line_up_searches_that_way():

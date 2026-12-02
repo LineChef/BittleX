@@ -1361,7 +1361,7 @@ def lineup_phase(env, rec: dict, say=print, persist=lambda state="running": None
     Only the round's first shot has the alignment-attempt cap (`first_shot`: the owner's rule of 2026-12-02, so the first shot is hard to force and leads to puck recoveries and second shots); a follow-up shot after a retrieval keeps
     correcting until the line-up's own limits (`bl.MAX_CORRECTIONS`, `max_steps`) and then ends as could not align, never a forced throw from wherever he stands."""
     where = rec if where is None else where
-    cap = bl.ALIGN_ATTEMPTS if first_shot else None
+    cap = bl.ALIGN_ATTEMPTS if (first_shot and not getattr(env, "one_throw", False)) else None   # the shot-distance series (--one-throw) never forces a shot: every throw is from the tub reading under test (owner, 2026-12-02)
     drops = 0
     while True:
         try:
