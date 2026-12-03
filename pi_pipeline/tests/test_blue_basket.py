@@ -126,3 +126,25 @@ def test_a_near_band_in_the_furnitures_washed_out_blue_is_not_the_tub_and_the_tu
     tr: list = []
     bf.find_basket_array(with_band(floor(), 40, 120, 62, 74, bed), trace=tr, pose="down")
     assert any("furniture" in str(t) for t in tr)
+
+
+def test_claw_down_a_far_tub_high_in_the_picture_reads_only_with_a_clear_body_under_it():
+    """2026-12-03: 115 line-up pictures showed the tub 10 to 30 inches out with its band at rows 58 to 66 (the old row 67 limit hid them); the pet bed, a rug edge and furniture there are told apart by the coloured body under the band."""
+    tape = (71, 88, 115)
+    assert bf.find_basket_array(with_band(floor(), 100, 140, 53, 62, tape)) is None                       # claw raised: the old limit stands
+    r = bf.find_basket_array(with_band(floor(), 100, 140, 53, 62, tape), pose="down")
+    assert r is not None and r.width_px == 41
+    coloured = with_band(floor(), 100, 140, 53, 62, tape)
+    coloured[64:76, 100:141] = (150, 110, 80)                                                          # a rug or bed under the band, not clear plastic
+    assert bf.find_basket_array(coloured, pose="down") is None
+    assert bf.find_basket_array(with_band(floor(), 100, 140, 59, 62, tape), pose="down") is None         # a thin line: a wall's base, a rug edge
+
+
+def test_claw_down_a_band_too_low_for_a_far_tub_is_not_the_tub_but_a_near_one_is():
+    """2026-12-03: the puck's blue-green edge at row 195 read as a tub 20 to 30 inches out in 4 pictures while the real tub sat at row 60 to 80."""
+    tape = (71, 88, 115)
+    low = with_band(floor(), 100, 131, 188, 195, tape)                                                 # 32 px wide at row 195
+    assert bf.row_fits_width(195, 32) is False and bf.row_fits_width(110, 40) is True and bf.row_fits_width(141, 184) is True
+    low_and_real = with_band(low, 100, 140, 80, 90, tape)                                             # the real tub also in view: it is found, not the low band
+    r = bf.find_basket_array(low_and_real, pose="down")
+    assert r is not None and r.rim_row < 100

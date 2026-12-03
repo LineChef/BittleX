@@ -368,7 +368,7 @@ def test_the_closer_look_is_taken_once_for_each_loss_and_at_most_twice_a_line_up
 
 
 def test_a_line_up_that_loses_the_tub_after_a_back_up_walks_forward_first_then_searches():
-    reads = iter([_R(9.0), None, None, None, _R(16.0)])
+    reads = iter([_R(9.0), None, None, None, _R(16.0), _R(16.0)])             # the far first sighting is read twice
     moves = []
 
     class M:
@@ -417,3 +417,34 @@ def test_the_search_for_the_tub_turns_to_the_side_it_was_last_seen():
     a = bl.next_action(None, st)
     assert a.kind == "scan" and a.value < 0 and "left" in a.why
     assert bl.next_action(None, bl.LineupState()).value > 0
+
+
+def test_a_far_first_sighting_needs_a_second_picture_that_agrees():
+    """Plan item 5 (owner approved 2026-12-03): a lone far read is where the false tubs are; a first sighting 14 inches or more out is read again before he turns or walks toward it."""
+    class M:
+        moves: list = []
+
+        def set_distance(self, d):
+            pass
+
+        def __getattr__(self, name):
+            def go(v):
+                self.moves.append(name)
+                return "ok"
+            return go
+
+    lone = iter([_R(22.0), None, None, None, None, None, None, None, None, None])
+    m = M()
+    m.moves = []
+    out = bl.lineup(lambda: next(lone), m, say=lambda s: None, max_steps=3)
+    assert out["first_sights"][0]["confirmed"] is False and m.moves[0] == "scan", m.moves          # not read again: he searches on instead of walking to it
+    twice = iter([_R(22.0), _R(22.5), _R(16.5), _R(16.5), _R(16.5)])
+    m = M()
+    m.moves = []
+    out = bl.lineup(lambda: next(twice), m, say=lambda s: None, max_steps=3)
+    assert out["first_sights"][0]["confirmed"] is True and m.moves[0] == "forward", m.moves
+    near = iter([_R(10.0), _R(16.5), _R(16.5)])
+    m = M()
+    m.moves = []
+    out = bl.lineup(lambda: next(near), m, say=lambda s: None, max_steps=2)
+    assert out["first_sights"] == [], out["first_sights"]                                          # a near reading is acted on at once

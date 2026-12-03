@@ -746,9 +746,9 @@ def test_he_says_which_thing_he_is_searching_for_when_a_search_begins():
     from types import SimpleNamespace as NS
     from pi_pipeline.behavior import basket_lineup as bl
     said.clear()
-    looks = iter([None, None, NS(claw_in=16.0, bearing_deg=10.0), None, None, NS(claw_in=16.0, bearing_deg=0.0)])
+    looks = iter([None, None, NS(claw_in=16.0, bearing_deg=10.0), NS(claw_in=16.0, bearing_deg=10.0), None, None, NS(claw_in=16.0, bearing_deg=0.0), NS(claw_in=16.0, bearing_deg=0.0)])   # each far first sighting is read twice
     m = type("M", (), {"scan": lambda s, v: "ok", "pivot": lambda s, v: "ok", "nudge": lambda s, v: "ok", "forward": lambda s, v: "ok", "back": lambda s, v: "ok"})()
-    bl.lineup(lambda: next(looks), m, say=lambda s: None, announce=said.append, max_steps=7)
+    bl.lineup(lambda: next(looks), m, say=lambda s: None, announce=said.append, max_steps=9)
     assert said == ["searching for the basket", "searching for the basket"]                                    # once per search (a second search after the tub was seen again), not once per scan step
 
 

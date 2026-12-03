@@ -28,6 +28,7 @@ BLUE_K_DOWN, BLUE_C_DOWN = 643.3, -1.91   # the CLAW-DOWN quick picture (the lin
 # the readings now say the true inches (the shot he took as "13.3" was really about 17).
 BLUE_K, BLUE_C = 409.0, 3.91         # claw tip to the tub's centre in inches = BLUE_K / the tape's width in pixels + BLUE_C (least squares over the 8 face-on distances and 3 of the 4 off-centre pictures: within 1.5 inches everywhere; the owner's distances run from the claw tip to the tub's centre). A first fit: to be checked against the pictures still to come
 BLUE_MIN_ROW = 67                    # the blue band's bottom row. 104 to 114 in the first session's 12 pictures, 82 to 87 in the 10 tub-at-8-inches pictures, but 71 to 75 for the tub 12 to 18 inches out in the 2026-11-26 goal run (the band rises as the tub goes back; the wall's base sits at row 70). 85 and then 82 hid every tub farther than about 9 inches. The grey-blue wall and sofa blobs end at rows 0 to 66 and are told from the tape by colour below
+BLUE_MIN_ROW_FAR = 58                # the same limit for the claw-down picture: a tub 25 to 30 inches out puts its band at rows 58 to 66 when the camera is pitched up a little (seen in the Dec 1 to 3 line-up pictures; the purity, thickness and width tests still apply)
 BLUE_BLOB_PURITY = 0.24              # the whole blue blob's mean (blue - red) / blue, at least this: the tape reads 0.26 to 0.39 (darker light gives the lower numbers), the pale pet bed and wall 0.22 to 0.26 but BRIGHT
 BLUE_PALE_PURITY = 0.33              # the bright-blue limit below applies only to a blob this impure: the pale grey-blue pet bed, wall and sofa read purity 0.22 to 0.26, while the real tub in the brighter light of the 2026-11-27 9:24 run read blue 141 to 151 at purity 0.39 to 0.46 and was missed in 4 clear pictures (after the throw, and during the confirm walk-up)
 BLUE_BLOB_MAX_BLUE = 140.0           # and its mean blue channel at most this: the tape is dark (78 to 126 over every tub picture), the pale grey-blue things 133 to 171
@@ -40,6 +41,10 @@ BLUE_MIN_HEIGHT = 4                  # the blue band's seed is at least this man
 NEAR_CHECK_MIN_WIDTH = 55            # a blue band this wide or wider (the tub within about 10 inches) must also look like tape over its whole box (NEAR_*): 2026-12-02 review of the Dec 1-2 runs, about 113 of 201 close readings checked by eye were the pet bed's lower edge or the dark band under the sofa and table
 NEAR_MIN_PURITY, NEAR_WEAK_PURITY, NEAR_MIN_FILL = 0.30, 0.35, 0.70   # the box's tape-coloured pixels (the loose test over the seed's rows and the band's columns) average a purity of at least the first, and a purity under the second needs at least the third of the box to be tape: real close tape read 0.36 to 0.52 (fill 0.46 to 0.94), the pet bed 0.24 to 0.28 and the furniture shadows 0.26 to 0.34 with fill 0.27 to 0.67. Widths are never changed by this check (the distance fit rests on them); it only turns a band down
 BLUE_MIN_ASPECT = 1.6                # the blue band is thicker than the red tape was: 3.1 to 1 at 8 inches, 3.3 at 16
+ROW_MODEL_MAX_W = 80                 # the claw-down row check (below) applies to bands up to this wide (the tub beyond about 8 inches); a nearer tub's rim row climbs steeply
+ROW_BASE, ROW_SLOPE, ROW_PITCH_ALLOW = 70.0, 0.28, 45   # a tub on the floor puts its band's bottom row near 70 + 0.28 * width (the 22 claw-down calibration pictures), and the camera's pitch after moves lifts that by up to about 40 rows (tubs 11 to 15 inches out read at rows 105 to 120 in the Dec 1 to 3 line-up pictures, checked by eye). Seen below the limit: the puck's blue-green edge at row 195 read as a tub 20 to 30 inches out in 4 pictures (the real tub sat at row 60 to 80 in them), and bands 20 to 32 px wide at rows 135 to 157
+HIGH_BAND_MIN_PURITY, HIGH_BAND_MAX_BODY_SAT, HIGH_BAND_MIN_FILL, HIGH_BAND_MIN_ROWS = 0.30, 0.10, 0.55, 6   # a claw-down blue band whose bottom row is above BLUE_MIN_ROW (the tub 10 to 30 inches out in a picture pitched up) must also look like the tub: tape colour at least this pure and this full, at least this many rows tall, and the clear body under it nearly colourless (saturation under the limit; the pet bed, a rug edge and furniture under such a band read 0.09 to 0.23, the real tub 0.05 to 0.06 over 12 of 14 pictures checked by eye)
+FAR_SEED_PX, FAR_ROWS = 16, (58, 100)   # a claw-down BLUE seed of only this many pixels still counts when its bottom row is in these rows, where a tub 18 to 30 inches out puts its band (the strict count of MIN_SEED_PX drops it: the band is 2 to 4 rows tall and 20 to 30 px wide there); the row check and the purity tests still apply
 MIN_SEED_PX = 30                     # the seed blob's size (50 pixels at 22 inches, about 300 at 8)
 MIN_WIDTH_PX, MAX_WIDTH_PX = 20, 200
 MIN_ASPECT = 3.5                     # width / height of the seed (the tape is 10 to 1 or thinner; the puck's red is about 1 to 2)
@@ -160,10 +165,11 @@ def _find_basket(rgb: np.ndarray, seed_thr: tuple, blue: bool = False, trace: li
     for ys, xs in _tape_groups(_blobs(m)):
         n = len(xs)
         bw, bh = int(xs.max() - xs.min() + 1), int(ys.max() - ys.min() + 1)
-        if n < MIN_SEED_PX:
+        far_ok = blue and pose == "down" and n >= FAR_SEED_PX and FAR_ROWS[0] <= int(ys.max()) <= FAR_ROWS[1]
+        if n < MIN_SEED_PX and not far_ok:
             why("too few pixels", n, xs, ys, bw, bh)
             continue
-        if blue and int(ys.max()) < BLUE_MIN_ROW:
+        if blue and int(ys.max()) < (BLUE_MIN_ROW_FAR if pose == "down" else BLUE_MIN_ROW):
             why("above the floor rows", n, xs, ys, bw, bh)
             continue                                                     # a grey-blue sofa or wall up the picture, not tape on the floor
         if blue:
@@ -232,6 +238,16 @@ def _band_reading(rgb: np.ndarray, loose: np.ndarray, best: tuple, blue: bool, t
                 if trace is not None:
                     trace.append({"why": f"near band {width} px: purity {purity:.2f}, tape fill {fill:.2f}: furniture, not the tub's tape"})
                 return _NOT_TAPE
+    if pose == "down" and not row_fits_width(bottom, width):
+        if trace is not None:
+            trace.append({"why": f"band {width} px wide at row {bottom}: too low in the picture for a tub that far out (row limit {row_limit(width):.0f})"})
+        return _NOT_TAPE                                                 # the next seed may be the real tub (the puck's edge was the bigger seed)
+    if blue and pose == "down" and bottom < BLUE_MIN_ROW:
+        ok, why_not = high_band_ok(rgb, top, bottom, left, right)
+        if not ok:
+            if trace is not None:
+                trace.append({"why": f"band {width} px wide above row {BLUE_MIN_ROW}: {why_not}"})
+            return _NOT_TAPE
     cx, cy = (left + right) / 2.0, (top + bottom) / 2.0
     if blue:
         lens = (BLUE_K_DOWN / width + BLUE_C_DOWN if pose == "down" else BLUE_K / width + BLUE_C) + LENS_OFFSET_IN
@@ -240,6 +256,31 @@ def _band_reading(rgb: np.ndarray, loose: np.ndarray, best: tuple, blue: bool, t
     edge = bool(left <= 0 or right >= w_img - 1)
     return BasketReading(cx, cy, width, bh, math.degrees(math.atan2(cx - w_img / 2, BEARING_FOCAL_PX)), lens, lens - LENS_OFFSET_IN, edge,
                          left, right, float(bottom), float(bottom + (BLUE_BASE_RATIO if blue else BASE_RATIO) * width), blue)
+
+
+def row_limit(width: float) -> float:
+    """The lowest row (largest row number) a claw-down blue band of this width can have its bottom on."""
+    return ROW_BASE + ROW_SLOPE * width + ROW_PITCH_ALLOW
+
+
+def row_fits_width(bottom: float, width: float) -> bool:
+    """Is a claw-down blue band's bottom row where a tub of that width can sit on the floor? Always true for a band wider than ROW_MODEL_MAX_W (the near tub)."""
+    return width > ROW_MODEL_MAX_W or bottom <= row_limit(width)
+
+
+def high_band_ok(rgb: np.ndarray, top: int, bottom: int, left: int, right: int) -> tuple:
+    """(True, "") when a blue band high in the claw-down picture looks like the tub: pure tape colour over most of its box, thick enough, and a nearly colourless body (clear plastic) just under it. Else (False, why)."""
+    if bottom - top + 1 < HIGH_BAND_MIN_ROWS:
+        return False, "too thin"
+    purity, fill = near_band_colour(rgb, top, bottom, left, right)
+    if purity < HIGH_BAND_MIN_PURITY or fill < HIGH_BAND_MIN_FILL:
+        return False, f"purity {purity:.2f}, tape fill {fill:.2f}"
+    body = rgb[bottom + 2:bottom + 14, left:right + 1].astype(float)
+    if body.size:
+        sat = float(((body.max(-1) - body.min(-1)) / np.maximum(body.max(-1), 1.0)).mean())
+        if sat > HIGH_BAND_MAX_BODY_SAT:
+            return False, f"coloured body under it (saturation {sat:.2f})"
+    return True, ""
 
 
 def near_band_colour(rgb: np.ndarray, top: int, bottom: int, left: int, right: int) -> tuple:
