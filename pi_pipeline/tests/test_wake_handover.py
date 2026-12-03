@@ -145,6 +145,64 @@ def test_a_stalled_microphone_stream_is_replaced_by_the_keeper():
         w._keeper.stop()
 
 
+def _keeper_setup():
+    """A wake word with one live stream and a record of every stream the keeper opens afterwards."""
+    import threading
+    w, _holder = _wake()
+    made = []
+    orig = w._sd.RawInputStream
+
+    def factory(**k):
+        s = orig(**k)
+        made.append(s)
+        return s
+    w._sd = types.SimpleNamespace(RawInputStream=factory)
+    w._ensure_stream()
+    w._RECHECK_S = 0.15
+    w._keeper_runs = 2
+    return w, made, types.SimpleNamespace(stopping=threading.Event())
+
+
+def test_a_keeper_restart_opens_no_second_stream_while_the_old_one_delivers():
+    """2026-12-02: a swap-thrash stall ends by itself; the card cannot be opened twice, so the old live stream is kept."""
+    w, made, ctx = _keeper_setup()
+    w._reopen_if_needed(ctx)
+    assert len(made) == 1 and w._stream is made[0]
+    made[0].stopped_feeding = True
+
+
+def test_a_keeper_restart_opens_a_new_stream_when_the_old_one_stays_silent():
+    w, made, ctx = _keeper_setup()
+    made[0].stopped_feeding = True
+    w._reopen_if_needed(ctx)
+    assert len(made) == 2 and w._stream is made[1]
+    made[1].stopped_feeding = True
+
+
+def test_device_unavailable_on_the_keeper_open_is_kept_not_raised():
+    """The old stream still holds the card: the keeper keeps it and returns (no worker exit, so no count towards giving up)."""
+    w, made, ctx = _keeper_setup()
+    made[0].stopped_feeding = True
+
+    def busy(**k):
+        raise RuntimeError("Error opening RawInputStream: Device unavailable -9985")
+    w._sd = types.SimpleNamespace(RawInputStream=busy)
+    w._reopen_if_needed(ctx)
+    assert w._stream is made[0]
+
+
+def test_any_other_keeper_open_error_still_ends_the_worker():
+    import pytest
+    w, made, ctx = _keeper_setup()
+    made[0].stopped_feeding = True
+
+    def broken(**k):
+        raise RuntimeError("Error querying device -1")
+    w._sd = types.SimpleNamespace(RawInputStream=broken)
+    with pytest.raises(RuntimeError):
+        w._reopen_if_needed(ctx)
+
+
 def test_while_the_wake_word_is_off_only_a_finished_confident_stop_phrase_ends_the_wait(tmp_path, monkeypatch):
     monkeypatch.setenv("G2_WAKE_PAUSE_FILE", str(tmp_path / "p.json"))
     from pi_pipeline.voice import wake_pause

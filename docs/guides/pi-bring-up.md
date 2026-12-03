@@ -6,6 +6,7 @@ Constraints that shape the setup
 --------------------------------
 
 - 512 MB RAM, soldered, not expandable: the whole voice stack (Vosk ~300 MB runtime + Piper/onnxruntime + Python) barely fits; swap is mandatory, running voice+vision together is doubtful, PyTorch is a bad idea (see §7)
+- Memory fallback: if RAM runs short, goals can run with the voice service off, which frees the Vosk model (the largest single consumer). The only loss is that G2 cannot talk or listen during a goal run, a nice-to-have rather than essential. The default stays every activity inside the voice service; this is for memory pressure only.
 - 4× Cortex-A53 @ 1 GHz (ARMv8, aarch64): must run **64-bit** Pi OS for ML wheels; compiles are slow; real-time TTS/STT is not guaranteed — must be measured
 - Wi-Fi `brcmfmac` with power-save on by default** (Bookworm)**: SSH stalls or drops under CPU load until it is disabled. Do this first; the fault is hard to diagnose later ([forum](https://forums.raspberrypi.com/viewtopic.php?t=357629))
 - Bookworm = NetworkManager, config lives in `/boot/firmware/` not `/boot/`: old `wpa_supplicant.conf` / `ssh` file tricks are dead; use the Imager ([zansara](https://www.zansara.dev/posts/2024-01-06-raspberrypi-headless-bookworm-wifi-config/))

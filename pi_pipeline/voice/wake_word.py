@@ -232,9 +232,7 @@ class VoskWakeWord:
     def _keep(self, ctx) -> None:
         self._keeper_runs += 1
         if self._keeper_runs > 1:
-            with self._lock:
-                self._open_stream()
-            log.warning("the microphone stopped delivering audio; opened a new stream (restart %d)", self._keeper_runs - 1)
+            self._reopen_if_needed(ctx)
         seen = -1
         while not ctx.stopping.is_set():
             now = self._blocks
@@ -242,6 +240,30 @@ class VoskWakeWord:
                 seen = now
                 ctx.beat()
             ctx.stopping.wait(0.5)
+
+    _RECHECK_S = 1.0                  # how long a restarted keeper watches the old stream before deciding it is dead
+
+    def _reopen_if_needed(self, ctx) -> None:
+        """What a keeper restart does (2026-12-02): the card cannot be opened twice, and most stalls are a swap thrash (the speech engine reloading after
+        a goal session, 43 of 56 on the Pi's logs) that ends by itself, with the old stream alive and delivering again. So: if the old stream is still
+        active and blocks are arriving, open nothing; only a stream that stays silent gets a new one, and 'Device unavailable' (the old stream still
+        holds the card) is logged and left for the heartbeat to judge instead of ending the worker, so it does not count towards giving up."""
+        old = self._stream
+        if old is not None and getattr(old, "active", True):
+            before = self._blocks
+            ctx.stopping.wait(self._RECHECK_S)
+            if self._blocks != before:
+                log.warning("the microphone stalled but is delivering audio again; no second stream opened (restart %d)", self._keeper_runs - 1)
+                return
+        try:
+            with self._lock:
+                self._open_stream()
+        except Exception as e:  # noqa: BLE001  -- PortAudioError
+            if "unavailable" not in str(e).lower():
+                raise
+            log.warning("the microphone card is still held by the old stream; keeping it (restart %d)", self._keeper_runs - 1)
+            return
+        log.warning("the microphone stopped delivering audio; opened a new stream (restart %d)", self._keeper_runs - 1)
 
     @property
     def mic_failed(self) -> bool:
