@@ -188,6 +188,23 @@ fixed to G2 and measured against known distances.
 - Box format: `[cx, cy, w, h, score, class_id]`, `(cx,cy)` = **centre**, pixels in the 240 frame, score 0–100. Only `type==1` INVOKE messages carry results.
 - Start / stop: module does not self-stream — send `AT+INVOKE=-1,0,1` (loop, results-only, no JPEG) to start, `AT+BREAK` to stop. `feed.py` does this.
 - Model-reselect + inference restart: ~0.5 s
+- Reply lines: each begins with a carriage return (`\r{"type": ...`); a parser that matches the line start must strip it first.
+- Reset line: the port's RTS resets the module (a pulse reset it every time on the bench; DTR does nothing). Opening the port resets it most times but not always (7 of 8), so the software pulses RTS after every open. `AT+RST` restarts it from software.
+- Boot: the bootloader prints `1st BL Modem Build ...` about 0.05 s after a reset, then waits 100 ms for "any key". The application's ready line `INIT@STAT?` follows about 1 s after the reset. Its `boot_count` stays 0 after a hardware reset and after `AT+RST` alike, so it does not tell why the module restarted.
+- Download mode: any byte that reaches the module inside the bootloader's 100 ms window puts it in firmware-download (X-modem) mode (`Set X-modem flag = Yes`, `jump_addr=0x3401f000`). It then answers every byte with its menu (`[1] Xmodem download and burn FW image`) and gives no pictures. A pulse on RTS brings it back to the application; left alone, it reboots itself after about 4 minutes. Bench: a request 0.06 to 0.09 s after a reset parked it 6 times of 6; at 0.12 s or later, never.
+- Restarts on its own: the module's processor restarts now and then while its USB bridge stays connected (the kernel log shows no USB event). Cause not found; what was measured and ruled out is in "Restarts on their own" below.
+- How the software handles a restart (`vision/snapshot.py`, `vision/feed.py`): no more than two re-asks per request, both within 2 s; on a bootloader line it writes nothing until the ready line, then sets the capture option and the exposure target again (a restart loses both) and asks once more; download mode, or a module that stays silent, is reset through RTS. Bench check with 15 forced faults (5 resets, 10 download-mode parks): 52 of 52 pictures, the next picture 0.3 to 4.8 s after each fault.
+
+### Restarts on their own
+
+The module's processor restarts by itself during use. Before the restart handling above, a request written while it booted could park it in download mode, which left the camera deaf for minutes (2 min 22 s in one basket run). With the handling, a restart costs about 3 to 5 s.
+
+- Field: restart banners in basket runs, with silent stretches back to the first runs logged; in the runs the module was often silent for 3.5 to 4 s before the banner.
+- Bench, G2 lying still, camera on the Pi's USB only: 11 restarts in about 1,800 picture requests in the first 50 minutes, then none in about 8,400 requests over the next two hours.
+- Not the cause, each tested over 1,000 to 2,400 requests with no restart: the Pi on its charger or on its PiSugar battery; pictures of about 2 KB and about 4 KB; the BiBoard on and off; one-second bursts of CPU load on all four cores, of Wi-Fi transmit and of SSH logins, every 10 to 15 s; the request pattern of the first test script.
+- Not seen: any USB disconnect or error, or a throttle or under-voltage flag on the Pi (`throttled=0x0`).
+- What changed when the restarts stopped: G2 was handled (the charger plugged in, the camera's view moved). The cable and the arm and claw position were not checked at the time.
+- Next evidence: the restart lines in the voice service's journal (`camera: the module restarted`, `resetting the module`) during goal runs, read against what G2 was doing at that moment.
 
 ### Detector behaviour
 

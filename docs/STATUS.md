@@ -143,6 +143,7 @@ Everything below is on the Pi.
 - Basket line-up search: after a pick-up the search for the tub is a pivot-scan round to his right (about 180 degrees), then an arc-scan round (about 180 degrees), then the pivot scan again, for 32 steps; the circle search after a missed shot is unchanged. A tub 18 to 27 degrees off is turned onto with a timed turn of its bearing, not a whole 27 degree pivot.
 - Goals and a silent board: a goal running inside the voice service now ends, and G2 is laid down with the words every mode uses, when the board stops answering for 20 s.
 - Camera: the port is read every 0.1 s and the pieces of a long line are kept, so a dropped request is asked again after 0.9 s (it logged 1.5 and 3 s, six times in one basket run).
+- Camera restarts (Dec 3, deployed and checked on the bench, not yet in a run): when the camera module restarts on its own, nothing is written to it while it boots (a request in its bootloader's 100 ms window left it deaf for minutes), it is set up again and asked once more; a module stuck in download mode, or silent, is reset through its reset line. A restart now costs about 3 to 5 s. Detail: [Restarts on their own](vision/detection-layer.md#restarts-on-their-own).
 
 Tested on the real robot
 ------------------------
@@ -224,7 +225,8 @@ These are real problems that still happen. Each needs hardware runs, a new train
 - The BiBoard going silent: it sometimes streams motion data but ignores every command until power-cycled. Reseating the Pi-to-BiBoard plug cured it once. In a basket run it went fully silent (no answers, no motion data) right after a pivot with the pack at 32 percent under load; a low pack that browns the board out is the lead. The stand guard resends `gP` every 3 s until the first frame arrives.
 - Garbled serial reads right after the voice service stops: the pack reading comes back empty, so the battery gate warns and continues.
 - The board's own voice module hears the television and starts moves by itself (`hi`, `pd`, `rest`). The command log marks them "not from the Pi". Why it starts them while G2 lies at rest is not known, and there is no known way to silence only its spoken "ok".
-- The camera answers each request with the previous picture, so each picture is taken twice. It sometimes stops answering during exploration.
+- The camera answers each request with the previous picture, so each picture is taken twice.
+- The camera module restarts on its own now and then (about 6 per 1,000 pictures in one bench hour, none in the two hours after). The cause is not found; power, picture size, the BiBoard and load on the Pi were each ruled out. The restart handling keeps each one to a few seconds. Findings: [Restarts on their own](vision/detection-layer.md#restarts-on-their-own).
 - Speech arrives 7 to 17 seconds late in exploration (lines are cached and pre-made at idle).
 - Wake-word false triggers: about four in seven triggers were nearby talk. A confidence threshold is set.
 - The bump reflex misses thin obstacles such as chair legs.
