@@ -156,3 +156,25 @@ def test_an_urgent_picture_cuts_a_picture_in_progress_short(feed, monkeypatch):
     assert ser.writes.count(b"AT+INVOKE=1,0,0\r\n") == 3                       # nobody waiting: the settle frames are taken as before
     ser.writes.clear()
     assert f.snapshot(timeout_s=1.0, urgent=True) is not None and not f._urgent.is_set()   # the urgent picture itself clears the flag
+
+
+def test_a_restart_during_a_feed_picture_writes_nothing_while_it_boots_and_reopens_the_port(monkeypatch):
+    """The bootloader's 100 ms key window: a write there parks the module in download mode (vision/snapshot.py, boot_line_kind)."""
+    import sys
+    import types
+
+    class Restarting(FakeSerial):
+        def readline(self):
+            with self._lock:
+                if self._one_shot:
+                    self._one_shot = False
+                    return b"\x001st BL Modem Build DATE=Nov 30 2023, 0x0002000b\r\n"
+            return detection_line()
+    first, second = Restarting(), FakeSerial()
+    made = iter([first, second])
+    monkeypatch.setitem(sys.modules, "serial", types.SimpleNamespace(Serial=lambda *a, **k: next(made)))
+    monkeypatch.setattr("pi_pipeline.vision.feed.time.sleep", lambda s: None)
+    f = SerialDetectionFeed("/dev/null", auto_start=False, labels=["face"])
+    assert f.snapshot(timeout_s=1.0) is None
+    assert first.writes[-1] == b"AT+INVOKE=1,0,0\r\n"                      # nothing written after the banner on the old port
+    assert second.writes[-1] == b"AT+INVOKE=-1,0,1\r\n"                     # the reopened port is back to detections

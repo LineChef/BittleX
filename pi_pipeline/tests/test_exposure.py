@@ -301,7 +301,7 @@ def test_a_request_the_camera_drops_is_asked_again_after_a_couple_of_seconds_ins
         if reask:
             assert snap is not None and cam.invokes == want_invokes and t[0] <= max_t, (snap, cam.invokes, t[0])      # asked again at 1.5 s, answered by about 3 s
         else:
-            assert snap is None and cam.invokes == 1 and t[0] >= 8.0                                 # no re-ask: the first request is dropped and nothing comes in 8 s
+            assert snap is not None and cam.invokes == 2 and t[0] >= 8.0                             # no re-ask: nothing comes in 8 s, the module is reset and the request after it is answered
 
 
 def test_a_request_is_repeated_every_reask_seconds_until_one_is_answered_and_what_came_in_is_logged(caplog):
@@ -424,3 +424,133 @@ def test_a_caller_can_shorten_the_stillness_wait_for_quick_pictures():
     assert c.snapshot() is not None and asked == [()]                                          # the waiter's own 6 s by default
     c.still_timeout_s = 2.0
     assert c.snapshot() is not None and asked == [(), (2.0,)]
+
+
+class _Rebooter:
+    """A module that restarts on the Nth request: it sends the bootloader banner (and, with `park`, the download-mode lines), then its
+    INIT line, and answers later requests with a picture. Records every write with the fake time it was made."""
+
+    def __init__(self, jpeg, t, restart_on=1, park=False, ready=True):
+        self.jpeg, self.t, self.restart_on, self.park, self.ready = jpeg, t, restart_on, park, ready
+        self.invokes, self.lines, self.writes, self.opens, self.parked = 0, [], [], 0, False
+
+    def __call__(self):                                                       # the serial factory: an open resets the module
+        self.opens += 1
+        self.parked = False
+        return self
+
+    pulses = 0
+
+    @property
+    def rts(self):
+        return True
+
+    @rts.setter
+    def rts(self, level):                                                     # its reset line: a pulse (low, then high) restarts it into its application
+        if level:
+            self.pulses += 1
+            self.parked = False
+            self.lines = [b"\x001st BL Modem Build DATE=Nov 30 2023, 0x0002000b\r\n", b"jump_addr=0x10000000\r\n",
+                          b'{"type": 0, "name": "INIT@STAT?", "code": 0, "data": {"boot_count": 0}}\r\n']
+
+    def reset_input_buffer(self):
+        self.lines = []
+
+    def close(self):
+        pass
+
+    def write(self, b):
+        self.writes.append((self.t[0], b))
+        if not b.startswith(b"AT+INVOKE") or self.parked:
+            return
+        self.invokes += 1
+        if self.invokes == self.restart_on:
+            self.lines = [b"\x001st BL Modem Build DATE=Nov 30 2023, 0x0002000b\r\n", b"Please input any key to enter X-Modem mode in 100 ms \r\n",
+                          b"waiting input key\r\n"]
+            if self.park:
+                self.parked = True
+                self.lines += [b"Set X-modem flag = Yes \r\n", b"jump_addr=0x3401f000\r\n"]
+            else:
+                self.lines += [b"jump_addr=0x10000000\r\n"] + ([b'{"type": 0, "name": "INIT@STAT?", "code": 0, "data": {"boot_count": 0}}\r\n'] if self.ready else [])
+        else:
+            self.lines = [b'{"type": 1, "name": "INVOKE", "code": 0, "data": {"count": 1, "image": "' + base64.b64encode(self.jpeg) + b'", "boxes": []}}\n']
+
+    def readline(self):
+        if self.lines:
+            self.t[0] += 0.05
+            return self.lines.pop(0)
+        self.t[0] += 0.1
+        return b""
+
+
+def _cam_for(fake, t, **kw):
+    c = CameraSnapshotter("x", exposure_check=False, serial_factory=fake, sleep=lambda s: t.__setitem__(0, t[0] + s), clock=lambda: t[0],
+                          idle_close_s=0, timeout_s=8.0, click=False, **kw)
+    c._open()
+    return c
+
+
+def test_a_module_that_restarts_mid_picture_is_not_written_to_while_it_boots_and_is_set_up_again_then_asked_once_more():
+    """2026-12-03 bench: the module restarted 0.1 s into a picture; a request written in its bootloader's 100 ms window parks it in download mode."""
+    t = [0.0]
+    fake = _Rebooter(make_jpeg([115.0] * 1024), t, restart_on=1)
+    c = _cam_for(fake, t, ae_bump=-16)
+    fake.writes.clear()
+    snap = c._grab_one()
+    assert snap is not None and fake.opens == 1                               # back without a port reset
+    sent = [b for _, b in fake.writes]
+    assert sent[0].startswith(b"AT+INVOKE") and sent[1] == b"AT+BREAK\r\n"    # nothing between the request and the boot: then set up again
+    assert any(b.startswith(b"AT+SETREG") for b in sent)                      # the exposure target the restart lost is re-applied
+    assert sent[-1].startswith(b"AT+INVOKE")
+
+
+def test_a_module_parked_in_download_mode_is_reset_through_its_port_and_the_picture_is_taken():
+    t = [0.0]
+    fake = _Rebooter(make_jpeg([115.0] * 1024), t, restart_on=1, park=True)
+    c = _cam_for(fake, t)
+    pulses = fake.pulses
+    snap = c._grab_one()
+    assert snap is not None and fake.opens == 1 and fake.pulses == pulses + 1     # reset through its reset line, no reopen
+
+
+def test_a_restart_that_never_reaches_the_application_is_reset_through_the_port():
+    t = [0.0]
+    fake = _Rebooter(make_jpeg([115.0] * 1024), t, restart_on=1, ready=False)
+    c = _cam_for(fake, t)
+    pulses = fake.pulses
+    assert c._grab_one() is not None and fake.opens == 1 and fake.pulses == pulses + 1
+
+
+def test_a_silent_module_is_asked_at_most_twice_more_and_never_after_two_seconds_then_reset():
+    """Before each restart in the runs the module was silent 3.5 to 4 s: later re-asks are the ones that landed in its boot window."""
+    from pi_pipeline.vision.snapshot import MAX_REASKS
+    t = [0.0]
+
+    class Silent(_Rebooter):
+        def write(self, b):
+            self.writes.append((self.t[0], b))
+    fake = Silent(b"", t)
+    c = _cam_for(fake, t)
+    fake.writes.clear()
+    t0 = t[0]
+    assert c._grab_one() is None
+    first_open = [w for w in fake.writes if w[1].startswith(b"AT+INVOKE")][:1 + MAX_REASKS]
+    assert len(first_open) == 3 and all(when - t0 < 2.0 for when, _ in first_open)
+    assert fake.pulses == 3 and fake.opens == 1                               # the open's reset, then a reset after the silent request and again after the retry
+
+
+def test_a_module_that_does_not_boot_after_its_reset_line_is_pulsed_gets_its_port_reopened():
+    t = [0.0]
+
+    class Dead(_Rebooter):
+        @property
+        def rts(self):
+            return True
+
+        @rts.setter
+        def rts(self, level):
+            self.pulses += 1
+    fake = Dead(make_jpeg([115.0] * 1024), t, restart_on=1, park=True)
+    c = _cam_for(fake, t)
+    c._grab_one()
+    assert fake.opens == 2                                                    # the fallback: the port is reopened

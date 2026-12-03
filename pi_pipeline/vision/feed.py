@@ -162,7 +162,9 @@ class SerialDetectionFeed:
                  port, baud, frame_px, sensor_opt, ae_bump)
 
     def _start_inference(self) -> None:
-        time.sleep(2.5)              # let the module boot (port open resets it)
+        from .snapshot import pulse_reset
+        pulse_reset(self._ser, time.sleep)   # the open is meant to reset the module but did only 7 of 8 times: reset it for sure
+        time.sleep(2.5)              # let the module boot
         self._ser.reset_input_buffer()
         self._ser.write(self._STOP_CMD)     # clear any prior INVOKE loop
         time.sleep(0.2)
@@ -244,8 +246,9 @@ class SerialDetectionFeed:
         to call from another thread while a `BackgroundFrameSource` is reading. No network, no API call.
         `urgent` (a contact picture): a picture already in progress stops taking settle frames and hands the port over at once; a contact frame
         waited up to 8 s behind a survey picture's settle frames (2026-10-10)."""
-        from .snapshot import parse_invoke_line
+        from .snapshot import boot_line_kind, parse_invoke_line
         switched = False
+        restarted = None
         if urgent:
             self._urgent.set()
         self._paused.set()
@@ -274,11 +277,26 @@ class SerialDetectionFeed:
                         raw = self._ser.readline()
                         if not raw:
                             continue
-                        snap = parse_invoke_line(raw.decode("utf-8", "replace"), self._labels)
+                        text = raw.decode("utf-8", "replace")
+                        restarted = boot_line_kind(text)
+                        if restarted is not None:    # the module restarted: write nothing while it boots (vision/snapshot.py, boot_line_kind)
+                            break
+                        snap = parse_invoke_line(text, self._labels)
                         if snap is not None:
                             break
                     if snap is None:
                         break
+                if restarted is not None:
+                    # reset it through the port (the open resets it; _start_inference waits for the boot before writing) and go back to detections
+                    log.warning("camera: the module restarted during a picture (%s): resetting it", restarted)
+                    import serial
+                    try:
+                        self._ser.close()
+                    except Exception:  # noqa: BLE001
+                        pass
+                    self._ser = serial.Serial(self._port, self._baud, timeout=1)
+                    self._start_inference()
+                    return None
                 if snap is None:
                     log.warning("camera gave no picture within %.0f s", timeout_s)
                 self._ser.write(self._STOP_CMD)

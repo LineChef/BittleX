@@ -22,6 +22,52 @@ _ONE_SHOT = b"AT+INVOKE=1,0,0\r\n"          # one inference, result WITH the jpe
 # OV5647 auto-exposure target registers (same as vision/feed.py): lifts a dim room
 _AE_REGS = (("3A0F", 0x32), ("3A10", 0x24), ("3A1B", 0x32), ("3A1E", 0x24))
 
+# The module restarts now and then on its own (a reboot mid-picture, or after 3.5 to 4 s of silence). Its bootloader then waits 100 ms for
+# "any key" and a request written in that window parks it in firmware-download (X-modem) mode, deaf until the port is reset: 6 of 6 bench
+# trials with a request 0.06 to 0.09 s after a reset, and 3 of the 6 restarts in runs Dec 1 to 3 (one deaf 2 min 22 s, 2026-12-03). So no
+# request is written once the module has been silent for 2 s, nothing is written while it boots, and a parked module is reset.
+_XMODEM_MARKERS = ("X-modem flag = Yes", "Xmodem download", "jump_addr=0x3401f000", "xmodem protocol")     # (the last: its menu, 2026-12-03 bench soak)
+_BOOT_MARKERS = ("1st BL Modem", "enter X-Modem mode", "waiting input key", "jump_addr=", "bl_status", "slot flash_offset")
+_READY_MARKER = "INIT@STAT"                    # the application's first line after a boot (about 1 s after the reset)
+MAX_REASKS = 2                                 # re-asks per request (at reask_s and 2 x reask_s): the silence before a restart lasts 3.5 to 4 s, so later ones could land in its boot window
+BOOT_WAIT_S = 3.0                              # how long to listen, writing nothing, for the module to finish booting
+
+
+def boot_line_kind(text: str) -> str | None:
+    """"xmodem" for a line that says the module went into firmware-download mode, "boot" for any other bootloader line, else None."""
+    if any(m in text for m in _XMODEM_MARKERS):
+        return "xmodem"
+    if any(m in text for m in _BOOT_MARKERS):
+        return "boot"
+    return None
+
+
+def pulse_reset(ser, sleep=time.sleep) -> None:
+    """Reset the module through its reset line, the port's RTS (2026-12-03 bench: a pulse reset it 8 of 8 times, DTR never, and a reopen of
+    the port only 7 of 8). It writes nothing: the module boots in about 1 s (`await_boot`)."""
+    ser.rts = False
+    sleep(0.1)
+    ser.rts = True
+
+
+def await_boot(ser, clock=time.monotonic, limit_s: float = BOOT_WAIT_S) -> str:
+    """Listen to a booting module WITHOUT writing anything until its application is up. Returns "ready" (its INIT line came),
+    "xmodem" (it went into download mode) or "silent" (neither within `limit_s`)."""
+    end, buf = clock() + limit_s, b""
+    while clock() < end:
+        chunk = ser.readline()
+        if not chunk:
+            continue
+        buf += chunk
+        if not buf.endswith(b"\n"):
+            continue
+        text, buf = buf.decode("utf-8", "replace"), b""
+        if boot_line_kind(text) == "xmodem":
+            return "xmodem"
+        if _READY_MARKER in text:
+            return "ready"
+    return "silent"
+
 
 @dataclass
 class Snapshot:
@@ -198,7 +244,14 @@ class CameraSnapshotter:
             import serial
             self._factory = lambda: serial.Serial(self._port, self._baud, timeout=PORT_POLL_S)
         self._ser = self._factory()
-        self._sleep(2.5)                                  # opening the port resets the module: let it boot
+        pulse_reset(self._ser, self._sleep)               # the open is meant to reset the module but did only 7 of 8 times: reset it for sure
+        self._sleep(2.5)                                  # let it boot
+        self._configure()
+        log.info("camera ready on %s (sensor_opt=%s, ae_bump=%s)", self._port, self._sensor_opt, self._bump)
+        self._arm_idle_close()
+
+    def _configure(self) -> None:
+        """Set a freshly booted module up: stop any inference loop, the capture option, the exposure target in use (a restart loses both)."""
         self._ser.reset_input_buffer()
         self._ser.write(_BREAK); self._sleep(0.2)         # clear any inference loop left running
         if self._sensor_opt in (0, 1, 2):
@@ -206,8 +259,45 @@ class CameraSnapshotter:
         if self._bump:
             self._apply_ae(self._bump)
         self._ser.reset_input_buffer()
-        log.info("camera ready on %s (sensor_opt=%s, ae_bump=%s)", self._port, self._sensor_opt, self._bump)
-        self._arm_idle_close()
+
+    def _reset_module(self, why: str) -> bool:
+        """Reset the module through its reset line and, once it has booted (nothing is written before), set it up again; if it does not
+        boot, reopen the port. Keeps the exposure offset in use (it is re-applied). True when it is ready again."""
+        log.warning("camera: resetting the module (%s)", why)
+        try:
+            pulse_reset(self._ser, self._sleep)
+            if await_boot(self._ser, self._clock) == "ready":
+                self._configure()
+                log.warning("camera: the module is back after its reset")
+                return True
+        except Exception:  # noqa: BLE001
+            log.debug("reset through the port's reset line failed", exc_info=True)
+        log.warning("camera: no boot after the reset line: reopening the port")
+        try:
+            self._ser.close()                             # no AT+BREAK first: a write while it boots is what parks it
+        except Exception:  # noqa: BLE001
+            pass
+        self._ser = None
+        self._sleep(0.3)
+        try:
+            self._open()
+            return True
+        except Exception:  # noqa: BLE001
+            log.warning("camera port did not reopen on %s", self._port, exc_info=True)
+            self._ser = None
+            return False
+
+    def _recover(self, trouble: str) -> bool:
+        """Bring the module back after a request ended in `trouble` ("boot": it restarted; "xmodem": it is parked in download mode;
+        "silent": no picture and no restart). True when it is ready for a request."""
+        if trouble == "boot":
+            state = await_boot(self._ser, self._clock)
+            if state == "ready":
+                log.warning("camera: the module restarted on its own; it is back, setting it up again")
+                self._configure()
+                return True
+            trouble = state
+        return self._reset_module({"xmodem": "it is in firmware-download mode", "silent": "it stopped answering"}.get(trouble, trouble))
 
     def _apply_ae(self, bump: int) -> None:
         """Move the auto-exposure target to the stock registers plus `bump` (clamped to values the sensor accepts)."""
@@ -265,17 +355,32 @@ class CameraSnapshotter:
         self._metered_at = self._clock()
 
     def _grab_one(self) -> Snapshot | None:
-        """One inference with its picture, or None if the module does not answer in time. Caller holds the lock."""
+        """One inference with its picture, or None if the module does not answer in time. A module that restarted, went into download
+        mode or stopped answering is brought back (`_recover`) and asked once more. Caller holds the lock."""
+        snap, trouble = self._ask()
+        if trouble is None:
+            return snap
+        if not self._recover(trouble):
+            return None
+        snap, trouble = self._ask()
+        if trouble is not None:
+            self._recover(trouble)                                        # leave it ready for the next picture
+        return snap
+
+    def _ask(self) -> tuple[Snapshot | None, str | None]:
+        """One request and its answer: (picture, None), or (None, "boot" | "xmodem" | "silent") when none came."""
         self._ser.reset_input_buffer()
         t0 = self._clock()
         self._ser.write(_ONE_SHOT)
         deadline = t0 + self._timeout_s
         reask_at = t0 + self._reask_s if 0 < self._reask_s < self._timeout_s else None
+        reasks = 0
         heard = []                                                        # what came in that was not a picture: (length, start), for the log when none does
         buf = b""                                                         # the port polls every PORT_POLL_S, so a long line comes in pieces: kept until its newline
         while self._clock() < deadline:
             if reask_at is not None and self._clock() >= reask_at:
-                reask_at = self._clock() + self._reask_s                  # and again every reask_s until the timeout (a normal answer takes 0.5 s)
+                reasks += 1
+                reask_at = self._clock() + self._reask_s if reasks < MAX_REASKS else None    # at most MAX_REASKS: later ones could land in a restart's boot window
                 log.info("camera: no answer after %.1f s: asking again", self._clock() - t0)
                 self._ser.write(_ONE_SHOT)                               # the buffer is not cleared: a late answer to an earlier request still counts
             chunk = self._ser.readline()
@@ -285,14 +390,20 @@ class CameraSnapshotter:
             if not buf.endswith(b"\n"):
                 continue                                                  # part of a line: the rest comes with the next reads
             raw, buf = buf, b""
-            snap = parse_invoke_line(raw.decode("utf-8", "replace"), self._labels)
+            text = raw.decode("utf-8", "replace")
+            kind = boot_line_kind(text)
+            if kind is not None:                                          # the module restarted: write nothing more until it has booted
+                log.warning("camera: the module restarted %.1f s after the request (%r)%s", self._clock() - t0, text.strip()[:60],
+                            f"; before it: {heard}" if heard else "")
+                return None, kind
+            snap = parse_invoke_line(text, self._labels)
             if snap is None and len(heard) < 6:
                 heard.append((len(raw), raw[:60].decode("utf-8", "replace")))
             if snap is not None:
                 log.info("camera grab took %.2f s", self._clock() - t0)         # how long one request-to-picture takes (2026-11-10: pictures are slow in the chase)
-                return snap
+                return snap, None
         log.warning("camera gave no picture within %.0f s%s", self._timeout_s, f" (lines that were not a picture: {heard})" if heard else " (nothing came in)")
-        return None
+        return None, "silent"
 
     def _balance_exposure(self, first: Snapshot, finish: bool = True) -> Snapshot:
         """Check the frame's exposure and, if it is blown out or too dark, retry with the exposure target moved toward better light: a
