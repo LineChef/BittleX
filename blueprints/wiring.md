@@ -59,7 +59,7 @@ TX and RX cross: each board's transmit line goes to the other's receive line. Pi
 Part 2: Everything wired into the Pi
 ------------------------------------
 
-Once Part 1 is built, the Pi's 40-pin header also feeds the audio pair. The AI head connects to the BiBoard by its Grove cable (power and commands only); its camera data goes over a USB cable to the Pi (`/dev/ttyACM0`), and its trigger, voice and mic stream run over Wi-Fi, so it adds no wires to the header.
+Once Part 1 is built, the Pi's 40-pin header also feeds the audio pair. The camera connects to the Pi by one USB cable (`/dev/ttyACM0`), which carries its power, pictures and detections; it has no connection to the BiBoard. The BiBoard's Grove sockets are empty: the Petoi AI head (section 2.3) is not fitted.
 
 ### 2.1 Header map
 
@@ -95,7 +95,7 @@ Pin 1 is top-left and pin 2 top-right, running down to pins 39 and 40. Odd pins 
 - Amp ground: The amp G is shown on pin 14, but any free GND pin works.
 - Mic SEL: It is tied to ground with a wire to pin 39, a GND pin. It is a fixed channel-select level, not a data signal.
 - Crossings: Board ports are in the order printed on each board (the mic top to bottom as read, the amp in plug order), so wires cross where those orders disagree with the header's pin order.
-- AI head: The head (yellow) connects to the BiBoard G1 by its four-pin Grove cable. Its Wi-Fi links (trigger, voice, mic stream) need no wire.
+- AI head: The drawing still shows the head (yellow) on the BiBoard G1 by its four-pin Grove cable. It is not fitted; the drawing marks where it would connect.
 
 ### 2.2 Mic and amp (I2S)
 
@@ -138,15 +138,16 @@ Notes:
 
 ![The speaker wires on the amplifier's output plug](images/wiring-module-speaker.png "The speaker on the amplifier's two-pin output, a circuit separate from the Pi wiring. Image: Jeremy Collins, CC BY 4.0.")
 
-### 2.3 Petoi AI head
+### 2.3 Petoi AI head (not fitted)
+
+The head is not part of the current build and G1 is empty. This is its wiring if it is refitted. The camera is a separate device on the Pi's USB and does not depend on it.
 
 - Power and serial: The head's 4-pin R T V G connector goes to the BiBoard G1 (Grove, UART2) on a 4-wire Grove cable. The head's transmit line is left unconnected, so the Pi stays the only sender.
-- Camera data: Pictures and detections come to the Pi over a USB cable from the head to the Pi's USB port (`/dev/ttyACM0`). The camera does not use the Grove socket.
 - Trigger, voice and mic stream: These run from the Pi to the head over Wi-Fi, with no wires.
 
 G1 is the only UART-capable Grove socket on the BiBoard V1. G2 is I²C, and G3 and G4 are analog.
 
-### 2.4 Open items
+### 2.4 Open items (only if the head is refitted)
 
 - One UART, two listeners: The Pi's 5-pin header and the head's Grove socket both land on the BiBoard UART2 (G1). Leaving the head's transmit line unconnected keeps the Pi as the only sender. Confirm which physical socket on the board is G1 before connecting the head.
 - Sharing option from Petoi: The BiBoard's onboard voice command module can be disconnected and its port assigned to the head, so the head no longer shares UART2 with the Pi. The head can also take its 5 V from the BiBoard. The head's UART pins are fixed in its firmware (`second_uart.h`).

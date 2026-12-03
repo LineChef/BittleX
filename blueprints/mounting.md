@@ -22,20 +22,20 @@ Front is the head end; left and right are G2's left and right.
 - Speaker: **At the rear of the pod**, wings in the side grooves, body toward the rear grille. Its 2-pin lead goes to the rear end of the amp
 - Amplifier (NS4168): On the **right wall**, bottom edge in a slot, top edge under two nubs, set with a dab of glue
 - Microphone (SPH0645): On the **right wall near the front**, in slots in a post and a ledge; the port faces the wall, the header is at the front edge. A fork under the panel holds its top edge
-- Petoi AI head: On the neck in place of the stock head: its servo in the stock head's servo port
+- Neck: The claw arm. The Petoi AI head is not fitted
 - BiBoard link: Three jumpers (TX2, RX2, GND) from the Pi header to BiBoard's 5-pin socket; the two +5V sockets stay empty (the Pi has its own power). Wire detail: `build-logs/pi-biboard-build-notes.md`
 
 - Pod (body + top panel): Clicks onto the four pegs: set it 7 mm behind its place with the grille to the rear, slide it 7 mm forward until it clicks (about 3.2 N). No tools, glue or tape. To remove: open the panel, pull the three BiBoard plugs off, slide the body 7 mm rearward and lift
 - Pi Zero 2 W + PiSugar S: The Pi plugs and the BiBoard header are in the left well. The PiSugar switch is under a window in the panel beside the HDMI opening (move it with a fingernail)
 - Camera: **On top of the pod, front of the panel**, in a printed camera mount (a bayonet socket in the panel: turn 40° counterclockwise, drop in, turn 40° clockwise to click). The camera case snaps between the mount's brackets with the **lens forward and the USB port up**. The mount can be turned end for end to point the lens to the rear. USB cable (USB-C at the camera, micro-USB at the Pi's data port) runs about 120 mm
-- Petoi AI head: its Grove cable in **G1** (UART2, the socket directly below the Pi's 5-pin header), **all four wires connected**, so it is powered by the BiBoard and shares UART2 with the Pi. The head's model sends motion commands to the BiBoard (seen in a test). Operating rules: [`../docs/guides/operating-g2.md`](../docs/guides/operating-g2.md)
+- BiBoard Grove sockets: **Empty.** The camera's only cable is its USB lead to the Pi, and the Petoi AI head that used G1 on an earlier build is not fitted (its wiring, for a refit: [`wiring.md`](wiring.md) Part 2)
 
 
 What changed from the interim mount: the camera moved from the front of the case to the top of the pod, the speaker stays at the very back, and the microphone moved from the top of the lid to the right wall near the front. The payload is now inside one pod instead of PiSugar's own case velcroed to a modified cover. The pod is designed for the **PiSugar S**. The project's site, guide and 3D viewer say "PiSugar 2" throughout; that is an error in their documentation (confirmed by the case's designer), so read every "PiSugar 2" there as the PiSugar S.
 
 Mass: the design's own figure is **135 g with the electronics** (center of mass 9.0 mm from the robot center). **G2's weighed payload (Pi, PiSugar S, camera, speaker, microphone, wiring and the pod) is 185 g**, against 168 g with the previous mount: 17 g (about 10%) more.
 
-G2 now also carries the **Petoi AI Head** (42 g, Petoi's figure; it replaces the stock head on the head servo), counted on top of the 185 g: payload **227 g**, about 50% of Petoi's recommended 1 lb (453.6 g) maximum carry (a recollection, not yet sourced). With the base robot unchanged at about 254 g, the whole robot is about **481 g** (was 422 g).
+An earlier build also carried the **Petoi AI Head** (42 g, Petoi's figure, on the head servo), for a payload of 227 g and a whole robot of about 481 g (was 422 g). The AI head is not fitted now: the claw arm takes the neck.
 
 The sim uses these numbers ([`../docs/hardware/specs.md`](../docs/hardware/specs.md)).
 
@@ -97,7 +97,7 @@ Measurements that any mount has to respect
 - Platform interface: four pegs at (X, Z) = (±12, −5.5) and (±12, 14.5) mm, a centred 24 × 20 mm rectangle; add-on plate bottom at 26 mm above the cover origin, 1.5 mm thick at the keyholes; slide 7 mm. Frame: +X robot right, +Z toward the tail (−Z is the head end).
 - The pod must stay within Z −37.8 to 56.2 mm and |X| ≤ 29.6 mm (beyond that, check the legs and the head). The head turns −85° to 85° without contact (the project's model check).
 - Keep the add-on's center of mass within 10 mm of Z 0. Heavy parts low and near the pegs.
-- Keep the BiBoard header (X −27.27 to −24.73, Z −25.1 to −12.4) and the Grove plug space (the head camera cable, front-left notch) clear.
+- Keep the BiBoard header (X −27.27 to −24.73, Z −25.1 to −12.4) and the Grove plug space and the camera's USB lead (front-left notch) clear.
 - Pi Zero 2 W and PiSugar S are both 65 × 30 mm. The Pi needs its own power: wiring 5 V from BiBoard as well would put two 5 V sources on the Pi. The link is data only.
 - Printing (all parts, no supports): PLA works; PETG for parts that are removed often or get warm. 0.20 mm layers (first layer 0.25 mm), 3 walls, 20% gyroid, 220 °C (the project's "Bittle X" Cura profile). The platform cover prints standing on its rear end with a break-off foot (`cover_pegs_foot`).
 
