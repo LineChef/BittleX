@@ -18,7 +18,7 @@ Front is the head end; left and right are G2's left and right.
 - Platform cover: The stock Petoi back cover, replaced by the platform cover (`cover_pegs_foot.stl`, the Petoi cover with four teardrop pegs on top). The Pi slot and the BiBoard header are at the front left
 - Pod (body + top panel): Clicks onto the four pegs: set it 7 mm behind its place with the grille to the rear, slide it 7 mm (see below)
 - Pi Zero 2 W + PiSugar S: In the pod, held in the grooves of the two end posts: ports up, 40-pin header down and toward the left wall, SD card at the rear
-- Camera: **On top of the pod, front of the panel**, in a printed camera mount (a bayonet socket in the panel: turn 40° (see below)
+- Camera: **In the claw of the arm**, so it moves with the arm (see the photo and below)
 - Speaker: **At the rear of the pod**, wings in the side grooves, body toward the rear grille. Its 2-pin lead goes to the rear end of the amp
 - Amplifier (NS4168): On the **right wall**, bottom edge in a slot, top edge under two nubs, set with a dab of glue
 - Microphone (SPH0645): On the **right wall near the front**, in slots in a post and a ledge; the port faces the wall, the header is at the front edge. A fork under the panel holds its top edge
@@ -27,11 +27,11 @@ Front is the head end; left and right are G2's left and right.
 
 - Pod (body + top panel): Clicks onto the four pegs: set it 7 mm behind its place with the grille to the rear, slide it 7 mm forward until it clicks (about 3.2 N). No tools, glue or tape. To remove: open the panel, pull the three BiBoard plugs off, slide the body 7 mm rearward and lift
 - Pi Zero 2 W + PiSugar S: The Pi plugs and the BiBoard header are in the left well. The PiSugar switch is under a window in the panel beside the HDMI opening (move it with a fingernail)
-- Camera: **On top of the pod, front of the panel**, in a printed camera mount (a bayonet socket in the panel: turn 40° counterclockwise, drop in, turn 40° clockwise to click). The camera case snaps between the mount's brackets with the **lens forward and the USB port up**. The mount can be turned end for end to point the lens to the rear. USB cable (USB-C at the camera, micro-USB at the Pi's data port) runs about 120 mm
+- Camera: **Held in the claw of the arm**, not on the pod: its view follows the arm's lift and the claw's pan. Its only cable is the USB lead from the camera (USB-C) to the Pi's data port (micro-USB). The pod design's printed camera mount on the top panel (a bayonet socket: turn 40° counterclockwise, drop in, turn 40° clockwise to click) is not used
 - BiBoard Grove sockets: **Empty.** The camera's only cable is its USB lead to the Pi, and the Petoi AI head that used G1 on an earlier build is not fitted (its wiring, for a refit: [`wiring.md`](wiring.md) Part 2)
 
 
-What changed from the interim mount: the camera moved from the front of the case to the top of the pod, the speaker stays at the very back, and the microphone moved from the top of the lid to the right wall near the front. The payload is now inside one pod instead of PiSugar's own case velcroed to a modified cover. The pod is designed for the **PiSugar S**. The project's site, guide and 3D viewer say "PiSugar 2" throughout; that is an error in their documentation (confirmed by the case's designer), so read every "PiSugar 2" there as the PiSugar S.
+What changed from the interim mount: the camera moved from the front of the case to the top of the pod (it has since moved to the arm's claw), the speaker stays at the very back, and the microphone moved from the top of the lid to the right wall near the front. The payload is now inside one pod instead of PiSugar's own case velcroed to a modified cover. The pod is designed for the **PiSugar S**. The project's site, guide and 3D viewer say "PiSugar 2" throughout; that is an error in their documentation (confirmed by the case's designer), so read every "PiSugar 2" there as the PiSugar S.
 
 Mass: the design's own figure is **135 g with the electronics** (center of mass 9.0 mm from the robot center). **G2's weighed payload (Pi, PiSugar S, camera, speaker, microphone, wiring and the pod) is 185 g**, against 168 g with the previous mount: 17 g (about 10%) more.
 
