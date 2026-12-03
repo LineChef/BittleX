@@ -148,3 +148,32 @@ def test_claw_down_a_band_too_low_for_a_far_tub_is_not_the_tub_but_a_near_one_is
     low_and_real = with_band(low, 100, 140, 80, 90, tape)                                             # the real tub also in view: it is found, not the low band
     r = bf.find_basket_array(low_and_real, pose="down")
     assert r is not None and r.rim_row < 100
+
+
+def test_claw_down_a_far_tub_reads_no_farther_than_the_strict_width_says_and_a_near_one_is_untouched():
+    """2026-12-03: six ruler-placed pictures at 12 to 28 inches showed the strict width reading a far tub 2 to 5 inches too far; past FAR_START_IN the distance comes from the band's width against its own level, never farther than the strict reading, and nearer than that nothing changes (the shot window was tuned on those readings)."""
+    tape = (71, 88, 115)
+    for left, right, rows in ((100, 140, (80, 90)), (110, 134, (78, 86)), (112, 132, (76, 82))):         # 41, 25 and 21 px: about 14, 24 and 29 inches by the strict width
+        a = with_band(floor(), left, right, rows[0], rows[1], tape)
+        for col in range(left - 3, left):                                                              # the soft edge of a blurred band: weaker blue either side
+            a[rows[0]:rows[1] + 1, col] = (95, 100, 108)
+        for col in range(right + 1, right + 4):
+            a[rows[0]:rows[1] + 1, col] = (95, 100, 108)
+        r = bf.find_basket_array(a, pose="down")
+        assert r is not None
+        strict = bf.BLUE_K_DOWN / r.width_px + bf.BLUE_C_DOWN
+        if strict <= bf.FAR_START_IN:
+            assert abs(r.claw_in - strict) < 1e-9, (r.width_px, r.claw_in, strict)                      # nearer than the junction: exactly the old reading
+        else:
+            assert bf.FAR_START_IN <= r.claw_in <= strict + 1e-9, (r.width_px, r.claw_in, strict)
+    raised = bf.find_basket_array(with_band(floor(), 100, 140, 80, 90, tape))                           # the claw-raised picture never uses it
+    assert raised is not None and abs(raised.claw_in - (bf.BLUE_K / raised.width_px + bf.BLUE_C)) < 1e-9
+
+
+def test_the_relative_width_is_refused_when_pale_blue_grey_stretches_it():
+    a = with_band(floor(), 100, 124, 80, 88, (71, 88, 115))
+    a[80:89, 125:160] = (96, 108, 130)                                                                  # a pale blue-grey bed edge right beside the band
+    r = bf.find_basket_array(a, pose="down")
+    assert r is not None
+    w = bf.relative_width(a, 80, 88, (r.left + r.right) / 2.0, r.width_px)
+    assert w is None or w <= bf.FAR_REL_MAX_RATIO * r.width_px

@@ -45,6 +45,10 @@ ROW_MODEL_MAX_W = 80                 # the claw-down row check (below) applies t
 ROW_BASE, ROW_SLOPE, ROW_PITCH_ALLOW = 70.0, 0.28, 45   # a tub on the floor puts its band's bottom row near 70 + 0.28 * width (the 22 claw-down calibration pictures), and the camera's pitch after moves lifts that by up to about 40 rows (tubs 11 to 15 inches out read at rows 105 to 120 in the Dec 1 to 3 line-up pictures, checked by eye). Seen below the limit: the puck's blue-green edge at row 195 read as a tub 20 to 30 inches out in 4 pictures (the real tub sat at row 60 to 80 in them), and bands 20 to 32 px wide at rows 135 to 157
 HIGH_BAND_MIN_PURITY, HIGH_BAND_MAX_BODY_SAT, HIGH_BAND_MIN_FILL, HIGH_BAND_MIN_ROWS = 0.30, 0.10, 0.55, 6   # a claw-down blue band whose bottom row is above BLUE_MIN_ROW (the tub 10 to 30 inches out in a picture pitched up) must also look like the tub: tape colour at least this pure and this full, at least this many rows tall, and the clear body under it nearly colourless (saturation under the limit; the pet bed, a rug edge and furniture under such a band read 0.09 to 0.23, the real tub 0.05 to 0.06 over 12 of 14 pictures checked by eye)
 FAR_SEED_PX, FAR_ROWS = 16, (58, 100)   # a claw-down BLUE seed of only this many pixels still counts when its bottom row is in these rows, where a tub 18 to 30 inches out puts its band (the strict count of MIN_SEED_PX drops it: the band is 2 to 4 rows tall and 20 to 30 px wide there); the row check and the purity tests still apply
+FAR_START_IN = 17.5                  # claw-down distance reading (as the strict width gives it) from which the relative-width distance below takes over; nearer, every reading is exactly what it was (the shot window of 16.0 to 17.0 and the confirm walk-up were tuned on those readings)
+FAR_REL_FRAC, FAR_REL_MAX_RATIO = 0.30, 1.25   # the relative width: the span, around the band's centre, where the band's blueness (blue minus the mean of red and green, averaged over the seed's rows) is at least this fraction of its own central level; it adapts to the picture's light. It never exceeds this ratio of the strict width (a pale bed or furniture beside the band would stretch it)
+FAR_K, FAR_C = 591.0, -1.40          # far distance = FAR_K / relative width + FAR_C + FAR_SHIFT: least squares over the 20 claw-down calibration pictures of the distance fit (4 to 16 inches; every one within 0.5 inch, the strict width within 1.0), 2026-12-03
+FAR_SHIFT = 0.0                      # set from the calibration pictures at 13 to 16 inches so the two readings meet at FAR_START_IN
 MIN_SEED_PX = 30                     # the seed blob's size (50 pixels at 22 inches, about 300 at 8)
 MIN_WIDTH_PX, MAX_WIDTH_PX = 20, 200
 MIN_ASPECT = 3.5                     # width / height of the seed (the tape is 10 to 1 or thinner; the puck's red is about 1 to 2)
@@ -249,13 +253,36 @@ def _band_reading(rgb: np.ndarray, loose: np.ndarray, best: tuple, blue: bool, t
                 trace.append({"why": f"band {width} px wide above row {BLUE_MIN_ROW}: {why_not}"})
             return _NOT_TAPE
     cx, cy = (left + right) / 2.0, (top + bottom) / 2.0
+    edge = bool(left <= 0 or right >= w_img - 1)
     if blue:
         lens = (BLUE_K_DOWN / width + BLUE_C_DOWN if pose == "down" else BLUE_K / width + BLUE_C) + LENS_OFFSET_IN
+        if pose == "down" and not edge and lens - LENS_OFFSET_IN > FAR_START_IN:
+            rel = relative_width(rgb, top, bottom, cx, width)
+            if rel is not None:
+                lens = min(max(FAR_K / rel + FAR_C + FAR_SHIFT, FAR_START_IN) + LENS_OFFSET_IN, lens)          # never farther than the strict width reads it (it was the one reading too far in every ruler-placed picture; a narrower relative band is a pale edge, not a nearer tub). A far tub: the strict width reads it 2 to 5 inches too far (2026-12-03, six ruler-placed pictures at 12 to 28 inches)
     else:
         lens = distance_from_width(width)
-    edge = bool(left <= 0 or right >= w_img - 1)
     return BasketReading(cx, cy, width, bh, math.degrees(math.atan2(cx - w_img / 2, BEARING_FOCAL_PX)), lens, lens - LENS_OFFSET_IN, edge,
                          left, right, float(bottom), float(bottom + (BLUE_BASE_RATIO if blue else BASE_RATIO) * width), blue)
+
+
+def relative_width(rgb: np.ndarray, top: int, bottom: int, cx: float, width: int) -> float | None:
+    """The blue band's width measured against its own level, for a far tub's distance: the span around the centre where the band's blueness (blue minus the mean of red and green, averaged over rows top..bottom) is at least FAR_REL_FRAC of its central level. None when the band has no clear level, or the span runs past FAR_REL_MAX_RATIO of the strict width (something blue-grey beside it): the strict width then stands."""
+    band = rgb[top:bottom + 1].astype(float)
+    blu = (band[..., 2] - (band[..., 0] + band[..., 1]) / 2.0).mean(0)
+    c = int(round(cx))
+    lo, hi = max(c - int(width * 0.15), 0), min(c + int(width * 0.15) + 1, len(blu))
+    plateau = float(np.median(blu[lo:hi]))
+    if plateau <= 0:
+        return None
+    floor_ = FAR_REL_FRAC * plateau
+    left = right = min(max(c, 0), len(blu) - 1)
+    while left - 1 >= 0 and blu[left - 1] >= floor_:
+        left -= 1
+    while right + 1 < len(blu) and blu[right + 1] >= floor_:
+        right += 1
+    w = right - left + 1
+    return float(w) if w <= FAR_REL_MAX_RATIO * width and w >= 0.6 * width else None
 
 
 def row_limit(width: float) -> float:
