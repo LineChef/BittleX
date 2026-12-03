@@ -266,6 +266,7 @@ class CameraSnapshotter:
         log.warning("camera: resetting the module (%s)", why)
         try:
             pulse_reset(self._ser, self._sleep)
+            self._ser.reset_input_buffer()                # the download-mode menu it printed before (it answers every byte with it) would read as "still parked"
             if await_boot(self._ser, self._clock) == "ready":
                 self._configure()
                 log.warning("camera: the module is back after its reset")

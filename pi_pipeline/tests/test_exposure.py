@@ -450,11 +450,12 @@ class _Rebooter:
         if level:
             self.pulses += 1
             self.parked = False
-            self.lines = [b"\x001st BL Modem Build DATE=Nov 30 2023, 0x0002000b\r\n", b"jump_addr=0x10000000\r\n",
-                          b'{"type": 0, "name": "INIT@STAT?", "code": 0, "data": {"boot_count": 0}}\r\n']
+            self.pending = [(self.t[0] + 0.05, b"\x001st BL Modem Build DATE=Nov 30 2023, 0x0002000b\r\n"), (self.t[0] + 0.2, b"jump_addr=0x10000000\r\n"),
+                            (self.t[0] + 1.0, b'{"type": 0, "name": "INIT@STAT?", "code": 0, "data": {"boot_count": 0}}\r\n')]
 
-    def reset_input_buffer(self):
+    def reset_input_buffer(self):                                              # drops what has arrived; boot lines still on their way come later
         self.lines = []
+        self.pending = [(when, line) for when, line in self.pending if when > self.t[0]]
 
     def close(self):
         pass
@@ -475,7 +476,11 @@ class _Rebooter:
         else:
             self.lines = [b'{"type": 1, "name": "INVOKE", "code": 0, "data": {"count": 1, "image": "' + base64.b64encode(self.jpeg) + b'", "boxes": []}}\n']
 
+    pending: list = []                                                        # (arrival time, line): boot lines come after the pulse, not with it
+
     def readline(self):
+        self.lines += [line for when, line in self.pending if when <= self.t[0]]
+        self.pending = [(when, line) for when, line in self.pending if when > self.t[0]]
         if self.lines:
             self.t[0] += 0.05
             return self.lines.pop(0)
