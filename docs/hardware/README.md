@@ -15,6 +15,10 @@ Specs, reference and research for the hardware that is installed. The physical a
 - [`throw-results.md`](throw-results.md): The measurements behind the throw-into-a-basket goal: the pick-up reach, the lob's distance and sideways spread over 20 throws, two blocks of basket throws, and what the logs showed.
 - [`arm-skills.md`](arm-skills.md): What the arm firmware's throw and launch skills do, how left and right resolve, and the order they are tested in.
 
+### Options not fitted
+
+- [`lidar-option.md`](lidar-option.md): The lidar chosen if obstacle-avoidance ranging is ever added (VL53L5CX 8×8), the wiring route, memory and the checks to make first.
+
 ### Reference
 
 - [`petoi-firmware-reference.md`](petoi-firmware-reference.md): How OpenCat gaits are structured, Confirmed-from-source serial tokens, IMU thresholds, skill format.
