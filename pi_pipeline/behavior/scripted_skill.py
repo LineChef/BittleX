@@ -128,6 +128,22 @@ def load_script(name: str) -> dict:
 NOT_TAKEN_PITCH_DEG = 8.0            # a throw pitches the body about 28 degrees; a script the board never took leaves it within about 5 (2026-11-22: 3 of 20 pick-up then throw runs)
 
 
+LOB_WEAK_PITCH_DEG = 24.0           # a full-strength lob swings the body 27.1 to 27.9 deg (178 clean throws, 2026-11-21 to 2026-12-04); under 24 is a weak lob (10 of them, 9 under 20: the puck stayed in the claw on the ones that were looked at)
+LOB_ROLLED_DEG = 15.0               # a clean lob rolls the body 3.7 deg or less (90th percentile); over 15 is a rolled lob (4 of 178, 19 to 28 deg)
+
+
+def lob_quality(res: dict, script: str = "", amount: float = 1.0) -> str | None:
+    """"weak" or "rolled" for a full-strength lob (`lob*` script at amount 1.0) that did not swing the body like one, else None. Owner, 2026-12-04: such a lob is a failed throw, not an "ok" one, and its result says nothing about the aim settings.
+    The body's own verdict (fell, tipped, lean, ok) is unchanged; this is a separate field, `quality`, so nothing that reads the verdict (the stage gate in catapult) changes. A throw that fell has no quality (the fall is its own result)."""
+    if not str(script).startswith("lob") or float(amount or 0.0) < 1.0 or res.get("fell"):
+        return None
+    if (res.get("max_roll_dev") or 0.0) > LOB_ROLLED_DEG:
+        return "rolled"
+    if res.get("max_pitch_dev") is not None and res["max_pitch_dev"] < LOB_WEAK_PITCH_DEG:
+        return "weak"
+    return None
+
+
 def not_taken(res: dict, echoes: list) -> bool:
     """True when the board never took the script: no `K` echo after the send AND the body did not move (so nothing played and a second send cannot double the throw). A fall or any real tilt means it played."""
     return "K" not in (echoes or []) and not res.get("fell") and (res.get("max_pitch_dev") or 0.0) < NOT_TAKEN_PITCH_DEG
@@ -234,6 +250,7 @@ def play(a, script: dict, overrides: dict, link=None, robot=None, looker=None, r
             return r, list(link.pop_other()[:40])
 
         res, echoes, retried = play_with_retry(_play)
+        res["quality"] = lob_quality(res, a.script, a.amount)                              # "weak" / "rolled" / None: logged with the throw and read by the basket goal
         pre_throw = pre_throw_context(link, robot, pre_send)
         if res.get("fell"):
             from ..gait import fall_recorder

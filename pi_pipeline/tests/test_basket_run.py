@@ -1235,3 +1235,12 @@ def test_a_throw_that_keeps_the_puck_does_not_use_up_the_last_attempt():
     env = _jaw_env(Env, (1,))([ok(), ok()], puck_after=[None, "in"])
     r = br.run_sequence(env, max_attempts=1, say=lambda s: None)
     assert len(r["attempts"]) == 2 and r["attempts"][0]["not_released"] is True and env.thrown == [False, True] and r["outcome"] == "made"
+
+
+def test_a_weak_lob_that_missed_is_retrieved_and_thrown_again_as_the_same_attempt_even_on_the_last_one():
+    """Owner, 2026-12-04: a weak or rolled lob is not the round's last throw; the next throw takes its place."""
+    env = Env([ok(res={"quality": "weak", "max_pitch_dev": 9.4}), ok()], puck_after=[(24.0, 0.0), "in"])
+    r = br.run_sequence(env, max_attempts=1, say=lambda s: None)
+    a = r["attempts"][0]
+    assert a["bad_lob"] is True and a["throw"]["quality"] == "weak" and "round_over" not in a and a["retrieval"]["outcome"] == "retrieved"
+    assert len(r["attempts"]) == 2 and r["outcome"] == "made" and env.thrown == [False, True]

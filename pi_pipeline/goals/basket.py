@@ -234,7 +234,7 @@ class BasketGoal:
             except br.Fell:
                 why = "fell"
         self._log_attempt(rec, why, ctx)
-        return AttemptResult(why or "ready", round(time.monotonic() - t0, 1), [], {"rec": rec, "settings": {k: settings.get(k) for k in KNOBS}}, repeat=bool(rec.get("not_released")) and why is None)
+        return AttemptResult(why or "ready", round(time.monotonic() - t0, 1), [], {"rec": rec, "settings": {k: settings.get(k) for k in KNOBS}}, repeat=bool(rec.get("not_released") or rec.get("bad_lob")) and why is None)
 
     def _log_attempt(self, rec: dict, why, ctx) -> None:
         """Every attempt goes to ~/g2_runs/basket_run/ as `g2basket`'s own runs do (the look's picture timing and readings, the retrieval and line-up steps, the quick-picture readings), and the look's picture timing is said once (owner, 2026-11-23: watch how late the left picture is taken)."""
@@ -301,6 +301,8 @@ class BasketGoal:
             return Outcome("aborted", None, False, "the battery was too low: not counted", nums)
         if ended == "not_released" or rec.get("not_released"):
             return Outcome("aborted", None, False, "the puck stayed in the claw after the throw: not counted", nums)
+        if rec.get("bad_lob") and ended not in ("made", "fell", "round_over"):         # a weak or rolled lob that missed (owner, 2026-12-04): a failed throw that says nothing about the aim settings, so it is not counted and the next throw takes its place
+            return Outcome("aborted", None, False, f"the lob was {(rec.get('throw') or {}).get('quality')} (pitch swing {(rec.get('throw') or {}).get('pitch_dev')}): not counted", nums)
         if ended == "round_over":                                                 # the last throw of the round, missed: no retrieval and no line-up follow it (owner, 2026-12-04), so the throw alone is scored and the learner still sees where it landed
             code = miss_code(after) if after.get("code") == "missed" else (after.get("code") or "missed")
             return Outcome(code, 0.0, False, f"I missed ({code.replace('missed_', '').replace('_', ' ')}) on the last throw of the round", nums, stages=self._throw_stages(rec, 0.0, self._start_stages(rec)))

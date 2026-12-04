@@ -1265,6 +1265,9 @@ def _attempt_once(env, rec: dict, holding: bool, say=print, persist=lambda state
     t = env.throw(holding)
     rec["throw"] = {k: t.get(k) for k in ("ok", "fell", "path", "pack_pct")}
     res_ = t.get("res") if isinstance(t.get("res"), dict) else {}
+    rec["throw"]["quality"] = res_.get("quality")                                  # "weak" / "rolled": the lob did not swing the body like one (scripted_skill.lob_quality); a miss after it is a failed throw, not evidence about the settings
+    if rec["throw"]["quality"] in ("weak", "rolled"):
+        rec["bad_lob"] = True
     rec["throw"]["verdict"], rec["throw"]["pitch_dev"] = res_.get("verdict"), res_.get("max_pitch_dev")      # the lob's own tilt record (usual swing 27 deg; 48 to 54 is "tipped"; under 24 is weak, and 2026-12-04's 17 deg one never let go of the puck)
     prev_unreleased = bool(getattr(env, "not_released_last", False))
     env.not_released_last = False
@@ -1333,7 +1336,7 @@ def _attempt_once(env, rec: dict, holding: bool, say=print, persist=lambda state
             return "not_released", holding
         why = lineup_phase(env, rec, say, persist, announce, on_step)
         return why, True if why is None else holding
-    if last:
+    if last and not rec.get("bad_lob"):                                              # a weak or rolled lob that missed is not the round's last throw: he retrieves and throws again in its place
         rec["round_over"] = True                                                      # the last throw of the round was a miss: the round ends here, with no circle, no retrieval and no line-up for a throw that never comes (owner, 2026-12-04)
         say("the last throw of the round: no retrieval, the round ends here")
         persist()
@@ -1462,7 +1465,7 @@ def run_sequence(env, max_attempts: int = MAX_ATTEMPTS, say=print, save=None) ->
         if why:
             outcome = why
             break
-        repeat = bool(rec.get("not_released"))
+        repeat = bool(rec.get("not_released") or rec.get("bad_lob"))
     return {"outcome": outcome, "attempts": attempts}
 
 

@@ -74,3 +74,16 @@ def test_the_script_is_sent_once_more_when_not_taken_and_never_more_than_once():
     calls.clear()
     res, echoes, retried = scripted_skill.play_with_retry(lambda: calls.append(1) or ({"max_pitch_dev": 4.0}, []), say=said.append)
     assert len(calls) == 2 and retried is not None                                                 # still not taken: stops after the one retry
+
+
+def test_a_lob_that_did_not_swing_the_body_like_one_is_weak_or_rolled():
+    """Owner, 2026-12-04: 178 clean lob_soft throws swung the body 27.1 to 27.9 deg and rolled it 3.7 or less; the weak and rolled ones left the puck in the claw."""
+    from pi_pipeline.behavior.scripted_skill import lob_quality
+    assert lob_quality({"max_pitch_dev": 27.6, "max_roll_dev": 3.0}, "lob_soft", 1.0) is None
+    assert lob_quality({"max_pitch_dev": 9.4, "max_roll_dev": 22.5}, "lob_soft", 1.0) == "rolled"             # 2026-12-04 2:35 PM: the puck never let go
+    assert lob_quality({"max_pitch_dev": 17.4, "max_roll_dev": 4.0}, "lob_soft", 1.0) == "weak"               # 2026-12-04 10:28 AM
+    assert lob_quality({"max_pitch_dev": 27.4, "max_roll_dev": 24.6}, "lob_soft", 1.0) == "rolled"
+    assert lob_quality({"max_pitch_dev": 50.9, "max_roll_dev": 3.6}, "lob_soft", 1.0) is None                 # a tipped lob keeps its own verdict
+    assert lob_quality({"max_pitch_dev": 179.0, "max_roll_dev": 80.0, "fell": True}, "lob_soft", 1.0) is None  # a fall is its own result
+    assert lob_quality({"max_pitch_dev": 9.4, "max_roll_dev": 3.0}, "lob_soft", 0.5) is None                  # only a full-strength lob has the usual swing
+    assert lob_quality({"max_pitch_dev": 9.4, "max_roll_dev": 3.0}, "pick_then_toss", 1.0) is None

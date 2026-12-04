@@ -46,6 +46,16 @@ def test_a_fall_a_dead_battery_and_a_missing_picture_are_handled_as_the_ball_goa
     assert "not_released" in basket.BasketGoal.ends_session
 
 
+def test_a_weak_or_rolled_lob_that_missed_is_not_counted_but_a_make_still_is():
+    """Owner, 2026-12-04: a weak or rolled lob is a failed throw and says nothing about the aim settings."""
+    a, s = basket.BasketGoal(), basket.BasketGoal().base_settings()
+    weak = {"bad_lob": True, "throw": {"ok": True, "quality": "weak", "pitch_dev": 9.4}, "after": {"code": "missed"}, "retrieval": {"outcome": "retrieved"}}
+    o = a.score(result(weak, None), s)
+    assert o.counted is False and o.code == "aborted" and "weak" in o.text and "9.4" in o.text
+    assert a.score(result(weak, "made"), s).counted is True                                         # a lob that went in is still a make
+    assert a.score(result(weak, "fell"), s).code == "fell"
+
+
 def test_a_miss_is_called_short_long_left_or_right_from_where_the_puck_lay():
     f = lambda p, b: basket.miss_code({"puck": p, "basket": b})                          # noqa: E731
     assert f((10.0, 0.0), (16.0, 0.0)) == "missed_short" and f((22.0, 0.0), (16.0, 0.0)) == "missed_long"
