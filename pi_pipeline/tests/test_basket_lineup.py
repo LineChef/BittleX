@@ -350,7 +350,8 @@ def test_after_a_back_up_that_loses_the_tub_he_steps_forward_for_a_closer_look_b
     look = bl.next_action(None, st)
     assert look.kind == "forward" and "closer" in look.why
     assert bl.MIN_STEP_IN <= look.value <= bl.FWD_STEP_MAX_IN and look.value <= 0.5 * back.value + 1e-9 or look.value == bl.MIN_STEP_IN
-    assert bl.next_action(None, st).kind == "scan"                           # still not seen after the closer look: the search begins
+    assert [bl.next_action(None, st).kind for _ in range(2)] == ["look", "look"]      # the tub was dead ahead: two looks in place (a finder miss) before any turn
+    assert bl.next_action(None, st).kind == "scan"                           # still not seen after the closer look and the looks: the search begins
     assert bl.next_action(None, st).kind in ("scan", "arc")
 
 
@@ -362,13 +363,13 @@ def test_the_closer_look_is_taken_once_for_each_loss_and_at_most_twice_a_line_up
         kinds.append(bl.next_action(None, st).kind)                          # lost: the closer look ...
         bl.next_action(_R(9.0), st)                                          # ... which finds it again, too close: back up again
         st.scan_steps = 0
-    assert kinds == ["forward", "forward", "scan"]                           # then the search, never an endless back and forth
+    assert kinds == ["forward", "forward", "look"]                           # then the looks in place and the search, never an endless back and forth
     fresh = bl.LineupState()
     assert bl.next_action(None, fresh).kind == "scan"                        # no back-up before: the search as always
 
 
 def test_a_line_up_that_loses_the_tub_after_a_back_up_walks_forward_first_then_searches():
-    reads = iter([_R(9.0), None, None, None, _R(16.0), _R(16.0)])             # the far first sighting is read twice
+    reads = iter([_R(9.0), None, None, None, None, _R(16.0), _R(16.0)])             # the far first sighting is read twice
     moves = []
 
     class M:
@@ -448,3 +449,33 @@ def test_a_far_first_sighting_needs_a_second_picture_that_agrees():
     m.moves = []
     out = bl.lineup(lambda: next(near), m, say=lambda s: None, max_steps=2)
     assert out["first_sights"] == [], out["first_sights"]                                          # a near reading is acted on at once
+
+
+def test_a_tub_that_was_dead_ahead_and_reads_as_not_in_view_after_a_back_up_is_looked_for_in_place_before_he_turns_away():
+    """2026-12-04: the tub was centred and in plain view, the finder missed it in one picture after each of three back-ups, and he spun 160 degrees away on three blind scans."""
+    st = bl.LineupState()
+    st.recoveries = bl.RECOVER_MAX                                            # the closer looks are used up
+    back = bl.next_action(_R(9.0), st)
+    assert back.kind == "back"
+    assert [bl.next_action(None, st).kind for _ in range(bl.RELOOK_MAX)] == ["look"] * bl.RELOOK_MAX
+    assert bl.next_action(None, st).kind == "scan"
+    st2 = bl.LineupState()
+    st2.recoveries = bl.RECOVER_MAX
+    bl.next_action(_R(9.0, bearing_deg=bl.RELOOK_BEARING_DEG + 5), st2)                 # the tub was well off to one side: it may have left the picture, so no looks in place
+    assert bl.next_action(None, st2).kind == "scan"
+    reads = iter([_R(9.0), None, None, _R(16.0), _R(16.0)])
+    moves = []
+
+    class M:
+        def _do(self, name, v):
+            moves.append(name)
+            return "ok"
+        def back(self, v): return self._do("back", v)
+        def forward(self, v): return self._do("forward", v)
+        def scan(self, v): return self._do("scan", v)
+        def pivot(self, v): return self._do("pivot", v)
+        def nudge(self, v): return self._do("nudge", v)
+        def arc(self, v): return self._do("arc", v)
+    out = bl.lineup(lambda: next(reads), M(), say=lambda s: None)
+    assert moves[:2] == ["back", "forward"] and "scan" not in moves[:3]       # a look is not a move
+    assert any(s["action"] == "look" for s in out["steps"])

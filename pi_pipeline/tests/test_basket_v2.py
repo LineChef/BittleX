@@ -185,14 +185,26 @@ def test_the_learned_standoff_is_in_the_tub_readings_inches_and_takes_effect():
     assert bl.TARGET_IN == 15.0                                                 # put back after the attempt
 
 
-def test_the_back_off_is_only_as_long_as_the_turn_needs_and_the_pick_tolerance_is_22_px():
+def test_the_back_off_is_only_as_long_as_the_turn_needs_and_the_pick_window_is_30_left_and_10_right():
     nxt = br._next_retrieval_action
     off = puck_close.PICK_COL + 30
     assert abs(nxt(_puck(2.9, x=off), None, br.RState()).value - 1.1) < 1e-9          # 2.9 inches out: 1.1 inches puts it past NEAR_IN, where a turn is allowed
     assert abs(nxt(_puck(1.3, x=off), None, br.RState()).value - 2.7) < 1e-9
     assert nxt(_puck(0.2, x=off), None, br.RState()).value == br.REALIGN_BACK_IN      # never longer than before
-    assert nxt(_puck(2.9, x=puck_close.PICK_COL + 21), None, br.RState()).value != 0 and nxt(_puck(0.4, x=puck_close.PICK_COL + 22), None, br.RState()).kind == "pick"
-    assert nxt(_puck(0.4, x=puck_close.PICK_COL + 23), None, br.RState()).kind == "back"
+    col = puck_close.PICK_COL
+    assert nxt(_puck(0.4, x=col + br.PICK_COL_TOL_RIGHT_PX), None, br.RState()).kind == "pick" and nxt(_puck(0.4, x=col - br.PICK_COL_TOL_LEFT_PX), None, br.RState()).kind == "pick"
+    assert nxt(_puck(0.4, x=col + br.PICK_COL_TOL_RIGHT_PX + 1), None, br.RState()).kind == "back"      # right of the column the claw tip pushes it away: 2 of 5 held at 8 to 23 px right, 17 of 19 from 30 left to 7 right
+    assert nxt(_puck(0.4, x=col - br.PICK_COL_TOL_LEFT_PX - 1), None, br.RState()).kind == "back"
+
+
+def test_each_back_off_after_the_first_widens_the_pick_window_so_the_loop_ends():
+    nxt = br._next_retrieval_action
+    col = puck_close.PICK_COL
+    st = br.RState()
+    assert nxt(_puck(0.4, x=col + 33), None, st).kind == "back" and st.realigns == 1       # the first back-off: the window is as set
+    assert nxt(_puck(0.4, x=col + 18), None, st).kind == "back" and st.realigns == 2        # +18 is outside the plain window (10) ...
+    assert nxt(_puck(0.4, x=col + 18), None, st).kind == "pick"                            # ... and inside it once one more back-off has widened it by 8
+    assert br.pick_col_ok(-38, st) and not br.pick_col_ok(-39, st)
 
 
 def test_a_puck_only_the_side_finder_reads_is_pivoted_toward_not_backed_away_from():

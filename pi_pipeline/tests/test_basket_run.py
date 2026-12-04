@@ -1174,3 +1174,48 @@ def test_one_throw_ends_the_run_right_after_the_first_throw():
     a = r["attempts"][0]
     assert r["outcome"] == "one_throw" and len(r["attempts"]) == 1 and env.thrown == [False]
     assert "retrieval" not in a and "confirm" not in a and "after" not in a
+
+
+def _jaw_env(base, stuck_throws):
+    """An Env whose jaw picture shows the puck held after the throws listed in `stuck_throws` (1-based): the lob let go of nothing."""
+    from pi_pipeline.vision.puck_close import CloseReading, PICK_COL
+
+    class E(base):
+        def close_reading(self):
+            return CloseReading(59, 72, 211, PICK_COL) if len(self.thrown) in stuck_throws else CloseReading(17, 61, 211, PICK_COL)
+    return E
+
+
+def test_a_throw_that_leaves_the_puck_in_the_claw_is_not_a_miss_he_lines_up_and_throws_it_again():
+    """2026-12-04 10:28: the lob let go of nothing; he circled the tub twice looking for a puck he was holding and the session ended puck not found."""
+    env = _jaw_env(Env, (1,))([ok(), ok()], puck_after=[None, "in"])
+    r = br.run_sequence(env, say=lambda s: None)
+    a = r["attempts"][0]
+    assert a["not_released"] is True and "circle" not in a and "retrieval" not in a and env.picks == 0
+    assert a["lineup"]["outcome"] == "aligned"                                                        # lined up again for the second throw
+    assert env.thrown == [False, True] and r["outcome"] == "made"
+
+
+def test_two_throws_in_a_row_that_keep_the_puck_end_the_session_at_rest():
+    class E(_jaw_env(Env, (1, 2))):
+        lies = 0
+
+        def lie_down(self):
+            E.lies += 1
+    env = E([ok(), ok()], puck_after=[None, None])
+    r = br.run_sequence(env, say=lambda s: None)
+    assert r["outcome"] == "not_released" and len(r["attempts"]) == 2 and env.thrown == [False, True] and E.lies == 1
+
+
+def test_an_empty_jaw_after_the_throw_changes_nothing_and_takes_at_most_one_extra_picture():
+    env = _jaw_env(Env, ())([ok(), ok()], puck_after=["behind", "in"])
+    r = br.run_sequence(env, say=lambda s: None)
+    a = r["attempts"][0]
+    assert "not_released" not in a and a["circle"]["outcome"] == "found" and r["outcome"] == "made"
+    assert br.throw_released(Env([], [])) is True                                                      # an env with no jaw reading (a mock) is never held up by the check
+
+
+def test_the_throw_record_keeps_the_lobs_tilt_swing_and_verdict():
+    env = Env([ok(res={"verdict": "tipped", "max_pitch_dev": 50.4})], puck_after=["in"])
+    r = br.run_sequence(env, say=lambda s: None)
+    assert r["attempts"][0]["throw"]["verdict"] == "tipped" and r["attempts"][0]["throw"]["pitch_dev"] == 50.4

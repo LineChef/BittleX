@@ -39,8 +39,11 @@ def test_a_make_is_the_only_success_and_a_retrieved_miss_earns_a_full_point():
 def test_a_fall_a_dead_battery_and_a_missing_picture_are_handled_as_the_ball_goal_does():
     a, s = basket.BasketGoal(), basket.BasketGoal().base_settings()
     assert a.score(result({}, "fell"), s).code == "fell"
-    for ended in ("battery", "no_picture", "throw_failed", "stopped"):
+    for ended in ("battery", "no_picture", "throw_failed", "stopped", "not_released"):
         assert a.score(result({}, ended), s).counted is False
+    held = a.score(result({"not_released": True, "throw": {"ok": True}}, None), s)                # the puck stayed in the claw and he lined up to throw it again: the throw says nothing about the settings
+    assert held.counted is False and held.code == "aborted" and "claw" in held.text
+    assert "not_released" in basket.BasketGoal.ends_session
 
 
 def test_a_miss_is_called_short_long_left_or_right_from_where_the_puck_lay():

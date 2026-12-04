@@ -136,8 +136,9 @@ class RState:
     over: dict = field(default_factory=lambda: {"lost_after_forward": 0, "lost_after_turn": 0, "refound_after_back": 0, "pick_missed_puck_seen": 0})   # the overshoot count (owner, 2026-11-27: "keep track of how many times we overshoot")
     over_events: list = field(default_factory=list)
     log: list = field(default_factory=list)
-    last_centred: bool = False       # (v2) the last reading had the puck within PICK_COL_TOL_PX of the pick column
+    last_centred: bool = False       # (v2) the last reading had the puck inside the pick window (`pick_col_ok`)
     picks_blind: int = 0             # (v2) picks made for a centred puck that went out of view at the claw
+    realigns: int = 0                # (v2) back-offs to line up again for a puck near the claw but off the pick column (each widens the pick window: REALIGN_WIDEN_PX)
     side_turns: int = 0              # (v2) pivots toward a puck the floor finder lost but the side finder reads cut off by the picture's edge
 
 
@@ -163,7 +164,7 @@ def next_retrieval_action(puck, basket, st: RState) -> RAction:
 # Approach version 2 (2026-11-28, plan item 3), from that morning's measurements. pickF picked the puck 3 of 3 times at 0 and at 1 inch past the floor line (its base at row 183 or lower in the claw-down picture), 2 of 3 at 1.5, 0 of 3 at 2 (each miss
 # pushed it farther), and at 1 inch with half an inch to the side most of the time, never with 1 inch (the claw tip pushed it away). The forward walk moves about 1 inch in 0.4 s and 2.8 to 7 in 0.6 s; small turns creep him 0.6 to 3 inches forward;
 # back-ups curve him (the puck ends 3 to 12 degrees to his right). The puck's distance near the claw now comes from the calibrated close table (puck_finder.near_distance: 1 inch reads 1.0, it read 3.2), so the old rule that backed away
-# from a puck 3 to 4.5 inches out, which pickF partly reaches, and the blind last walk are gone. Zones by the puck's distance: in REACH (pick when within PICK_COL_TOL_PX of the pick column, else back off to line up again); NEAR (0.4 s steps
+# from a puck 3 to 4.5 inches out, which pickF partly reaches, and the blind last walk are gone. Zones by the puck's distance: in REACH (pick when inside the pick window (`pick_col_ok`), else back off to line up again); NEAR (0.4 s steps
 # straight in, no turns: a turn there creeps onto the puck; off to the side, back off); MID (turn onto it, then a step that cannot overshoot: 0.6 s only with at least MID_BIG_STEP_MIN_IN left); beyond MID the old walk-up.
 # G2_RETRIEVAL_APPROACH=v1 brings back the decision before 2026-11-28.
 REACH_IN = 1.0                       # pick from here (row 183 or lower)
@@ -172,10 +173,17 @@ MID_IN = 10.0                        # inside this, line up and step in
 MID_ALIGN_DEG = 3.0                  # in MID the puck's bearing must be inside this before a step (on the made-up floor, retrieval_sim, 5 degrees left the puck about an inch to the side at the claw, so he backed off and lined up again over and over: 36 to 40 percent picked; 3 with PICK_COL_TOL_PX 18: 72 to 74)
 SMALL_STEP_IN = 1.0                  # the 0.4 s step's median (0.5 to 1.5)
 BIG_STEP_IN, MID_BIG_STEP_MIN_IN = 4.3, 7.5      # the 0.6 s step's median, and the least distance it is used from (it moved up to 7.0)
-PICK_COL_TOL_PX = 22                 # the puck's centre column within this of the pick column (puck_close.PICK_COL) to pick: about 0.9 inch at the spot (the reach test: half an inch, 10 px, held most of the time; an inch, 28 px, was pushed away). 18 until 2026-11-29: in the pick-up drill 13 of 15 back-offs were at 21 to 42 px, 6 of them at 21 to 26
+PICK_COL_TOL_LEFT_PX, PICK_COL_TOL_RIGHT_PX = 30, 10      # the pick window, from 108 logged picks (2026-12-04): a puck from 30 px left to 7 px right of the pick column was held 17 of 19 times, from 8 to 23 px right only 2 of 5 (a puck right of the column is pushed away by the claw tip: attempt 89's pick at +19 px sent it 5 inches off); the window was 22 px each side
+REALIGN_WIDEN_PX = 8                 # each back-off after the first widens both sides of the window by this much, so a puck that keeps arriving 20 to 50 px off after the short steps does not send him round the back-off loop six times (2026-12-04: 6 back-offs, about 2.5 minutes, 29 retrieval steps)
 REALIGN_BACK_IN = 3.1                # a near puck off to the side: back off at most this much (1 s) and line up from MID
 REALIGN_BACK_MIN_IN, REALIGN_PAST_NEAR_IN = 1.0, 1.0     # the back-off ends this far past NEAR_IN (a turn is allowed there), at least REALIGN_BACK_MIN_IN: from 2.9 inches out 1 inch is enough, from 1.3 about 2.7 (it was always 3.1; 2026-11-29)
 SIDE_TURNS_MAX = 3                   # pivots toward a puck seen only by the side finder, per retrieval
+
+
+def pick_col_ok(col_err: float, st: RState | None = None) -> bool:
+    """Is a puck this many pixels right (+) of the pick column close enough to pick? The window is PICK_COL_TOL_LEFT_PX to the left and PICK_COL_TOL_RIGHT_PX to the right, each widened by REALIGN_WIDEN_PX for every back-off after the first in this retrieval."""
+    widen = REALIGN_WIDEN_PX * max(0, (st.realigns if st is not None else 0) - 1)
+    return -(PICK_COL_TOL_LEFT_PX + widen) <= col_err <= PICK_COL_TOL_RIGHT_PX + widen
 
 
 def approach_version() -> str:
@@ -221,7 +229,7 @@ def _next_retrieval_action_v2(puck, basket, st: RState) -> RAction:
     d, b = float(puck.claw_in), float(puck.bearing_deg)
     col_err = float(getattr(puck, "x", 120.0)) - puck_close.PICK_COL
     st.last_seen_in = d
-    st.last_centred = abs(col_err) <= PICK_COL_TOL_PX
+    st.last_centred = pick_col_ok(col_err, st)
     if abs(b) > MID_ALIGN_DEG:
         st.scan_dir = 1 if b > 0 else -1
     if d <= NEAR_IN or getattr(puck, "clipped", False):
@@ -229,6 +237,7 @@ def _next_retrieval_action_v2(puck, basket, st: RState) -> RAction:
             return RAction("pick", 0.0, f"the puck is {d:.1f} in out and {col_err:+.0f} px off the pick column: in reach, pick it up")
         if not st.last_centred:
             st.steps += 1
+            st.realigns += 1
             back_in = max(REALIGN_BACK_MIN_IN, min(REALIGN_BACK_IN, NEAR_IN + REALIGN_PAST_NEAR_IN - d))
             return RAction("back", back_in, f"the puck is {d:.1f} in out but {col_err:+.0f} px to the side: back off and line up again (a turn this close creeps onto it)")
         st.steps += 1
@@ -1144,6 +1153,21 @@ def find_tub_ahead(env, say=print, announce=None) -> tuple:
     return None, BLIND_BURSTS
 
 
+JAW_CHECK_PICTURES = 2           # pictures that must both show the puck in the claw to call a throw "not released" (a single read of a puck lying at the claw tip is not enough)
+
+
+def throw_released(env) -> bool:
+    """After the throw and the looks, standing with the claw down: has the puck left the claw? False only when `JAW_CHECK_PICTURES` quick pictures in a row all show the puck held (`puck_in_claw_now`). True for an env with no jaw reading (a mock).
+    2026-12-04 10:28: the lob let go of nothing (the puck sat in the claw in every picture after it), the circle search then went round the tub twice looking for it and the session ended \"puck not found\"."""
+    if not hasattr(env, "close_reading"):
+        return True
+    for _ in range(JAW_CHECK_PICTURES):
+        env.quick_basket()
+        if not puck_in_claw_now(env):
+            return True
+    return False
+
+
 def _rest(env, rec: dict) -> None:
     """Lay him down in rest once for this attempt (`rec["rested"]`): every way an attempt can end, other than a fall, ends with him lying, never standing about (owner, 2026-11-24: the legs sag after about 10 s and he fell on the next move). A fake environment without `lie_down` is left alone."""
     if rec.get("rested") or not hasattr(env, "lie_down"):
@@ -1240,6 +1264,10 @@ def _attempt_once(env, rec: dict, holding: bool, say=print, persist=lambda state
     sent_at = time.time()
     t = env.throw(holding)
     rec["throw"] = {k: t.get(k) for k in ("ok", "fell", "path", "pack_pct")}
+    res_ = t.get("res") if isinstance(t.get("res"), dict) else {}
+    rec["throw"]["verdict"], rec["throw"]["pitch_dev"] = res_.get("verdict"), res_.get("max_pitch_dev")      # the lob's own tilt record (usual swing 27 deg; 48 to 54 is "tipped"; under 24 is weak, and 2026-12-04's 17 deg one never let go of the puck)
+    prev_unreleased = bool(getattr(env, "not_released_last", False))
+    env.not_released_last = False
     rec["throw"]["after_retrieval"] = bool(rec.get("retrieval"))                  # a follow-up shot: the throw after a retrieval and a second line-up
     rec["throw"]["sent_at"] = round(sent_at, 1)                      # the owner's make/miss verdict belongs to the latest throw sent before it (goals/owner_verdict.py)
     if t.get("fell"):
@@ -1296,6 +1324,15 @@ def _attempt_once(env, rec: dict, holding: bool, say=print, persist=lambda state
     def on_step(log, rec=rec):
         rec["retrieval"] = {"outcome": "running", "steps": list(log)}
         persist()
+    if puck is None and not throw_released(env):
+        rec["not_released"] = True                                                   # the puck is still in the claw: the lob let go of nothing. Not a miss, nothing to fetch: line up again and throw it again (a second one in a row ends the session)
+        env.not_released_last = True
+        say("after the throw: the puck is still in the claw (the lob did not let go): lining up to throw it again")
+        if prev_unreleased:
+            _rest(env, rec)
+            return "not_released", holding
+        why = lineup_phase(env, rec, say, persist, announce, on_step)
+        return why, True if why is None else holding
     if puck is None:
         # Looked into the tub from close up and the puck is not in it, and not on the floor in view: search round the tub (owner, 2026-11-24)
         def on_circle(log, rec=rec):
@@ -1395,7 +1432,7 @@ def attempt_once(env, rec: dict, holding: bool, say=print, persist=lambda state=
 
 def run_sequence(env, max_attempts: int = MAX_ATTEMPTS, say=print, save=None) -> dict:
     """The attempts. Returns {"outcome": ..., "attempts": [...]}; the outcome says why it stopped: "made" (stop for the owner's reset), "max_attempts", "fell", "battery", "throw_failed", "circled_twice", "tub_lost", "no_basket",
-    "basket_not_found", "could_not_align", "puck_not_found", "could_not_reach_puck", "pick_failed" (older journal rows also carry "too_near_the_basket", which no longer ends a run)."""
+    "basket_not_found", "could_not_align", "puck_not_found", "not_released" (the puck stayed in the claw after two throws in a row), "could_not_reach_puck", "pick_failed" (older journal rows also carry "too_near_the_basket", which no longer ends a run)."""
     attempts: list = []
     holding = False
     outcome = "max_attempts"
