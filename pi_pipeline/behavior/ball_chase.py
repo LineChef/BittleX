@@ -1486,6 +1486,7 @@ class SerialRobot:
                 rec["floor"] = get_surface()
             except Exception:  # noqa: BLE001
                 rec["floor"] = None
+            self._last_sag_rec = rec                                     # the re-seat that answers this sag logs the same context beside its own trace
             path = os.path.expanduser(os.environ.get("G2_SAG_LOG", "~/.local/share/g2/sag_events.jsonl"))
             Path(path).parent.mkdir(parents=True, exist_ok=True)
             with open(path, "a") as fh:
@@ -1515,19 +1516,22 @@ class SerialRobot:
         if res is None:
             return None
         after = self._tilt(FINAL_TILT_S)
-        if self._already_fell(after):
-            return "fell"
+        over = after is not None and max(abs(after[0]), abs(after[1])) >= math.degrees(self._fall_rad)
         ev = {"at": time.strftime("%Y-%m-%d %H:%M:%S"), "before": [round(tilt[0], 1), round(tilt[1], 1)], "after": None if after is None else [round(after[0], 1), round(after[1], 1)], "peak_deg": res.get("peak_deg")}
         level = after is not None and max(abs(after[0]), abs(after[1])) <= STAND_LEVEL_DEG
-        log.warning("re-seated the legs without lying down: tilt %s -> %s (%s)", ev["before"], ev["after"], "level" if level else "still tilted: lying down")
-        try:
+        log.warning("re-seated the legs without lying down: tilt %s -> %s (%s)", ev["before"], ev["after"], "fell" if over else "level" if level else "still tilted: lying down")
+        try:                                                                        # every re-seat is logged in full, the ones that tipped him over too (2026-12-04: 4 of 11 flipped, and the 7 that held kept only a thinned trace, so they could not be compared)
             from . import liedown_log
             path = liedown_log.log_path()
             if path:
+                ctx = {k: v for k, v in (getattr(self, "_last_sag_rec", None) or {}).items() if k not in ("at", "pitch", "roll")}
                 with open(path, "a") as fh:
-                    fh.write(json.dumps({**ev, "why": "reseat", "level": level, "trace": res.get("trace")}) + "\n")
+                    fh.write(json.dumps({**ev, "why": "reseat", "level": level, "outcome": "fell" if over else "level" if level else "still_tilted", "trace": res.get("trace"), "trace_full": res.get("trace_full"),
+                                         "gravity_tilt": res.get("gravity_tilt"), "echo": res.get("echo"), "context": ctx}) + "\n")
         except Exception:  # noqa: BLE001
             log.debug("re-seat log failed", exc_info=True)
+        if self._already_fell(after):
+            return "fell"
         if level:
             self._stood_at, self._stand_tilt = self._clock(), after
             return "ok"

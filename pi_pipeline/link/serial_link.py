@@ -845,6 +845,8 @@ class SerialLink:
                 except Exception:  # noqa: BLE001
                     log.debug("re-seat fall record failed", exc_info=True)
             summary["echo"] = {k: heard[k] for k in ("k_at", "ended", "silent_s", "interrupted")}
+            summary["trace_full"] = [[t_, p_, r_] for t_, p_, r_ in heard["trace"]]                 # every IMU frame of the move (the summary's trace keeps one in 0.5 s): the re-seats are compared frame by frame
+            summary["gravity_tilt"] = [list(g) for g in heard.get("gravity_tilt", [])]
             self.last_motion_command, self._last_motion_t = "kbalance", time.monotonic()
             motion_events.write("reseat", peak_deg=summary["peak_deg"], frames=len(trace), echo=summary["echo"])
             log.info("legs re-seated without lying down (peak tilt %s deg)", summary["peak_deg"])

@@ -178,3 +178,16 @@ def test_the_lie_down_line_carries_the_tilt_read_during_the_eased_move(tmp_path,
     r._lk.last_rest_eased = {"peak_deg": 80.0, "trace": [[0.0, 1.0, -23.0], [1.0, 2.0, -80.0]]}
     rec = LL.trace(r, "eased")
     assert rec["during"]["peak_deg"] == 80.0 and r._lk.last_rest_eased is None
+
+
+def test_every_reseat_is_logged_in_full_including_the_one_that_tipped_him_over(tmp_path, monkeypatch):
+    """2026-12-04: 4 of 11 re-seats flipped him and the 7 that held kept only a thinned trace; each is now logged with every IMU frame, the sag's own context and its outcome."""
+    monkeypatch.setattr(bc, "SAG_RESEAT", True)
+    full = [[0.0, 1.0, -23.0], [0.4, 3.0, -40.0], [0.8, 150.0, -120.0]]
+    r = _sag_robot(tmp_path, monkeypatch, {"trace": full[:1], "trace_full": full, "gravity_tilt": [[0.0, 23.0], [0.8, 120.0]], "peak_deg": 150.0, "echo": {"ended": "echo", "silent_s": 3.1}}, [(150.0, -120.0)])
+    r._last_sag_rec = None
+    r._log_sag((1.0, -23.0))                                                              # the sag's own line, whose context the re-seat line carries
+    assert r.recover_sag((1.0, -23.0)) == "fell"
+    line = _lines(tmp_path)[0]
+    assert line["why"] == "reseat" and line["outcome"] == "fell" and line["trace_full"] == full and line["gravity_tilt"][-1] == [0.8, 120.0]
+    assert "since_stand_s" in line["context"] and "pack_v" in line["context"] and line["echo"]["silent_s"] == 3.1
