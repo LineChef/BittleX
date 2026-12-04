@@ -53,6 +53,8 @@ def _isolate_diag_logs(tmp_path, monkeypatch):
     may start a real `diag` session -- redirect it to a per-test tmp dir so the
     suite never writes to the developer's actual ~/g2_logs."""
     monkeypatch.setenv("G2_LOG_DIR", str(tmp_path / "g2_logs"))
+    monkeypatch.setenv("G2_SAG_LOG", str(tmp_path / "sag_events.jsonl"))          # the sag and idle-stand logs (gait/sag_log.py) never reach the developer's real files
+    monkeypatch.setenv("G2_STAND_EPISODE_LOG", str(tmp_path / "stand_episodes.jsonl"))
     monkeypatch.setenv("G2_FALL_DIR", str(tmp_path / "falls"))                 # a test that makes a fall record (the stand guard's, the throw's, the stand-up's) never writes into the real falls folder
 
 

@@ -435,3 +435,49 @@ def test_a_fall_the_guard_sees_is_latched_on_the_link():
         link.queue = [imu_line(roll, 3.0)]
         g.tick()
     assert len(whys) == 1 and "stand guard" in whys[0]
+
+
+# ---- sag data (owner, 2026-12-04): every idle stand is logged, sag or not, and a sag line carries the guard's own context
+
+def _read_jsonl(path):
+    import json
+    import os
+    return [json.loads(x) for x in open(path)] if os.path.exists(path) else []
+
+
+def test_an_idle_stand_that_held_is_logged_when_the_next_command_ends_it(monkeypatch):
+    from pi_pipeline.gait import sag_log
+    link, clock = FakeLink(), Clock()
+    link.last_motion_command = "kpickF"
+    g = StandGuard(link, guard=True, balance_off_idle=False, clock=clock, on_sag=lambda r, p: None, is_standing=lambda: True)
+    g.note_activity()
+    for _ in range(50):                                                    # 10 s standing at pitch -2: the legs hold
+        clock.t += 0.2
+        link.queue = [imu_line(1.0, -2.0)]
+        g.tick()
+    g.note_activity()                                                      # the next command ends the stand
+    rows = _read_jsonl(sag_log.episode_path())
+    assert len(rows) == 1 and rows[0]["sag"] is False and 9.5 <= rows[0]["idle_s"] <= 10.5 and rows[0]["started_by"] == "kpickF" and rows[0]["dev_max_deg"] < 1.0
+    assert _read_jsonl(sag_log.sag_path()) == []                           # no sag, no sag line
+
+
+def test_a_stand_that_sagged_is_logged_as_an_episode_and_as_a_sag_line_with_the_tilt_trace_leading_up_to_it(monkeypatch):
+    from pi_pipeline.gait import sag_log
+    link = FakeLink()
+    link.last_motion_command = "kpickF"
+    g, calls = sag_run(lambda s: -2.0 if s < 7.0 else -20.0)
+    sags = _read_jsonl(sag_log.sag_path())
+    assert len(sags) >= 1 and sags[0]["source"] == "stand_guard_idle" and sags[0]["pitch"] == -20.0 and sags[0]["ref_roll_pitch"][1] == -2.0
+    assert sags[0]["since_s"] >= 7.0 and sags[0]["trace"] and sags[0]["trace"][0][0] < 0                 # seconds before the sag: negative
+    g.note_activity()                                                      # the recovery's first command closes the episode
+    eps = _read_jsonl(sag_log.episode_path())
+    assert eps and eps[-1]["sag"] is True and eps[-1]["dev_max_deg"] >= 15.0
+
+
+def test_a_short_stand_or_one_that_was_not_standing_is_not_an_episode():
+    from pi_pipeline.gait import sag_log
+    g, _ = sag_run(lambda s: -2.0, seconds=2.0)
+    g.note_activity()
+    g2, _ = sag_run(lambda s: -2.0, standing=False)
+    g2.note_activity()
+    assert _read_jsonl(sag_log.episode_path()) == []

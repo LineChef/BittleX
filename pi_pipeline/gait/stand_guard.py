@@ -28,6 +28,7 @@ import time
 from collections import deque
 
 from ..body import FALL_DEG, FALL_HOLD_S, FALL_REARM_DEG, SILENT_END_S
+from . import sag_log
 from .imu_parse import parse_imu_line
 
 log = logging.getLogger("g2.stand_guard")
@@ -128,6 +129,7 @@ class StandGuard:
         self._sag_checked_at = -1e9
         self._sag_running = False
         self.sags = 0
+        self._ep: dict | None = None              # the idle stand being watched (sag_log.stand_episodes): opened by each command, closed by the next one
         # Sagging legs WHILE WALKING (2026-11-10 roam: both back legs gave way and he stopped walking, and the stand check never ran because it needs 5 s with no command). `is_walking()` says a firmware
         # gait is the last move; the tilt a few seconds into the walk is the reference, a later median that is `walk_sag_deg` away from it is a sag. Off unless `is_walking` is given.
         self._is_walking, self._walk_sag_deg = is_walking, walk_sag_deg
@@ -180,6 +182,7 @@ class StandGuard:
         self._sag_checked_at = now
         self.sags += 1
         self._sag_running = True
+        self._log_guard_sag("stand_guard_walk", now, roll, pitch, self._walk_ref, since)
         log.warning("legs sagged while walking (roll %+.0f pitch %+.0f deg; walked at roll %+.0f pitch %+.0f): stop, attention pose, stand up again", roll, pitch, self._walk_ref[0], self._walk_ref[1])
 
         def work():
@@ -194,10 +197,55 @@ class StandGuard:
         threading.Thread(target=work, name="walk-sag-recovery", daemon=True).start()
 
     def note_activity(self) -> None:
+        self._close_episode(self._clock())
         self._quiet_until = self._clock() + self._quiet_s
         self._active_at = self._clock()
         self._ref = None
         self._det.reset()
+        self._ep = {"t0": self._active_at, "wall": time.time(), "started_by": None, "standing": False, "dev_max": 0.0, "sags0": self.sags, "ref": None}
+
+    def _track_episode(self, now: float, roll: float, pitch: float) -> None:
+        """One IMU frame of the open idle stand: who started it, whether he is standing, and the largest tilt change from how he stood a few seconds in (or from level, with no reference yet)."""
+        ep = self._ep
+        if ep is None:
+            return
+        if ep["started_by"] is None:
+            ep["started_by"] = (getattr(self._link, "last_motion_command", None) or "").strip() or None
+        try:
+            if self._is_standing():
+                ep["standing"] = True
+        except Exception:  # noqa: BLE001
+            pass
+        if now - ep["t0"] >= 3.0 and self._ref is not None:                 # only once the reference (how he stood a few seconds in) exists
+            if ep["ref"] is None:
+                ep["ref"] = list(self._ref)
+            ep["dev_max"] = max(ep["dev_max"], abs(roll - self._ref[0]), abs(pitch - self._ref[1]))
+
+    def _close_episode(self, now: float) -> None:
+        """The idle stand ended (the next command): one line in stand_episodes.jsonl, sag or not. Never raises."""
+        ep, self._ep = self._ep, None
+        try:
+            if not ep or not self._guard or not ep["standing"]:
+                return
+            idle = now - ep["t0"]
+            if idle < sag_log.EPISODE_MIN_S:
+                return
+            rows = [x for x in self._hist if x[0] >= now - 1.5]
+            end = self._median_tilt(rows)
+            sag_log.write_episode({"at": time.strftime("%Y-%m-%d %H:%M:%S", time.localtime(ep["wall"])), "idle_s": round(idle, 1), "started_by": ep["started_by"],
+                                   "ref_roll_pitch": None if ep["ref"] is None else [round(v, 1) for v in ep["ref"]], "end_roll_pitch": None if end is None else [round(v, 1) for v in end],
+                                   "dev_max_deg": round(ep["dev_max"], 1), "sag": self.sags > ep["sags0"], "pack_v": sag_log.pack_volts(), "frames": len(self._hist)})
+        except Exception:  # noqa: BLE001
+            log.debug("stand episode log failed", exc_info=True)
+
+    def _log_guard_sag(self, source: str, now: float, roll: float, pitch: float, ref, since: float) -> None:
+        """A sag the guard noticed, with what only the guard knows: the tilt trace leading up to it, the reference tilt, the seconds since the last command / the start of the walk."""
+        try:
+            sag_log.write_sag({"at": sag_log.stamp(), "source": source, "pitch": round(pitch, 1), "roll": round(roll, 1), "ref_roll_pitch": None if ref is None else [round(v, 1) for v in ref],
+                               "since_s": round(since, 1), "started_by": (getattr(self._link, "last_motion_command", None) or "").strip() or None,
+                               "pack_v": sag_log.pack_volts(), "trace": sag_log.thin(self._hist, now)})
+        except Exception:  # noqa: BLE001
+            log.debug("guard sag log failed", exc_info=True)
 
     @staticmethod
     def _median_tilt(rows):
@@ -229,6 +277,7 @@ class StandGuard:
             return
         self.sags += 1
         self._sag_running = True
+        self._log_guard_sag("stand_guard_idle", now, roll, pitch, self._ref, since)
         log.warning("standing legs have sagged (roll %+.0f pitch %+.0f deg, %s): attention pose, then stand up again", roll, pitch,
                     "level" if self._ref is None else f"stood at roll {self._ref[0]:+.0f} pitch {self._ref[1]:+.0f}")
 
@@ -381,6 +430,7 @@ class StandGuard:
             r = parse_imu_line(line)
             if r is not None:
                 self._hist.append((now, math.degrees(r[0]), math.degrees(r[1])))
+                self._track_episode(now, math.degrees(r[0]), math.degrees(r[1]))
                 if self._rec is not None:
                     self._rec.feed(now, line)
         if self._on_fall is not None:

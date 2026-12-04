@@ -26,6 +26,7 @@ import json
 import logging
 import math
 import os
+import sys
 import random
 import time
 from dataclasses import dataclass, field
@@ -1473,7 +1474,7 @@ class SerialRobot:
         try:
             now = self._clock()
             work = lambda w: round(sum(d for t, d in self._work if now - t <= w), 1)  # noqa: E731
-            rec = {"at": time.strftime("%Y-%m-%d %H:%M:%S"), "pitch": None if tilt is None else round(tilt[0], 1), "roll": None if tilt is None else round(tilt[1], 1),
+            rec = {"at": time.strftime("%Y-%m-%d %H:%M:%S"), "source": "recover_sag", "pitch": None if tilt is None else round(tilt[0], 1), "roll": None if tilt is None else round(tilt[1], 1),
                    "since_stand_s": None if self._stood_at is None else round(now - self._stood_at, 1), "since_move_s": None if self._moved_at is None else round(now - self._moved_at, 1),
                    "last_move": self.last_move_token, "gait_s_60": work(60.0), "gait_s_180": work(180.0), "arm": list(self._claw), "posture": self.posture, "pack_v": _last_pack_volts()}
             try:
@@ -1486,11 +1487,18 @@ class SerialRobot:
                 rec["floor"] = get_surface()
             except Exception:  # noqa: BLE001
                 rec["floor"] = None
+            try:                                                         # (2026-12-04) what came before and where the check was called from: the link knows the last command whichever robot object asks
+                lk = self._lk
+                lt = getattr(lk, "_last_motion_t", None)
+                rec["last_command"] = (getattr(lk, "last_motion_command", None) or "").strip() or None
+                rec["since_last_command_s"] = None if lt is None else round(time.monotonic() - lt, 1)
+                rec["stand_tilt"] = None if self._stand_tilt is None else [round(self._stand_tilt[0], 1), round(self._stand_tilt[1], 1)]     # (pitch, roll) right after the last good stand-up
+                rec["caller"] = sys._getframe(2).f_code.co_name           # who called recover_sag: the move gate, the final tilt check, the pivot lean check, the stand guard's recovery
+            except Exception:  # noqa: BLE001
+                pass
             self._last_sag_rec = rec                                     # the re-seat that answers this sag logs the same context beside its own trace
-            path = os.path.expanduser(os.environ.get("G2_SAG_LOG", "~/.local/share/g2/sag_events.jsonl"))
-            Path(path).parent.mkdir(parents=True, exist_ok=True)
-            with open(path, "a") as fh:
-                fh.write(json.dumps(rec) + "\n")
+            from ..gait import sag_log
+            sag_log.write_sag(rec)
             log.info("sag event: %s", rec)
         except Exception:  # noqa: BLE001
             log.debug("sag log failed", exc_info=True)
