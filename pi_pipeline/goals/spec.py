@@ -108,7 +108,7 @@ BUILTIN = {
     "ball_punt": Goal("ball_punt", "Punt the ball", "ball_punt", attempts=10, minutes=20.0, min_pack_pct=30, target_successes=None,
                       start_words=("ball goal", "punt goal", "start the ball goal", "start the punt goal", "goal attempt", "start a goal attempt"),
                       needs_attachment="arm", practice_words=("ball", "punt", "punting", "the ball", "the punt"), practice_say="punting the ball"),
-    "basket": Goal("basket", "Throw the puck into the basket", "basket", attempts=10, minutes=20.0, min_pack_pct=30, target_successes=1,
+    "basket": Goal("basket", "Throw the puck into the basket", "basket", attempts=3, minutes=15.0, min_pack_pct=30, target_successes=1,
                    start_words=("basket goal", "start the basket goal", "basket shot", "start the basket shot"),
                    needs_attachment="arm", practice_words=("basket", "the basket", "throwing", "shooting"), practice_say="throwing into the basket", auto_practice=False),
     "pickup": Goal("pickup", "Pick the puck up", "pickup", attempts=8, minutes=20.0, min_pack_pct=30, rest_between_s=1.0,
