@@ -12,6 +12,7 @@ only call it. This script fails when a mode builds its own.
     R6  a mode reading `settings.default_gait` to choose the walk instead of asking gait_mode.walk_choice()
     R8  a second claw follow: follow_loop( or LiveFollower( called anywhere but behavior/active_look.py (every mode that follows with the claw calls active_look.run_active_look with its own tracking method)
     R9  a turn skill picked outside link/opencat.turn_tokens(): `opencat.WALK_LEFT` / `WALK_RIGHT` in a mode file (every turn G2 makes uses the one choice, arc or pivot; steering while walking says `steering` on its line)
+    R10 a second stand hold: `hold_stand(` called anywhere but gait/stand_guard.py (the hold every mode gets through the one guard) and behavior/ball_chase.py (the rolled sag's first answer); the link defines it
     R7  a `MODE-SPECIFIC(...)` exception in the code that docs/specification/mode-exceptions.md does not list (the owner's explicit request, with the date)
   RATCHET (known today, listed in tools/mode_check_baseline.json; a NEW one is an error, fixing one means removing it from the baseline)
     R4  a mode file sends a stand / rest / attention command itself (send("kup" | "kbalance" | "kcalib" | "krest" | "d")) instead of calling the standard move
@@ -39,6 +40,8 @@ PICK_SEND = re.compile(r"""\bsend\(\s*["']kpickF["']""")
 STANDARD_HOMES = {"behavior/ball_chase.py", "behavior/claw_survey.py"}            # the standard moves live here (SerialRobot: stand_up, sit_down, stand_from_sit, rest)
 FOLLOW_HOMES = {"behavior/active_look.py", "behavior/live_follow.py"}                # the shared active look, and the module that defines the follow loop it uses
 FOLLOW_CALL = re.compile(r"\b(follow_loop|LiveFollower)\(")
+HOLD_HOMES = {"gait/stand_guard.py", "behavior/ball_chase.py", "link/serial_link.py", "link/locked.py"}     # the stand hold (owner, 2026-12-04): defined in the link, called by the guard and the sag recovery only
+HOLD_CALL = re.compile(r"\bhold_stand\(")
 TURN_SKILL = re.compile(r"\bopencat\.WALK_(LEFT|RIGHT)\b")
 LOOK_NAMES = re.compile(r"^\s*def\s+(run_claw_look|claw_scan|claw_look_sequence)\b", re.M)
 SEND_BODY = re.compile(r"""\b(?:send|_tx|_write_pose)\(\s*["'](kup|kbalance|kcalib|krest|d)["']""")
@@ -97,6 +100,8 @@ def violations() -> list[dict]:
                 continue                                                          # a registered exception is allowed on this line
             if rel not in FOLLOW_HOMES and FOLLOW_CALL.search(line) and not line.lstrip().startswith(("class ", "def ", "#")):
                 add("R8", n, "a second claw follow: every mode calls behavior/active_look.run_active_look with its own tracking method", True)
+            if rel not in HOLD_HOMES and HOLD_CALL.search(line) and not line.lstrip().startswith(("def ", "#")):
+                add("R10", n, "a second stand hold: every mode gets it from the one stand guard (gait/body_guards.install) and the sag recovery", True)
             if rel not in LOOK_HOME and LOOK_NAMES.match(line):
                 add("R1", n, "a second claw look: every mode calls claw_survey.run_claw_look (the ball chase's sequence)", True)
             for m in FALL_NUM.finditer(line):

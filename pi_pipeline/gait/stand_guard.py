@@ -98,7 +98,8 @@ class StandGuard:
                  reenable_after_s: float | None = None, max_reenable_s: float = 3600.0, on_fall=None, fall_deg: float = FALL_DEG,
                  clock=time.monotonic, sleep=time.sleep, poll_s: float = 0.2,
                  on_sag=None, is_standing=lambda: True, sag_after_s: float = 5.0, sag_deg: float = 10.0, sag_level_deg: float = 20.0, sag_every_s: float = 10.0,
-                 is_walking=None, walk_sag_deg: float = 12.0, resend_stale_s: float = 3.0, rest_on_fall: bool = True, on_silent=None, silent_end_s: float = SILENT_END_S):
+                 is_walking=None, walk_sag_deg: float = 12.0, resend_stale_s: float = 3.0, rest_on_fall: bool = True, on_silent=None, silent_end_s: float = SILENT_END_S,
+                 stand_hold_s: float | None = None, stand_hold_max_tilt_deg: float | None = None):
         self._link, self._is_busy = link, is_busy
         self._det = detector or WobbleDetector()
         self._balance_off_idle, self._guard = balance_off_idle, guard
@@ -145,6 +146,18 @@ class StandGuard:
         from . import fall_recorder
         self._rec = fall_recorder.FallRecorder(link, clock=clock) if fall_recorder.enabled() else None       # the IMU trace around every fall, one file each (gait/fall_recorder.py)
         self._rest_on_fall = rest_on_fall                  # a fall: gyro balance off and rest at once, so the board's own self-right (the fell-down sound and the legs repeating one motion) stops
+        # Holding a still stand (owner, 2026-12-04): the stand angles are sent again every `stand_hold_s` while he stands still (the link's `hold_stand` decides whether a move or a skill is too recent),
+        # never with the body already off level by more than `stand_hold_max_tilt_deg` (a sag that has begun is the sag recovery's, not a snap back). motion_feel.STAND_HOLD_S / STAND_HOLD_MAX_TILT_DEG.
+        self._hold_s, self._hold_max_tilt = stand_hold_s, stand_hold_max_tilt_deg
+        if self._hold_s is None or self._hold_max_tilt is None:
+            try:
+                from .. import motion_feel
+                self._hold_s = motion_feel.get("STAND_HOLD_S") if self._hold_s is None else self._hold_s
+                self._hold_max_tilt = motion_feel.get("STAND_HOLD_MAX_TILT_DEG") if self._hold_max_tilt is None else self._hold_max_tilt
+            except Exception:  # noqa: BLE001
+                self._hold_s, self._hold_max_tilt = self._hold_s or 0.0, self._hold_max_tilt or 8.0
+        self._last_hold = -1e9
+        self.holds = 0
 
     OFF_RESEND_S = 30.0
     FIRST_FRAME_RESEND_S = 3.0           # before the first frame: send `gP` again this often (the deaf-board verdict is at 20 s)
@@ -202,7 +215,7 @@ class StandGuard:
         self._active_at = self._clock()
         self._ref = None
         self._det.reset()
-        self._ep = {"t0": self._active_at, "wall": time.time(), "started_by": None, "standing": False, "dev_max": 0.0, "sags0": self.sags, "ref": None}
+        self._ep = {"t0": self._active_at, "wall": time.time(), "started_by": None, "standing": False, "dev_max": 0.0, "sags0": self.sags, "ref": None, "holds0": self.holds}
 
     def _track_episode(self, now: float, roll: float, pitch: float) -> None:
         """One IMU frame of the open idle stand: who started it, whether he is standing, and the largest tilt change from how he stood a few seconds in (or from level, with no reference yet)."""
@@ -234,7 +247,7 @@ class StandGuard:
             end = self._median_tilt(rows)
             sag_log.write_episode({"at": time.strftime("%Y-%m-%d %H:%M:%S", time.localtime(ep["wall"])), "idle_s": round(idle, 1), "started_by": ep["started_by"],
                                    "ref_roll_pitch": None if ep["ref"] is None else [round(v, 1) for v in ep["ref"]], "end_roll_pitch": None if end is None else [round(v, 1) for v in end],
-                                   "dev_max_deg": round(ep["dev_max"], 1), "sag": self.sags > ep["sags0"], "pack_v": sag_log.pack_volts(), "frames": len(self._hist)})
+                                   "dev_max_deg": round(ep["dev_max"], 1), "sag": self.sags > ep["sags0"], "holds": self.holds - ep.get("holds0", self.holds), "pack_v": sag_log.pack_volts(), "frames": len(self._hist)})
         except Exception:  # noqa: BLE001
             log.debug("stand episode log failed", exc_info=True)
 
@@ -290,6 +303,29 @@ class StandGuard:
                 self._sag_running = False
                 self.note_activity()                  # the recovery's own moves are not a stand to judge
         threading.Thread(target=work, name="sag-recovery", daemon=True).start()
+
+    def _hold_stand(self, now: float) -> None:
+        """Standing still: the stand angles again every `stand_hold_s` (the link's `hold_stand` refuses while a move, a skill or an eased move is recent or playing, and anywhere but the stand pose, so a gait,
+        a turn or a policy walk is never touched). It runs while a goal or a roam has the guard standing aside (`is_busy`): that is where he stands still between moves. Not while a sag recovery runs,
+        after a fall, or with the body more than `stand_hold_max_tilt` off level. Never raises."""
+        try:
+            if not self._hold_s or self._hold_s <= 0 or self._sag_running or self._fell or now - self._last_hold < self._hold_s:
+                return
+            fn = getattr(self._link, "hold_stand", None)
+            if not callable(fn) or not self._is_standing():
+                return
+            rows = [x for x in self._hist if x[0] >= now - 1.5]
+            if len(rows) < 3:
+                return                                                   # no recent frames: the tilt cannot be judged, nothing is sent
+            roll, pitch = self._median_tilt(rows)
+            if max(abs(roll), abs(pitch)) > self._hold_max_tilt:
+                return
+            if fn(self._hold_s):
+                self._last_hold = now
+                self.holds += 1
+                log.debug("stand hold: the stand angles sent again (%d so far)", self.holds)
+        except Exception:  # noqa: BLE001
+            log.debug("stand hold failed", exc_info=True)
 
     def _gb(self, why: str) -> None:
         try:
@@ -438,6 +474,8 @@ class StandGuard:
                 r = parse_imu_line(line)
                 if r is not None:
                     self._check_fall(now, math.degrees(r[0]), math.degrees(r[1]))
+        if not getattr(self, "_paused", False) and self._guard:
+            self._hold_stand(now)                     # also while a goal or a roam has the guard standing aside (2026-12-04: the sags were in the basket goal): the link refuses anything but a still stand
         if self._is_busy():
             self._quiet_until = now + self._quiet_s
             self._det.reset()

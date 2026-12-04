@@ -63,12 +63,34 @@ def test_a_rest_is_confirmed_with_the_boards_pose_read():
         from pi_pipeline.link import kskill
         rest[kskill.URDF_TO_SERVO[k]] = standup.rest_pose()[k]
     lk = _Link([rest])
-    assert bc.ensure_rest(lk, sleep=lambda s: None) is True
+    assert bc.ensure_rest(lk, sleep=lambda s: None, relax=True) is True
     assert lk.sent.count("krest") == 1 and lk.sent[-1] == "d"
     lk2 = _Link([[10] * 16, [10] * 16, [10] * 16])
-    assert bc.ensure_rest(lk2, sleep=lambda s: None, tries=3) is False and lk2.sent.count("krest") == 3 and lk2.sent[-1] == "d"
+    assert bc.ensure_rest(lk2, sleep=lambda s: None, tries=3, relax=True) is False and lk2.sent.count("krest") == 3 and lk2.sent[-1] == "d"
     lk3 = _Link([])                                             # a link that cannot be read: the one rest command, then `d`
     assert bc.ensure_rest(lk3, sleep=lambda s: None) is False and lk3.sent.count("krest") == 1
+
+
+def test_every_session_ends_in_the_rest_pose_with_the_servos_still_powered(monkeypatch):
+    """Owner, 2026-12-04: rises from the servos-off rest rolled onto the left 14 times in 82 (7 fell), rises with the servos on 0 in 89. The session end keeps them powered; the service shutdown relaxes them."""
+    from pi_pipeline.gait import standup
+    from pi_pipeline.link import kskill
+    rest = [0] * 16
+    for k in range(8):
+        rest[kskill.URDF_TO_SERVO[k]] = standup.rest_pose()[k]
+    monkeypatch.delenv("G2_REST_KEEP_POWERED", raising=False)
+    lk = _Link([rest])
+    assert bc.ensure_rest(lk, sleep=lambda s: None) is True and "d" not in lk.sent and lk.sent[-1] != "d"
+    lk_bad = _Link([[10] * 16, [10] * 16, [10] * 16])                                      # the rest never read: still no `d`
+    assert bc.ensure_rest(lk_bad, sleep=lambda s: None, tries=3) is False and "d" not in lk_bad.sent
+    lk2 = _Link([rest])
+    assert bc.ensure_rest(lk2, sleep=lambda s: None, relax=True) is True and lk2.sent[-1] == "d"      # the shutdown path
+    monkeypatch.setenv("G2_REST_KEEP_POWERED", "0")                                         # the switch that reverts it
+    lk3 = _Link([rest])
+    assert bc.ensure_rest(lk3, sleep=lambda s: None) is True and lk3.sent[-1] == "d"
+    import inspect
+    from pi_pipeline.behavior import rest_now
+    assert "relax=True" in inspect.getsource(rest_now.main)                                 # stopping the service (g2rest, the exploration unit's stop) still relaxes the servos
 
 
 def test_a_picture_rolled_from_level_is_a_sag_hint():
@@ -102,12 +124,12 @@ def test_the_servos_are_relaxed_only_after_the_rest_settle(monkeypatch):
         rest[kskill.URDF_TO_SERVO[k]] = standup.rest_pose()[k]
     monkeypatch.setenv("G2_REST_RELAX_SETTLE_S", "2.0")
     lk, naps = _Link([rest]), []
-    assert bc.ensure_rest(lk, sleep=naps.append) is True and lk.sent[-1] == "d"
+    assert bc.ensure_rest(lk, sleep=naps.append, relax=True) is True and lk.sent[-1] == "d"
     assert naps[-1] == 2.0 and motion_feel.get("REST_RELAX_SETTLE_S") == 2.0              # the last wait before `d` is the settle
     monkeypatch.setenv("G2_REST_RELAX_SETTLE_S", "0")                                     # the switch that reverts it: relax at once, as before
     lk0, naps0 = _Link([rest]), []
-    bc.ensure_rest(lk0, sleep=naps0.append)
+    bc.ensure_rest(lk0, sleep=naps0.append, relax=True)
     assert 0 not in naps0 and all(n != 2.0 for n in naps0) and lk0.sent[-1] == "d"
     lk2, naps2 = _Link([[10] * 16, [10] * 16, [10] * 16]), []                             # the extreme: three tries that never read rest still end with the settle, then `d`
     monkeypatch.setenv("G2_REST_RELAX_SETTLE_S", "2.0")
-    assert bc.ensure_rest(lk2, sleep=naps2.append, tries=3) is False and naps2[-1] == 2.0 and lk2.sent[-1] == "d"
+    assert bc.ensure_rest(lk2, sleep=naps2.append, tries=3, relax=True) is False and naps2[-1] == 2.0 and lk2.sent[-1] == "d"

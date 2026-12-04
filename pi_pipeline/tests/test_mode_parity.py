@@ -39,3 +39,14 @@ def test_the_claw_look_is_the_chases_and_every_caller_goes_through_run_claw_look
     assert "claw_look_sequence(" in inspect.getsource(ball_chase.claw_scan)                                      # the chase's own look is the same function
     callers = [p for p in (ROOT / "pi_pipeline").rglob("*.py") if "tests" not in p.parts and ".venv" not in p.parts and "claw_look_sequence(" in p.read_text() and p.name not in ("ball_chase.py", "claw_survey.py")]
     assert callers == []                                                                                         # nothing else builds a look
+
+
+def test_the_stand_hold_is_one_and_a_mode_that_sends_its_own_is_caught(tmp_path, monkeypatch):
+    """Owner, 2026-12-04: the stand angles re-sent while he stands still come from the one stand guard every mode installs, and the rolled sag's first answer from the one sag recovery."""
+    assert CM.HOLD_CALL.search("lk.hold_stand(4.0)") and "gait/stand_guard.py" in CM.HOLD_HOMES and "behavior/ball_chase.py" in CM.HOLD_HOMES
+    pkg = tmp_path / "pi_pipeline"
+    (pkg / "goals").mkdir(parents=True)
+    (pkg / "goals" / "mine.py").write_text("def go(link):\n    link.hold_stand(0.0)\n")
+    (pkg / "body.py").write_text((ROOT / "pi_pipeline" / "body.py").read_text())
+    monkeypatch.setattr(CM, "PKG", pkg)
+    assert any(v["rule"] == "R10" and v["blocking"] for v in CM.violations())

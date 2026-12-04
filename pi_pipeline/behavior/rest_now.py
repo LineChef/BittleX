@@ -12,7 +12,7 @@ def main() -> int:
     link = SerialLink("/dev/serial0")
     link.connect()
     time.sleep(0.8)
-    ok = ensure_rest(link)
+    ok = ensure_rest(link, relax=True)                     # the service is stopping: the servos are relaxed, not left powered for hours (the session ends keep them on: motion_feel.REST_KEEP_POWERED)
     print("rest confirmed" if ok else "rest not confirmed (the pose could not be read as rest)")
     return 0 if ok else 1
 

@@ -848,9 +848,11 @@ def ensure_claw_centered(link, sleep=time.sleep, tries: int = 3) -> bool:
     return False
 
 
-def ensure_rest(link, sleep=time.sleep, tries: int = 3) -> bool:
-    """Lay G2 in the rest position and CONFIRM it with the board's pose read, then relax the servos (`d`). The way every session ends (owner, 2026-11-10: an exploration ended with him in the survey bow; the rest command was
-    sent while the last survey stop was still playing and the board kept the skill). `krest` again up to `tries` times while the pose does not read as rest. True when it read rest."""
+def ensure_rest(link, sleep=time.sleep, tries: int = 3, relax: bool | None = None) -> bool:
+    """Lay G2 in the rest position and CONFIRM it with the board's pose read. The way every session ends (owner, 2026-11-10: an exploration ended with him in the survey bow; the rest command was
+    sent while the last survey stop was still playing and the board kept the skill). `krest` again up to `tries` times while the pose does not read as rest. True when it read rest.
+    The servos stay powered at the end (owner, 2026-12-04, motion_feel.REST_KEEP_POWERED: the next stand-up from the servos-off rest rolled onto the left 14 times in 82, with them on 0 in 89); `relax=True`
+    (the service shutting down: rest_now) or REST_KEEP_POWERED 0 relaxes them with `d` as before."""
     ok = False
     end_quiet = getattr(link, "_end_quiet", None)          # a rest asked for ends the link's silence behind a skill (up to 10 s, or a `k` echo that a data skill may not send): the pose reads of the eased lie-down are dropped while it lasts, and a throw was followed by ten seconds of standing before the lie-down began (2026-11-21)
     if callable(end_quiet):
@@ -872,6 +874,15 @@ def ensure_rest(link, sleep=time.sleep, tries: int = 3) -> bool:
             ok = True
             break
         log.warning("rest was asked for but the pose reads %s: asking again", classify_pose(j))
+    if relax is None:
+        try:
+            from .. import motion_feel
+            relax = motion_feel.get("REST_KEEP_POWERED") < 1
+        except Exception:  # noqa: BLE001
+            relax = True
+    if not relax:
+        log.info("rest: the servos stay powered (REST_KEEP_POWERED)")
+        return ok
     try:
         from .. import motion_feel
         settle = motion_feel.get("REST_RELAX_SETTLE_S")      # the pose read is of the commanded angles: the legs may still be arriving, so the servos are not let go the moment it reads rest (2026-11-20)
@@ -1509,11 +1520,46 @@ class SerialRobot:
         log.warning("legs sagged%s: lying down in rest and standing up from rest", "" if tilt is None else f" (pitch {tilt[0]:+.0f} roll {tilt[1]:+.0f} deg)")
         self._log_sag(tilt)
         if SAG_RESEAT and tilt is not None and abs(tilt[1]) >= SAG_RESEAT_MIN_ROLL_DEG and getattr(self._lk, "reseat_eased", None) is not None and self.posture in ("stand", "unknown"):
+            done = self._resend_stand_first(tilt)
+            if done is not None:
+                return done
             done = self._reseat_instead_of_lying_down(tilt)
             if done is not None:
                 return done
         self.posture = "stand"
         return self.rest_then_stand()
+
+    def _resend_stand_first(self, tilt) -> str | None:
+        """A rolled sag is first answered by sending the stand angles once (owner, 2026-12-04: the re-seat flipped him about one time in three and the lie-down from a rolled stand two in three). "ok" when he
+        reads level within STAND_LEVEL_DEG afterwards, "fell" if he went over, None when it could not run or left him tilted (the re-seat follows). Logged in the lie-down log (`why: stand_resend`)."""
+        from .. import motion_feel
+        if motion_feel.get("SAG_RESEND_FIRST") < 1:
+            return None
+        fn = getattr(self._lk, "hold_stand", None)
+        if not callable(fn) or not fn(0.0):
+            return None
+        self._sleep(1.0)
+        after = self._tilt(FINAL_TILT_S)
+        over = self._already_fell(after)
+        level = after is not None and max(abs(after[0]), abs(after[1])) <= STAND_LEVEL_DEG
+        outcome = "fell" if over else "level" if level else "still_tilted"
+        log.warning("rolled sag: the stand angles sent again: tilt %s -> %s (%s)", [round(tilt[0], 1), round(tilt[1], 1)], None if after is None else [round(after[0], 1), round(after[1], 1)], outcome)
+        try:
+            from . import liedown_log
+            path = liedown_log.log_path()
+            if path:
+                ctx = {k: v for k, v in (getattr(self, "_last_sag_rec", None) or {}).items() if k not in ("at", "pitch", "roll")}
+                with open(path, "a") as fh:
+                    fh.write(json.dumps({"at": time.strftime("%Y-%m-%d %H:%M:%S"), "why": "stand_resend", "before": [round(tilt[0], 1), round(tilt[1], 1)],
+                                         "after": None if after is None else [round(after[0], 1), round(after[1], 1)], "level": level, "outcome": outcome, "context": ctx}) + "\n")
+        except Exception:  # noqa: BLE001
+            log.debug("stand resend log failed", exc_info=True)
+        if over:
+            return "fell"
+        if level:
+            self._stood_at, self._stand_tilt = self._clock(), after
+            return "ok"
+        return None
 
     def _reseat_instead_of_lying_down(self, tilt) -> str | None:
         """A rolled sag (15 degrees or more) is answered by re-seating the legs where he stands, not by lying him down (the lie-down from a rolled stand flipped him five times, 2026-11-18 and 2026-11-19, the eased one too).

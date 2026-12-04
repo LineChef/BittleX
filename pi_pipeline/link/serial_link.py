@@ -52,7 +52,18 @@ REST_FIRST_S = 3.0              # after the rest command that comes first when t
 REST_READ_MAX_S = 8.0           # a stand-up out of the attention pose waits this long at most, after the rest command, for the board to read the rest pose (the 3 s above is the least)
 REST_POLL_S = 0.5               # between those pose reads
 STAND_FELL_DEG = 60.0           # a stand-up that ends (or passes through) a tilt past this has tipped him over: a fall (owner, 2026-12-01)
-POWERED_REST_S = 1.5            # after the powered `krest` that comes before a rise from rest with the servos off: the time the board takes to drive the legs to the rest pose
+POWERED_REST_S = 4.0            # after the powered `krest` that comes before a rise from rest with the servos off: the time the board takes to drive the legs to the rest pose (motion_feel.STAND_POWERED_REST_S wins; 1.5 until 2026-12-04)
+
+
+def _powered_rest_s() -> float:
+    """The settle after the powered rest that comes before a rise from the servos-off rest: motion_feel.STAND_POWERED_REST_S, else POWERED_REST_S."""
+    try:
+        from .. import motion_feel
+        return float(motion_feel.get("STAND_POWERED_REST_S"))
+    except Exception:  # noqa: BLE001
+        return POWERED_REST_S
+
+
 # After a fall (a stand-up that tipped him, or the stand guard's tilt) only these go to the board until the next goal session or exploration clears it (owner, 2026-12-01:
 # at 10:44 the pick and a second stand-up were sent to a G2 lying on his back). The rest commands, the gyro balance off, the IMU print, reads and beeps.
 _AFTER_FALL_OK = ("d", "krest", "gb", "gp", "gP", "P", "j", "?")
@@ -734,6 +745,7 @@ class SerialLink:
             heard = self._listen_silently(cap_s, min_s=min_s)
         finally:
             self._eased_playing = False
+            self._last_data_t = time.monotonic()
         if self._boot_gb_pending:
             self._boot_gb_pending = False
             self._gyro_off_if_needed()                      # the board restarted while the move played (it is over either way): its gyro balance off now
@@ -798,6 +810,7 @@ class SerialLink:
             raise RuntimeError("the serial port is not open")
         self._ser.write(data)
         self._ser.flush()
+        self._last_data_t = time.monotonic()
 
     def play_data_skill(self, message: bytes) -> None:
         """Write a ready `K` message (kskill.message) in short pieces and leave the port silent behind it until the board echoes its `k` or SKILL_QUIET_S passes (a behavior skill is aborted by any byte waiting on the port,
@@ -808,7 +821,32 @@ class SerialLink:
         self._end_quiet(flush=False)
         kskill.write_chunked(self._ser.write, message, time.sleep)
         self._ser.flush()
+        self._last_data_t = time.monotonic()                 # a data skill plays for seconds with no motion command recorded: the stand hold waits it out (hold_stand)
         self._start_quiet()
+
+    _last_data_t = -1e9                           # when a data skill (a scripted throw, an eased K move, raw bytes) was last written: such a move plays for seconds with no motion command recorded
+    stand_holds = 0                               # how many times hold_stand has sent the stand angles again
+
+    def hold_stand(self, min_idle_s: float = 0.0) -> bool:
+        """Send the stand angles again while G2 stands still (owner, 2026-12-04: the legs give way about 10 s into a still stand; a 30 s hold with the angles re-sent every 4 s did not sag). Only from the
+        stand pose (`kbalance` / `kup`), never after a fall, never while an eased move, a skill's quiet window or a ramp is on, and only once `min_idle_s` have passed since the last motion command and the last
+        data skill. The last motion command and its time are kept as they were: the angles are the stand's own, so nothing else (the sag clocks, the re-seat's stand check) sees a new move. True when sent."""
+        try:
+            from pi_pipeline.gait import standup
+            last = (self.last_motion_command or "").strip()
+            if last not in ("kbalance", "kup") or self.fall_latched_at is not None or getattr(self, "_eased_playing", False) or self._ramping or self._quiet_active():
+                return False
+            now = time.monotonic()
+            t_last = self._last_motion_t
+            if min_idle_s > 0 and (now - (t_last or 0.0) < min_idle_s or now - self._last_data_t < max(min_idle_s, SKILL_QUIET_S)):
+                return False
+            self.send(standup.move_cmd(standup.balance_pose()), read_reply=False, settle=0.0)
+            self.last_motion_command, self._last_motion_t = last, t_last
+            self.stand_holds += 1
+            return True
+        except Exception:  # noqa: BLE001
+            log.debug("stand hold failed", exc_info=True)
+            return False
 
     def reseat_eased(self) -> dict | None:
         """Re-seat the legs WITHOUT lying down (owner, 2026-11-19: four lie-downs from a rolled stand flipped him, and the eased lie-down did too): one eased `K` skill that bends all four legs part way toward the rest pose
@@ -1082,10 +1120,11 @@ class SerialLink:
                 log.info("stand-up from rest with the servos off: the powered rest first, so the legs are where the rise starts")
                 self._write_pose("krest")
                 ev["wall_rest"] = time.time()
-                time.sleep(POWERED_REST_S)
+                settle = _powered_rest_s()
+                time.sleep(settle)
                 self._write_pose("gb")                       # a skill can switch the gyro balance on
                 self.last_motion_command, self._last_motion_t = "krest", time.monotonic()
-                ev["powered_rest_first"] = POWERED_REST_S
+                ev["powered_rest_first"] = settle
             fell_ago = None if self.fall_latched_at is None else round(time.monotonic() - self.fall_latched_at, 1)
             motion_events.write("stand_up_start", pose_read=pose, start=last, servos_off=bool(self.servos_off), service_up_s=ev.get("service_up_s"), pack_v=ev.get("pack_v"),
                                 fall_latched_s_ago=fell_ago, caller=ev.get("caller"), joints=[int(x) for x in j0[:16]] if j0 else None)      # written BEFORE the rise: a fall in the middle of it still leaves what the board reported (the line above is only written when the stand-up ends)

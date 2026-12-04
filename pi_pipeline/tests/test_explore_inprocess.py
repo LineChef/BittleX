@@ -77,4 +77,4 @@ def test_run_inprocess_gives_everything_back(monkeypatch, tmp_path):
     assert not link.closed and not shared.exploring.is_set()           # the service's link stays open; the guards are back on duty
     assert (walker._on_battery, walker._on_fall, walker._hold, walker._on_stall, walker._on_contact) == ("b", "f", False, "s", "c")
     assert len(fan._queues) == before                                  # every IMU stream it took was handed back
-    assert "d" in link.sent                                            # he lay down at the end
+    assert "krest" in link.sent and "d" not in link.sent               # he lay down at the end, the servos left powered (motion_feel.REST_KEEP_POWERED, owner 2026-12-04)

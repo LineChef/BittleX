@@ -70,6 +70,16 @@ class LockedLink:
         with self._lock:
             return fn()
 
+    def hold_stand(self, min_idle_s: float = 0.0) -> bool:
+        """The stand angles sent again while he stands still (the stand guard's hold, the sag recovery's first answer), under the lock: never in the middle of another thread's eased move."""
+        fn = getattr(self._link, "hold_stand", None)
+        if fn is None or not self._lock.acquire(blocking=False):
+            return False                                 # another thread is writing (an eased move holds the lock for seconds): this hold is skipped, never waited for
+        try:
+            return bool(fn(min_idle_s))
+        finally:
+            self._lock.release()
+
     def __getattr__(self, name):
         """Everything else (the quiet-after-a-skill state `_quiet_active` and `_end_quiet`, `connect`, ...) is read through from the wrapped link, as the class promised ("pass-through otherwise"). Never for the wrapper's own fields."""
         if name in ("_link", "_lock") or name.startswith("__"):

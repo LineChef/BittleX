@@ -13,6 +13,13 @@ import os
 # pi_pipeline/link/kskill.py; 10 of 10 stood, roll within 2 deg). There is no switch to turn it off.
 STAND_GYRO = 0             # 0 = off throughout (owner, 2026-12-01: fall recovery off everywhere; the firmware's rc self-right runs whenever the balance is on). 1 = on during the rise, and only with fall recovery switched on by name.
 STAND_POWERED_REST = 1     # 1 = a rise from rest with the servos off (after `d`) is preceded by the powered firmware rest `krest` (owner, 2026-12-01: the legs are where the rise starts). 0 = off.
+STAND_POWERED_REST_S = 4.0 # (owner, 2026-12-04) how long the powered rest settles before that rise. Was 1.5: rises from the servos-off rest rolled onto the left 14 times in 82 (7 fell) from Nov 28 to Dec 4, rises with the servos already on 0 in 89.
+REST_KEEP_POWERED = 1      # (owner, 2026-12-04) 1 = every session and test ends in the rest pose with the servos still powered (no `d`), so the next stand-up starts with them on. 0 = relax the servos (`d`) at the end, as before. Shutting the service down (`rest_now`, `g2rest`) still relaxes them.
+
+# ---- HOLDING A STAND (owner, 2026-12-04: the legs give way about 10 s into a still stand; one 30 s hold with the stand angles re-sent every 4 s did not sag, 2026-11-02)
+STAND_HOLD_S = 4.0         # while he stands still, the stand angles are sent again this often (seconds since the last move or data skill). 0 = off. Never while an eased move or a skill plays, never while a gait runs.
+STAND_HOLD_MAX_TILT_DEG = 8.0  # ... and never when the body already reads further than this from level (a sag has begun: the sag recovery's business, not a snap back from a tilted stand).
+SAG_RESEND_FIRST = 1       # 1 = a rolled sag (the re-seat's case) is first answered by sending the stand angles once; the re-seat follows only if he still reads tilted. 0 = straight to the re-seat, as before.
 STAND_STEPS = 8            # how many stages the rise is cut into. More = smoother but each stage takes time.
 STAND_SPEED = 12           # how fast each stage moves, at the first and last stages. The firmware's speed is this number / 8, so BIGGER = FASTER (24 uniform was "a bit snappy", 20 "still too fast", 14 uniform leaned more).
 STAND_SPEED_MID = 20       # a faster speed for the stages in the MIDDLE of the rise (0 = no, every stage at STAND_SPEED). The half-up pose is where he tips, so: slow at the start and end, fast through the middle.
