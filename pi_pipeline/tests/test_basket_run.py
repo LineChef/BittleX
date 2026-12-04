@@ -281,7 +281,7 @@ def test_the_stops():
     assert r["outcome"] == "pick_failed" and r["attempts"][0]["retrieval"]["steps"][-1]["why"] == "puck still on the floor"
     r = br.run_sequence(Env([ok(), ok(), ok()], puck_after=[(24.0, 0.0)] * 3), max_attempts=2, say=lambda s: None)
     assert r["outcome"] == "max_attempts" and len(r["attempts"]) == 2
-    r = br.run_sequence(Env([ok()], puck_after=[(20.0, 0.0)], basket_start=(6.0, 0.0)), max_attempts=1, say=lambda s: None)
+    r = br.run_sequence(Env([ok(), ok()], puck_after=[(20.0, 0.0)] * 2, basket_start=(6.0, 0.0)), max_attempts=2, say=lambda s: None)
     assert r["outcome"] == "max_attempts" and r["attempts"][0]["retrieval"]["steps"][0]["action"] != "give_up"     # a puck in front of a tub that close is still walked to and picked up (owner, 2026-11-27)
 
 
@@ -1219,3 +1219,19 @@ def test_the_throw_record_keeps_the_lobs_tilt_swing_and_verdict():
     env = Env([ok(res={"verdict": "tipped", "max_pitch_dev": 50.4})], puck_after=["in"])
     r = br.run_sequence(env, say=lambda s: None)
     assert r["attempts"][0]["throw"]["verdict"] == "tipped" and r["attempts"][0]["throw"]["pitch_dev"] == 50.4
+
+
+def test_the_last_throw_of_a_round_that_misses_ends_the_round_with_no_retrieval_and_no_lineup():
+    """Owner, 2026-12-04: after the third throw there is no retrieval; the round ends once he has seen the throw's result."""
+    env = Env([ok()], puck_after=[(24.0, 0.0)])
+    r = br.run_sequence(env, max_attempts=1, say=lambda s: None)
+    a = r["attempts"][0]
+    assert r["outcome"] == "max_attempts" and a["round_over"] is True
+    assert "retrieval" not in a and "circle" not in a and env.picks == 0
+
+
+def test_a_throw_that_keeps_the_puck_does_not_use_up_the_last_attempt():
+    """Owner, 2026-12-04: a not-released throw is discarded and another attempt counts in its place, the last one included."""
+    env = _jaw_env(Env, (1,))([ok(), ok()], puck_after=[None, "in"])
+    r = br.run_sequence(env, max_attempts=1, say=lambda s: None)
+    assert len(r["attempts"]) == 2 and r["attempts"][0]["not_released"] is True and env.thrown == [False, True] and r["outcome"] == "made"

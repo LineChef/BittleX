@@ -32,7 +32,7 @@ A pick-up the finder says succeeded scores 1, a failed one 0; correct the count 
 - Start: **"G2, ball goal"** (also "punt goal", "start the ball goal", "goal attempt")
 - Old way: `g2goal run ball_punt --standalone`, or `G2_GOAL_INPROCESS=0` in the Pi's `.env`: the voice service is stopped, the session runs in its own process, the service is started again
 - Stop: **"emergency stop"** is not heard during a session (the voice loop is busy running it; the BiBoard's own voice module still hears spoken commands)
-- It ends by itself: after 10 attempts, 20 minutes, a pack under 30%, or a fall (with the arm, fall recovery is off: right him by hand). The basket goal's session is shorter: 3 attempts (3 throws) or 15 minutes
+- It ends by itself: after 10 attempts, 20 minutes, a pack under 30%, or a fall (with the arm, fall recovery is off: right him by hand). The basket goal's session is shorter: 3 attempts (3 throws) or 15 minutes; the round ends right after the third throw is confirmed (no retrieval), and a throw that leaves the puck in the claw is not counted: he lines up and throws again in its place
 - A fall after a good punt: the attempt keeps its data: when the ball was punted and seen afterwards with a hit, it is scored as that hit (see below)
 
 - Start: He says "Starting the goal: punt the ball." and the session runs **inside the running voice service** : nothing is stopped or restarted, the serial port to the BiBoard is never closed, and the service's camera and IMU stream are used. Without voice: `g2ball` (same as `g2goal run ball_punt`): it asks the running service to start the goal and follows its log in your terminal

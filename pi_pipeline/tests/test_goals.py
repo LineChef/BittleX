@@ -534,6 +534,20 @@ def test_an_attempt_that_cannot_go_on_ends_the_session_when_the_approach_says_so
     assert len(s.run() and ap.ran) == 2
 
 
+def test_a_repeat_attempt_does_not_use_up_one_of_the_sessions_attempts_and_the_last_attempt_is_flagged(tmp_path):
+    seen = []
+
+    class Rep(FakeApproach):
+        def run_attempt(self, settings, ctx):
+            seen.append(ctx.last_attempt)
+            self.ran.append(dict(settings))
+            return AttemptResult("ready", 1.0, [], repeat=len(self.ran) == 2)                          # the second try is discarded (the puck stayed in the claw)
+    ap = Rep([oc("hit", 1, True), Outcome("aborted", None, False, "held"), oc("hit", 1, True), oc("hit", 1, True)])   # the second is not counted (score None)
+    s, _ = _session(tmp_path, ap, attempts=2)
+    s.run()
+    assert len(ap.ran) == 3 and seen == [False, True, True]
+
+
 def test_a_session_stops_on_the_flag_and_at_its_target(tmp_path):
     ap = FakeApproach([oc("hit", 1, True)] * 4)
     s, _ = _session(tmp_path, ap, stop=lambda: True)

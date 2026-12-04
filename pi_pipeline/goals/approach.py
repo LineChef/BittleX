@@ -15,6 +15,7 @@ class AttemptContext:
     stop: Callable[[], bool] = lambda: False
     say: Callable[[str], None] = print
     announce: Callable[[str], None] | None = None
+    last_attempt: bool = False        # this is the session's last attempt (the basket goal ends the round after its throw and confirm: no retrieval, no line-up for a throw that never comes)
 
 
 @dataclass
@@ -23,6 +24,7 @@ class AttemptResult:
     seconds: float
     trace: list = field(default_factory=list)
     extra: dict = field(default_factory=dict)
+    repeat: bool = False              # the attempt does not use up one of the session's attempts (the basket goal: the puck stayed in the claw, so he lines up and throws again as the same attempt)
 
 
 @dataclass

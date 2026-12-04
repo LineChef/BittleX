@@ -1239,7 +1239,7 @@ def confirm_throw(env, rec: dict, say=print, persist=lambda state="running": Non
     return {"stop": None, "code": code, "basket": basket, "puck": floor}
 
 
-def _attempt_once(env, rec: dict, holding: bool, say=print, persist=lambda state="running": None, announce=None) -> tuple[str | None, bool]:
+def _attempt_once(env, rec: dict, holding: bool, say=print, persist=lambda state="running": None, announce=None, last: bool = False) -> tuple[str | None, bool]:
     """ONE attempt: the throw, the look, and after a miss the retrieval and the line-up for the next throw. `rec` is the attempt's record (filled in as it goes). Returns (why it must stop or None to go on, whether he is holding the puck
     for the next throw). The stop reasons are those of `run_sequence`; "made" (a puck seen inside the tub from close up) and the other after-throw codes end a run for the owner's reset. The goal (goals/basket.py) and `run_sequence` both call this."""
     n = rec.get("attempt", 1)
@@ -1333,6 +1333,12 @@ def _attempt_once(env, rec: dict, holding: bool, say=print, persist=lambda state
             return "not_released", holding
         why = lineup_phase(env, rec, say, persist, announce, on_step)
         return why, True if why is None else holding
+    if last:
+        rec["round_over"] = True                                                      # the last throw of the round was a miss: the round ends here, with no circle, no retrieval and no line-up for a throw that never comes (owner, 2026-12-04)
+        say("the last throw of the round: no retrieval, the round ends here")
+        persist()
+        _rest(env, rec)
+        return "round_over", holding
     if puck is None:
         # Looked into the tub from close up and the puck is not in it, and not on the floor in view: search round the tub (owner, 2026-11-24)
         def on_circle(log, rec=rec):
@@ -1421,10 +1427,10 @@ def lineup_phase(env, rec: dict, say=print, persist=lambda state="running": None
     return None if lu["outcome"] in LINEUP_GO else lu["outcome"]
 
 
-def attempt_once(env, rec: dict, holding: bool, say=print, persist=lambda state="running": None, announce=None) -> tuple[str | None, bool]:
+def attempt_once(env, rec: dict, holding: bool, say=print, persist=lambda state="running": None, announce=None, last: bool = False) -> tuple[str | None, bool]:
     """ONE attempt (see `_attempt_once`). Whatever stops it, other than a fall, he is laid down in rest before this returns: a retrieval that gave up, a line-up that could not align, a camera that stalled, the battery. Standing idle after the attempt let the legs sag and he fell on the next move
     (2026-11-24). Returns (why it must stop or None to go on, whether he is holding the puck)."""
-    why, holding = _attempt_once(env, rec, holding, say, persist, announce)
+    why, holding = _attempt_once(env, rec, holding, say, persist, announce, last)
     if why and why != "fell":
         _rest(env, rec)
     return why, holding
@@ -1441,14 +1447,22 @@ def run_sequence(env, max_attempts: int = MAX_ATTEMPTS, say=print, save=None) ->
         if save is not None:
             save({"outcome": state, "attempts": attempts})
 
-    for n in range(1, max_attempts + 1):
+    n = 0
+    repeat = False                                  # the last throw never let go of the puck: it does not use up an attempt, the next one takes its place
+    while n < max_attempts or repeat:
+        if not repeat:
+            n += 1
         rec: dict = {"attempt": n, "holding": holding, "time": time.strftime("%H:%M:%S")}
         attempts.append(rec)
         persist()
-        why, holding = attempt_once(env, rec, holding, say, persist)
+        why, holding = attempt_once(env, rec, holding, say, persist, last=(n >= max_attempts))
+        if why == "round_over":                     # the last throw missed: the round is over, nothing follows it
+            outcome = "max_attempts"
+            break
         if why:
             outcome = why
             break
+        repeat = bool(rec.get("not_released"))
     return {"outcome": outcome, "attempts": attempts}
 
 

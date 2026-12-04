@@ -122,11 +122,16 @@ class GoalSession:
         self.say(f"goal session {self.session}: {g.title}, up to {g.attempts} attempts ({self.cond_key}); {self.judge.state.get('count', 0)} attempts learned from before")
         t0 = self.clock()
         successes, counted, why = 0, 0, "attempts"
+        repeating = False                                      # the last attempt did not count (a repeat): the next one takes its place
         decisions_all: list[dict] = []
         ctx = AttemptContext(stop=self.stop, say=self.say, announce=self.announce)
         try:
             self.approach.open()
-            for i in range(1, g.attempts + 1):
+            i = 0
+            while i < g.attempts or repeating:
+                if not repeating:
+                    i += 1
+                repeating = False
                 if self.stop():
                     why = "stopped"
                     break
@@ -152,6 +157,7 @@ class GoalSession:
                 except Exception:  # noqa: BLE001
                     pass
                 wall0 = time.time()
+                ctx.last_attempt = i >= g.attempts
                 result = self.approach.run_attempt(settings, ctx)
                 outcome = self.approach.score(result, settings)
                 scored = outcome
@@ -199,7 +205,8 @@ class GoalSession:
                 if g.target_successes and successes >= g.target_successes:
                     why = "target"
                     break
-                if i < g.attempts:
+                repeating = bool(getattr(result, "repeat", False)) and not outcome.counted         # the next attempt takes this one's place
+                if i < g.attempts or repeating:
                     self.sleep(g.rest_between_s)
         finally:
             try:

@@ -227,14 +227,14 @@ class BasketGoal:
         with applied(settings), env_restored():
             try:
                 prev_forced = self._forced_next
-                why, self.holding = br.attempt_once(self.env, rec, self.holding, ctx.say, announce=ctx.announce)
+                why, self.holding = br.attempt_once(self.env, rec, self.holding, ctx.say, announce=ctx.announce, last=bool(getattr(ctx, "last_attempt", False)))
                 start_lu = (rec.get("start") or {}).get("lineup")
                 rec["forced_shot"] = bool(start_lu.get("forced")) if start_lu else prev_forced
                 self._forced_next = bool((rec.get("lineup") or {}).get("forced"))
             except br.Fell:
                 why = "fell"
         self._log_attempt(rec, why, ctx)
-        return AttemptResult(why or "ready", round(time.monotonic() - t0, 1), [], {"rec": rec, "settings": {k: settings.get(k) for k in KNOBS}})
+        return AttemptResult(why or "ready", round(time.monotonic() - t0, 1), [], {"rec": rec, "settings": {k: settings.get(k) for k in KNOBS}}, repeat=bool(rec.get("not_released")) and why is None)
 
     def _log_attempt(self, rec: dict, why, ctx) -> None:
         """Every attempt goes to ~/g2_runs/basket_run/ as `g2basket`'s own runs do (the look's picture timing and readings, the retrieval and line-up steps, the quick-picture readings), and the look's picture timing is said once (owner, 2026-11-23: watch how late the left picture is taken)."""
@@ -301,6 +301,9 @@ class BasketGoal:
             return Outcome("aborted", None, False, "the battery was too low: not counted", nums)
         if ended == "not_released" or rec.get("not_released"):
             return Outcome("aborted", None, False, "the puck stayed in the claw after the throw: not counted", nums)
+        if ended == "round_over":                                                 # the last throw of the round, missed: no retrieval and no line-up follow it (owner, 2026-12-04), so the throw alone is scored and the learner still sees where it landed
+            code = miss_code(after) if after.get("code") == "missed" else (after.get("code") or "missed")
+            return Outcome(code, 0.0, False, f"I missed ({code.replace('missed_', '').replace('_', ' ')}) on the last throw of the round", nums, stages=self._throw_stages(rec, 0.0, self._start_stages(rec)))
         if ended in ("no_picture", "throw_failed"):
             return Outcome("aborted", None, False, "the throw or its picture did not happen, so I cannot say how it went: not counted", nums)
         if ended == "fell":
