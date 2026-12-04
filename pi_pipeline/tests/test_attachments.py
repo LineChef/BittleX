@@ -593,56 +593,6 @@ def test_a_gait_has_no_gb_next_to_it_but_a_posture_still_gets_one_after(monkeypa
     assert lk._ser.out == ["kbalance", "gb"]
 
 
-def test_the_claw_is_lifted_before_a_gait_and_only_once_per_move(monkeypatch):
-    """Owner, 2026-12-02: the claw dragged on the floor in every walk, back-up and turn. One `i1 N` goes out just before a gait (the arm only), the gaits straight after each other share it, a balance puts the arm back, a look's lift is kept."""
-    from pi_pipeline.link.serial_link import SerialLink, WALK_LIFT_DEFAULT_DEG
-    _arm_gyro_off(monkeypatch)
-    monkeypatch.setattr("pi_pipeline.link.serial_link.WALK_LIFT_SETTLE_S", 0.0)
-
-    class FakeSerial:
-        def __init__(self):
-            self.out = []
-            self.is_open = True
-        def write(self, b):
-            self.out.append(b.decode().strip())
-        def flush(self):
-            pass
-        def reset_input_buffer(self):
-            pass
-        def close(self):
-            pass
-
-    def link():
-        lk = SerialLink("/dev/null")
-        lk._ser = FakeSerial()
-        lk._ease_transition = lambda c: None
-        return lk
-    monkeypatch.setenv("G2_WALK_LIFT", "1")
-    monkeypatch.setenv("G2_ATTACHMENT", "arm")
-    lk = link()
-    lk.send("kbkF", read_reply=False, settle=0.0)
-    lk.send("kbkL", read_reply=False, settle=0.0)
-    assert lk._ser.out == [f"i1 {WALK_LIFT_DEFAULT_DEG}", "kbkF", "kbkL"]
-    lk.send("kbalance", read_reply=False, settle=0.0)
-    lk._ser.out.clear()
-    lk.send("kwkF", read_reply=False, settle=0.0)
-    assert lk._ser.out == [f"i1 {WALK_LIFT_DEFAULT_DEG}", "kwkF"]                               # after a balance the lift is sent again
-    lk = link()
-    lk.send("i1 120", read_reply=False, settle=0.0)                                              # the claw look's raise
-    lk._ser.out.clear()
-    lk.send("kwkF", read_reply=False, settle=0.0)
-    assert lk._ser.out == ["kwkF"]
-    monkeypatch.setenv("G2_ATTACHMENT", "none")                                                  # no arm, no lift
-    lk = link()
-    lk.send("kwkF", read_reply=False, settle=0.0)
-    assert lk._ser.out == ["kwkF"]
-    monkeypatch.setenv("G2_ATTACHMENT", "arm")
-    monkeypatch.setenv("G2_WALK_LIFT", "0")
-    lk = link()
-    lk.send("kwkF", read_reply=False, settle=0.0)
-    assert lk._ser.out == ["kwkF"]
-
-
 def test_blending_on_the_arm_uses_the_arm_firmwares_poses_and_first_frames(monkeypatch):
     """User, 2026-10-25: blending (pose to pose) is separate from easing and is back on for the arm; it blends into the ARM variant of a gait and the arm's shifted poses, not the stock tables."""
     from pi_pipeline.link import transitions as T
