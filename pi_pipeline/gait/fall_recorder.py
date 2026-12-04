@@ -233,7 +233,7 @@ def record_from_throw(res: dict, *, directory: Path | None = None, context: dict
         return None
 
 
-def record_from_standup(ev: dict, *, wall_start: float | None = None, wall_end: float | None = None, directory: Path | None = None) -> Path | None:
+def record_from_standup(ev: dict, *, wall_start: float | None = None, wall_end: float | None = None, directory: Path | None = None, source: str = "standup_trace") -> Path | None:
     """A stand-up that tipped him over (`ev["outcome"] == "fell"`): save what the rise itself recorded as the same kind of file, marked `source: standup_trace` (2026-12-04: the stand guard is paused for a stand-up, so a fall in the rise left no `falls/` record; 4 of 46
     round-start stand-ups from the servos-off rest fell). `ev` is the link's stand-up event: `during` (the IMU trace [s from the rise start, pitch, roll] and the tilt from gravity per frame), `tilt_after`, and the context that may explain it: the caller, the pose read, whether the servos
     were off, the powered rest first, the pack volts, the seconds since the last command and since the service started, the joints the board reported at the start. Skipped when a stand guard has just written (or is writing) its own record. Never raises; None when it wrote nothing."""
@@ -251,15 +251,15 @@ def record_from_standup(ev: dict, *, wall_start: float | None = None, wall_end: 
             g = grav[i][1] if i < len(grav) else None
             rows.append([round(float(t_[0]), 2), round(float(t_[2]), 1), round(float(t_[1]), 1), None if g is None else round(float(g), 1)])      # t_s from the rise start, roll, pitch, tilt from gravity
         tilt_a = [max(abs(r[1]), abs(r[2])) for r in rows]
-        summary = {"frames": len(rows), "source": "standup_trace", "peak_tilt_euler_deg": during.get("peak_deg"), "peak_gravity_deg": during.get("peak_gravity_deg"),
+        summary = {"frames": len(rows), "source": source, "peak_tilt_euler_deg": during.get("peak_deg"), "peak_gravity_deg": during.get("peak_gravity_deg"),
                    "first_over_20_s": next((r[0] for r, t in zip(rows, tilt_a) if t > 20.0), None), "first_over_60_s": next((r[0] for r, t in zip(rows, tilt_a) if t > 60.0), None),
                    "tilt_after": ev.get("tilt_after"), "rise_seconds": ev.get("waited_s")}
         keys = ("caller", "start", "pose_read", "servos_off", "powered_rest_first", "pack_v", "pack_age_s", "since_last_command_s", "service_up_s", "rested_first", "rest_wait_s", "last_command", "gyro", "gyro_state_before", "speeds", "wait_s", "echo", "joints", "legs", "outcome")
         context = {k: ev.get(k) for k in keys if ev.get(k) is not None}
-        context["source"] = "standup_trace"
+        context["source"] = source
         phases = []
         if wall_start is not None:
-            phases.append({"event": "stand_up_start", "t_s": round(float(wall_start) - wall, 2)})
+            phases.append({"event": "stand_up_start" if source == "standup_trace" else "move_start", "t_s": round(float(wall_start) - wall, 2)})
         if ev.get("wall_rest"):
             phases.append({"event": "powered_rest_start", "t_s": round(float(ev["wall_rest"]) - wall, 2)})
         d = directory or folder()

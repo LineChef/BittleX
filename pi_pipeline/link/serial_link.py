@@ -71,6 +71,7 @@ GYRO_GAIT_GAP_S = float(os.environ.get("G2_GYRO_GAIT_GAP_S", "0.3") or 0.3)
 SKILL_QUIET_S = float(os.environ.get("G2_SKILL_QUIET_S", "10") or 0)
 # The eased K skills (the stand-up, the lie-down, the attention-pose entry, the re-seat) are behaviors too: `_play_eased` writes nothing while one plays.
 EASED_PRINT_GAP_S = 0.1        # the IMU print is switched on this long BEFORE an eased skill that records the tilt (a `gP` during it aborts it)
+RESEAT_FALL_DEG = 60.0         # a re-seat whose tilt trace passes this tipped him over: a fall record is saved
 EASED_ECHO_MIN_S = 0.5         # a second `K` echo this long after the skill was written is its completion (the first comes as the board takes it)
 EASED_READS_AFTER_S = 1.5      # after the silent wait, at least this long is left for the leg reads that confirm the pose
 _QUIET_TOGGLES = ("gP", "gp", "gb", "gB")
@@ -830,9 +831,19 @@ class SerialLink:
                 frames.append(f)
             speed = int(motion_feel.get("RESEAT_SPEED"))
             data = kskill.message(kskill.behavior_payload(frames, [speed] * n, [0] * n))
-            heard = self._play_eased(data, "re-seat", kskill.play_seconds(n * 0.25, n) + 1.0, tilt=True)
+            start_cmd, wall0 = (self.last_motion_command or "").strip(), time.time()
+            heard = self._play_eased(data, "re-seat", kskill.play_seconds(n * 0.25, n) + 1.0, tilt=True, min_s=n * 0.25 + 0.6)        # silent for the whole planned move: the board's completion echo comes about 0.9 s after the write, and the Pi's own `gP` right behind it aborted the re-seat into the firmware's `up` (2026-12-04: peak 174 degrees; 2026-11-29 and 2026-12-01 the same signature, 82 and 90 degrees)
             trace = heard["trace"]
             summary = self._trace_summary(trace)
+            if (summary.get("peak_deg") or 0) >= RESEAT_FALL_DEG:                        # the re-seat itself tipped him over: save what it recorded, as the stand-up does (the stand guard does not run during an eased move)
+                try:
+                    from ..gait import fall_recorder
+                    grav = [g[1] for g in heard.get("gravity_tilt", []) if g[1] is not None]
+                    fall_recorder.record_from_standup({"outcome": "fell", "caller": "link.reseat_eased", "start": "stand", "last_command": start_cmd, "echo": {k: heard[k] for k in ("k_at", "ended", "silent_s", "interrupted")},
+                                                       "wait_s": heard.get("silent_s"), "during": {"trace": heard["trace"], "gravity_tilt": heard.get("gravity_tilt", []), "peak_deg": summary["peak_deg"], "peak_gravity_deg": max(grav, default=None)}},
+                                                      wall_start=wall0, wall_end=time.time(), source="reseat_trace")
+                except Exception:  # noqa: BLE001
+                    log.debug("re-seat fall record failed", exc_info=True)
             summary["echo"] = {k: heard[k] for k in ("k_at", "ended", "silent_s", "interrupted")}
             self.last_motion_command, self._last_motion_t = "kbalance", time.monotonic()
             motion_events.write("reseat", peak_deg=summary["peak_deg"], frames=len(trace), echo=summary["echo"])

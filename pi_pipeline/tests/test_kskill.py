@@ -1,4 +1,5 @@
 """The `K`-skill stand-up (link/kskill.py): the message format and the link's use of it."""
+import json
 import pytest
 
 from pi_pipeline import motion_feel
@@ -418,6 +419,34 @@ def test_the_reseat_is_one_eased_k_skill_that_bends_the_legs_and_comes_back_to_t
     assert first != last                                                                         # and the middle bends toward rest
     lk.last_motion_command = "krest"
     assert lk.reseat_eased() is None                                                             # only from a stand
+
+
+def test_the_reseat_stays_silent_for_its_whole_planned_move_and_a_flip_saves_a_fall_record(monkeypatch, tmp_path):
+    """2026-12-04 13:36: the board's completion echo came 0.9 s after the write and the Pi's next byte aborted the re-seat into the firmware's own up (peak 174 degrees; 82 and 90 on Nov 29 and Dec 1)."""
+    from pi_pipeline.link.serial_link import SerialLink
+    from pi_pipeline.gait import fall_recorder
+    monkeypatch.setenv("G2_FALL_DIR", str(tmp_path))
+    monkeypatch.setattr(fall_recorder, "_LIVE", __import__("weakref").WeakSet())
+    seen = {}
+    wrote = []
+    lk = _arm_link(monkeypatch, wrote)
+    monkeypatch.setattr(SerialLink, "is_connected", property(lambda self: True))
+
+    def listen(cap_s, min_s=0.0):
+        seen["min_s"] = min_s
+        return dict(_heard([(0.0, 1.0, -25.0), (0.5, 40.0, -80.0), (0.9, 170.0, -174.0)]), gravity_tilt=[(0.0, 25.0), (0.5, 80.0), (0.9, 150.0)])
+    monkeypatch.setattr(lk, "_listen_silently", listen)
+    lk.last_motion_command = "kbalance"
+    res = lk.reseat_eased()
+    assert seen["min_s"] >= 2.5 and res["peak_deg"] == 174.0                                      # silent for the planned move (ten stages), not until the early echo
+    docs = [json.loads(f.read_text()) for f in tmp_path.glob("*.json")]
+    assert len(docs) == 1 and docs[0]["context"]["source"] == "reseat_trace" and docs[0]["context"]["caller"] == "link.reseat_eased" and docs[0]["summary"]["first_over_60_s"] == 0.5
+    for f in tmp_path.glob("*.json"):
+        f.unlink()
+    monkeypatch.setattr(lk, "_listen_silently", lambda cap_s, **kw: _heard([(0.0, 1.0, -20.0), (0.6, 1.0, -9.0)]))
+    lk.last_motion_command = "kbalance"
+    lk.reseat_eased()
+    assert list(tmp_path.glob("*.json")) == []                                                    # a re-seat that stayed under 60 degrees writes no fall record
 
 
 def _heard(trace=(), k_at=(0.0, 2.5), interrupted=False):
