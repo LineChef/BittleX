@@ -977,6 +977,9 @@ class SerialLink:
                               "wall_start": wall0, "wall_powered_rest": wall_rest, "wall_end": time.time(),
                               "gravity_tilt": (ev.get("during") or {}).get("gravity_tilt")}      # the fall record copies this: when the rise began and ended, and the tilt through it
         motion_events.write("stand_up", **ev)
+        if ev.get("outcome") == "fell":
+            from ..gait import fall_recorder
+            fall_recorder.record_from_standup(ev, wall_start=wall0, wall_end=time.time())          # the stand guard is paused for a rise, so a fall in it left no falls/ record (2026-12-04)
         return ok
 
     def _stand_up_kskill_run(self, standup, ev: dict) -> bool:

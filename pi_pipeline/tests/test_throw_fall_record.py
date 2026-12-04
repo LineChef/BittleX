@@ -41,3 +41,34 @@ def test_the_throw_log_gets_the_context_before_the_throw():
     assert 60 <= out["since_stand_up_s"] <= 63 and out["stand_up_outcome"] == "ok" and out["last_motion_command"] == "kwkF"
     assert 2 <= out["since_last_motion_s"] <= 5 and out["imu_before"] == {"roll": [1, 2, 3], "pitch": [5, 6, 7]}
     assert ss.pre_throw_context(None, None) is not None                              # never raises
+
+
+STAND_FELL = {"outcome": "fell", "caller": "behavior.catapult.pick_up", "start": "krest", "pose_read": "rest", "servos_off": True, "powered_rest_first": 1.5, "pack_v": 7.94, "since_last_command_s": 48.4, "service_up_s": 272.4,
+              "waited_s": 5.0, "tilt_after": {"roll": 12.0, "pitch": 179.0, "gravity_tilt": 110.6}, "joints": [-1, 61, 0, 1], "wall_rest": 1796399930.0,
+              "during": {"trace": [[0.1, 2.0, 1.0], [2.4, 25.0, 3.0], [3.1, 90.0, 5.0], [3.6, 180.0, 6.0]], "peak_deg": 180.0, "gravity_tilt": [[0.1, 1.0], [2.4, 20.0], [3.1, 70.0], [3.6, 130.0]], "peak_gravity_deg": 130.2}}
+
+
+def test_a_stand_up_that_tipped_him_over_is_saved_from_the_rises_own_trace(tmp_path, monkeypatch):
+    """2026-12-04 10:58: the stand guard is paused during a rise, so the fall left no falls/ record. The stand-up's own trace and context are saved."""
+    monkeypatch.setattr(fr, "_LIVE", weakref.WeakSet())
+    p = fr.record_from_standup(STAND_FELL, wall_start=1796399931.0, wall_end=1796399936.0, directory=tmp_path)
+    doc = json.loads(p.read_text())
+    assert doc["context"]["source"] == "standup_trace" and doc["context"]["servos_off"] is True and doc["context"]["since_last_command_s"] == 48.4 and doc["context"]["pack_v"] == 7.94
+    assert doc["columns"] == ["t_s", "roll", "pitch", "tilt"] and doc["trace"][-1] == [3.6, 6.0, 180.0, 130.0]
+    assert doc["summary"]["first_over_20_s"] == 2.4 and doc["summary"]["first_over_60_s"] == 3.1 and doc["summary"]["tilt_after"]["pitch"] == 179.0
+    assert [x["event"] for x in doc["phases"]] == ["powered_rest_start", "stand_up_start"] and doc["phases"][1]["t_s"] == -5.0
+
+
+def test_no_stand_up_record_for_a_rise_that_did_not_fall_or_when_the_guard_wrote_one(tmp_path, monkeypatch):
+    monkeypatch.setattr(fr, "_LIVE", weakref.WeakSet())
+    assert fr.record_from_standup(dict(STAND_FELL, outcome="reached"), directory=tmp_path) is None
+    live = weakref.WeakSet()
+    monkeypatch.setattr(fr, "_LIVE", live)
+    keep = fr.FallRecorder(directory=tmp_path)
+    keep.trigger(time.monotonic(), 90.0)                                              # the guard is collecting its own record of this fall
+    assert fr.record_from_standup(STAND_FELL, directory=tmp_path) is None
+    del keep
+    monkeypatch.setenv("G2_FALL_RECORD", "off")
+    monkeypatch.setattr(fr, "_LIVE", weakref.WeakSet())
+    assert fr.record_from_standup(STAND_FELL, directory=tmp_path) is None
+    assert list(tmp_path.iterdir()) == []

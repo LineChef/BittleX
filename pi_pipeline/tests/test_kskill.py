@@ -693,6 +693,9 @@ def test_a_stand_up_that_tips_him_latches_a_fall_and_nothing_moves_him_until_cle
     """Owner, 2026-12-01: at 10:44 the stand-up before the pick tipped him onto his back, and the pick, a second stand-up and two back-up steps followed. A tipped rise is a fall: the
     command that asked for it is not sent, every move is refused (rest, gyro off and reads still go out), each refusal is logged, and a new session clears it."""
     import json
+    import weakref
+    from pi_pipeline.gait import fall_recorder as fr
+    monkeypatch.setattr(fr, "_LIVE", weakref.WeakSet())
     from pi_pipeline.link.serial_link import SerialLink
     monkeypatch.setenv("G2_MOTION_EVENTS", str(tmp_path / "ev.jsonl"))
     wrote = []
@@ -704,6 +707,8 @@ def test_a_stand_up_that_tips_him_latches_a_fall_and_nothing_moves_him_until_cle
     lk.last_motion_command = "krest"
     assert lk._stand_up_kskill(standup) is True
     assert lk.fall_latched_at is not None and lk.fall_count == 1 and lk.last_stand_up["outcome"] == "fell"
+    rec = list(fr.folder().glob("*.json"))                                                   # the guard is paused for a rise: the rise's own trace is the fall record (2026-12-04)
+    assert len(rec) == 1 and json.loads(rec[0].read_text())["context"]["source"] == "standup_trace" and json.loads(rec[0].read_text())["summary"]["first_over_60_s"] is not None
     wrote.clear()
     for c in ("kpickF", "kbalance", "kbkF", "i8 30 9 30", "gB"):
         assert lk.send(c, read_reply=False, settle=0.0) == ""

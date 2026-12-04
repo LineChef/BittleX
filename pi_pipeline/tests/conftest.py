@@ -53,6 +53,7 @@ def _isolate_diag_logs(tmp_path, monkeypatch):
     may start a real `diag` session -- redirect it to a per-test tmp dir so the
     suite never writes to the developer's actual ~/g2_logs."""
     monkeypatch.setenv("G2_LOG_DIR", str(tmp_path / "g2_logs"))
+    monkeypatch.setenv("G2_FALL_DIR", str(tmp_path / "falls"))                 # a test that makes a fall record (the stand guard's, the throw's, the stand-up's) never writes into the real falls folder
 
 
 @pytest.fixture
