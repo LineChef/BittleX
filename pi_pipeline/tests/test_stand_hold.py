@@ -260,3 +260,15 @@ def test_the_powered_rest_before_a_servos_off_rise_settles_four_seconds(monkeypa
     monkeypatch.setenv("G2_STAND_POWERED_REST_S", "1.5")
     assert serial_link._powered_rest_s() == 1.5
     assert math.isclose(serial_link.POWERED_REST_S, 4.0)
+
+
+def test_a_roll_of_twelve_to_fifteen_degrees_gets_the_stand_angles_first_not_the_lie_down(monkeypatch, tmp_path):
+    """Owner, 2026-12-05: a sag at roll 14.9 went straight to the lie-down (one held, one flipped him). The rolled-sag answer now starts at SAG_RESEAT_MIN_ROLL_DEG = 12; 15 brings the old limit back."""
+    monkeypatch.setenv("G2_LIEDOWN_LOG", str(tmp_path / "ld.jsonl"))
+    assert bc.SAG_RESEAT_MIN_ROLL_DEG == 12.0
+    lk = _SagLink()
+    rb = _Robot(lk, (1.0, -2.0))
+    assert rb.r.recover_sag((6.5, -14.9)) == "ok" and lk.holds == [0.0]
+    lk2 = _SagLink()
+    rb2 = _Robot(lk2, (1.0, -2.0))
+    assert rb2.r.recover_sag((6.5, -9.0)) == "rested" and lk2.holds == []                    # a smaller roll is the lie-down as before

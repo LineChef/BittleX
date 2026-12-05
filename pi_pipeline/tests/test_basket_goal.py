@@ -234,3 +234,15 @@ def test_a_session_says_which_settings_are_not_the_codes_defaults():
     diff = runner.differs_from_code(a, {**d, "standoff_in": 16.0})
     assert diff == {"standoff_in": (16.0, 15.0)}
     assert runner.differs_from_code(a, d) == {} and runner.differs_from_code(object(), {"x": 1}) == {}
+
+
+def test_the_learners_line_says_which_stages_were_scored_and_which_were_not_tested():
+    """Owner, 2026-12-05: a lost puck must not read as if every setting had been judged: the line names the stages scored and the ones never reached."""
+    from pi_pipeline.goals.approach import Outcome
+    from pi_pipeline.goals.judge import Judge
+    j = Judge(basket.BasketGoal().knobs(), basket.DIAGNOSIS, stage_of=basket.STAGE_OF)
+    note = j._scored_note(Outcome("puck_not_found", 0.0, False, "no puck", stages={"throw": 0.5, "lineup": 1.0, "retrieve": 0.0}))
+    assert "throw 0.5" in note and "retrieve 0" in note and "not tested" not in note
+    note2 = j._scored_note(Outcome("missed", 0.5, False, "missed", stages={"throw": 0.0}))
+    assert "scored: throw 0" in note2 and "not tested: lineup, retrieve" in note2
+    assert "scored as a whole" in j._scored_note(Outcome("fell", 0.0, False, "fell"))

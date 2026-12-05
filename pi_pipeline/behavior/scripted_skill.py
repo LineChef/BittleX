@@ -252,6 +252,10 @@ def play(a, script: dict, overrides: dict, link=None, robot=None, looker=None, r
         res, echoes, retried = play_with_retry(_play)
         res["quality"] = lob_quality(res, a.script, a.amount)                              # "weak" / "rolled" / None: logged with the throw and read by the basket goal
         pre_throw = pre_throw_context(link, robot, pre_send)
+        if isinstance(grip, dict):                                                   # (owner, 2026-12-05) where the held puck sat in the jaw picture just before the throw, next to how the lob swung: the jaw region is columns 40 to 200 (centre 120)
+            pre_throw["grip"] = {k: grip.get(k) for k in ("verdict", "n", "cx", "cy")}
+            if isinstance(grip.get("cx"), (int, float)):
+                pre_throw["grip"]["col_offset_px"] = round(float(grip["cx"]) - 120.0, 1)
         if res.get("fell"):
             from ..gait import fall_recorder
             fall_recorder.record_from_throw(res, context={"pre_throw": pre_throw})            # a process with no stand guard would leave no fall record

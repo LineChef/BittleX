@@ -1028,7 +1028,7 @@ class SerialLink:
             ev["outcome"] = "refused"
         wall_rest = ev.pop("wall_rest", None)
         self.last_stand_up = {"t": time.strftime("%H:%M:%S"), "outcome": ev.get("outcome"), "caller": ev.get("caller"), "peak_deg": (ev.get("during") or {}).get("peak_deg"),
-                              "powered_rest_first": ev.get("powered_rest_first"), "peak_gravity_deg": (ev.get("during") or {}).get("peak_gravity_deg"),
+                              "powered_rest_first": ev.get("powered_rest_first"), "rest_refresh": ev.get("rest_refresh"), "peak_gravity_deg": (ev.get("during") or {}).get("peak_gravity_deg"),
                               "start": ev.get("start"), "servos_off": ev.get("servos_off"), "pack_v": ev.get("pack_v"), "service_up_s": ev.get("service_up_s"),
                               "wall_start": wall0, "wall_powered_rest": wall_rest, "wall_end": time.time(),
                               "gravity_tilt": (ev.get("during") or {}).get("gravity_tilt")}      # the fall record copies this: when the rise began and ended, and the tilt through it
@@ -1119,10 +1119,17 @@ class SerialLink:
             if pose in ("rest", "sit", "attention"):
                 last = {"rest": "krest", "sit": "ksit", "attention": "kcalib"}[pose]
             ev["start"] = last
-            if last in ("d", "krest", "kzz") and self.servos_off and motion_feel.get("STAND_POWERED_REST") >= 1:
+            stale_rest = False
+            try:
+                refresh = float(motion_feel.get("STAND_REST_REFRESH_S"))
+                stale_rest = refresh > 0 and not self.servos_off and self._last_motion_t is not None and time.monotonic() - self._last_motion_t >= refresh
+            except Exception:  # noqa: BLE001
+                pass
+            if last in ("d", "krest", "kzz") and (self.servos_off or stale_rest) and motion_feel.get("STAND_POWERED_REST") >= 1:
                 # (owner, 2026-12-01) after `d` the servos are off and the legs go where he is carried; the board still reports the rest angles, so the rise drove the legs hard from
                 # wherever they were (5 of 6 first stand-ups of a basket session that day tipped him, 0 of 17 rises right after a powered krest did): the firmware rest drives them there first
-                log.info("stand-up from rest with the servos off: the powered rest first, so the legs are where the rise starts")
+                log.info("stand-up from rest with %s: the powered rest first, so the legs are where the rise starts", "the servos off" if self.servos_off else "a rest idle for a minute or more (STAND_REST_REFRESH_S)")
+                ev["rest_refresh"] = bool(stale_rest and not self.servos_off)
                 self._write_pose("krest")
                 ev["wall_rest"] = time.time()
                 settle = _powered_rest_s()

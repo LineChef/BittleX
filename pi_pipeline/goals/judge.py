@@ -208,6 +208,16 @@ class Judge:
         return self.settings(base)
 
     # ------------------------------------------------------------------------------------------------ one attempt
+    def _scored_note(self, outcome: Outcome) -> str:
+        """Which stages this attempt was scored on and which it never reached, for the learner's own line (owner, 2026-12-05: "retrieve not tested: puck not found" instead of a line that reads as if every setting was judged)."""
+        stages = getattr(outcome, "stages", None)
+        every = sorted(set(self.stage_of.values()))
+        if stages is None:
+            return " (scored as a whole: no stage breakdown)"
+        got = ", ".join(f"{k} {v:g}" for k, v in stages.items())
+        missing = [s for s in every if s not in stages]
+        return f" (scored: {got or 'no stage'}" + (f"; not tested: {', '.join(missing)}" if missing else "") + ")"
+
     def _stage_score(self, name: str, outcome: Outcome):
         stage = self.stage_of.get(name)
         stages = getattr(outcome, "stages", None)
@@ -343,7 +353,7 @@ class Judge:
                 k = self.knobs[focus]
                 out.append(Decision("undo", f"I fell trying {k.says()} {k.show(used[focus])}: back to {k.show(b)}, and I won't try that again for a while.", focus, used[focus], b, [n]))
         if outcome.fell:
-            out.append(Decision("none", f"Attempt {n}: {outcome.text}. The session ends here.", evidence=[n]))
+            out.append(Decision("none", f"Attempt {n}: {outcome.text}. The session ends here.{self._scored_note(outcome)}", evidence=[n]))
             return out
         # 4. the focus: the free knob recent failures point at most (it changes only on a clear lead)
         settled = set(st["settled"])
@@ -359,7 +369,7 @@ class Judge:
             if name != focus and self._free(name) and name in used:
                 st["current"][name] = self.best(name, used[name])
         if focus is None or not self._free(focus) or focus not in used:
-            out.append(Decision("keep", f"Attempt {n}: {outcome.text}. " + ("That worked, so the same again." if outcome.success else "Nothing to change for that yet."), evidence=[n]))
+            out.append(Decision("keep", f"Attempt {n}: {outcome.text}. " + ("That worked, so the same again." if outcome.success else "Nothing to change for that yet.") + self._scored_note(outcome), evidence=[n]))
             if suggestion:
                 out.append(suggestion)
             return out
@@ -369,11 +379,11 @@ class Judge:
         st["current"][focus] = nxt
         k = self.knobs[focus]
         if nxt == cur:
-            out.append(Decision("keep", f"Attempt {n}: {outcome.text}. Same again: {self.says(focus, nxt)}.{lean}", focus, cur, nxt, [n]))
+            out.append(Decision("keep", f"Attempt {n}: {outcome.text}. Same again: {self.says(focus, nxt)}.{lean}{self._scored_note(outcome)}", focus, cur, nxt, [n]))
         else:
             r = self.record(focus, cur)
             was = f" ({r['hits']} of {r['n']} good)" if r and r["n"] else ""
-            out.append(Decision("try", f"Attempt {n}: {outcome.text}. Next: {self.says(focus, nxt)} instead of {k.show(cur)}{was}.{lean}", focus, cur, nxt, [n]))
+            out.append(Decision("try", f"Attempt {n}: {outcome.text}. Next: {self.says(focus, nxt)} instead of {k.show(cur)}{was}.{lean}{self._scored_note(outcome)}", focus, cur, nxt, [n]))
         if suggestion:
             out.append(suggestion)
         return out

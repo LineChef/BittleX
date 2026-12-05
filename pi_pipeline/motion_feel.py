@@ -14,6 +14,7 @@ import os
 STAND_GYRO = 0             # 0 = off throughout (owner, 2026-12-01: fall recovery off everywhere; the firmware's rc self-right runs whenever the balance is on). 1 = on during the rise, and only with fall recovery switched on by name.
 STAND_POWERED_REST = 1     # 1 = a rise from rest with the servos off (after `d`) is preceded by the powered firmware rest `krest` (owner, 2026-12-01: the legs are where the rise starts). 0 = off.
 STAND_POWERED_REST_S = 4.0 # (owner, 2026-12-04) how long the powered rest settles before that rise. Was 1.5: rises from the servos-off rest rolled onto the left 14 times in 82 (7 fell) from Nov 28 to Dec 4, rises with the servos already on 0 in 89.
+STAND_REST_REFRESH_S = 60.0  # (owner, 2026-12-05) a rise from a rest that has sat idle this many seconds with the servos still ON is also preceded by the powered rest and its settle (STAND_POWERED_REST_S): the first rise of run 4 (Dec 5) tipped within 1.2 s from a powered rest idle for 116 s. 0 = off (only a servos-off rest gets it, as before).
 REST_KEEP_POWERED = 1      # (owner, 2026-12-04) 1 = every session and test ends in the rest pose with the servos still powered (no `d`), so the next stand-up starts with them on. 0 = relax the servos (`d`) at the end, as before. Shutting the service down (`rest_now`, `g2rest`) still relaxes them.
 
 # ---- HOLDING A STAND (owner, 2026-12-04: the legs give way about 10 s into a still stand; one 30 s hold with the stand angles re-sent every 4 s did not sag, 2026-11-02)

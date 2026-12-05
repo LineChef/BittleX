@@ -797,3 +797,29 @@ def test_the_silent_wait_keeps_the_tilt_from_gravity_beside_the_angles(monkeypat
     assert len(h["trace"]) == len(tilts) == 2
     assert 108 <= tilts[0] <= 111 and tilts[1] < 1.0
     assert max(abs(p) for _t, p, _r in h["trace"]) >= 179           # the angles' own reading, kept as before
+
+
+def test_a_rise_from_a_powered_rest_that_sat_idle_for_a_minute_starts_with_the_powered_rest(monkeypatch):
+    """Owner, 2026-12-05: the first rise of a basket session tipped him within 1.2 s from a powered rest that had sat idle 116 s. A rest idle STAND_REST_REFRESH_S (60 s) or more with the servos on
+    gets the powered rest and its settle first, like a servos-off rest; a rest left a few seconds ago does not; 0 turns it off."""
+    import time
+    wrote = []
+    lk = _arm_link(monkeypatch, wrote)
+    lk.servos_off = False
+    lk.last_motion_command = "krest"
+    lk._last_motion_t = time.monotonic() - 10.0                                          # just lay down: no refresh
+    assert lk._stand_up_kskill(standup) is True and b"krest" not in [w.strip() for w in wrote]
+    wrote.clear()
+    lk.servos_off = False
+    lk.last_motion_command = "krest"
+    lk._last_motion_t = time.monotonic() - 120.0                                         # idle two minutes with the servos on
+    assert lk._stand_up_kskill(standup) is True
+    ws = [w.strip() for w in wrote]
+    k = next(i for i, w in enumerate(ws) if w[:1] == b"K")
+    assert ws[0] == b"krest" and b"gb" in ws[1:k] and lk.last_stand_up.get("rest_refresh") is True
+    monkeypatch.setenv("G2_STAND_REST_REFRESH_S", "0")                                   # the switch that reverts it
+    wrote.clear()
+    lk.servos_off = False
+    lk.last_motion_command = "krest"
+    lk._last_motion_t = time.monotonic() - 120.0
+    assert lk._stand_up_kskill(standup) is True and b"krest" not in [w.strip() for w in wrote]

@@ -44,3 +44,8 @@ def test_events_near_the_fall_are_picked_by_time():
     t = fr._when("2026-11-18 09:41:10")
     assert [r["at"][11:16] for r in fr.near(rows, t, 120.0)] == ["09:40", "09:41"]
     assert fr.parse_lines('{"a": 1}\nnot json\n[1]') == [{"a": 1}]
+
+
+def test_a_lie_down_row_whose_after_is_a_list_prints_without_crashing():
+    line = fr._fmt_event({"at": "2026-12-05 09:49:43", "why": "rest then stand", "before": [6.5, -14.9], "after": [179.4, -109.7], "peak_deg": 179.6, "flipped": True, "pack_v": 8.4}, "liedown")
+    assert "FLIPPED" in line and "179.4" in line

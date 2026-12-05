@@ -89,7 +89,8 @@ def classify(fall: dict | None, liedowns: list[dict], board_lines: list[str]) ->
 
 def _fmt_event(e: dict, kind: str) -> str:
     if kind == "liedown":
-        after = " ".join(f"{k}:{v}" for k, v in (e.get("after") or {}).items())
+        aft = e.get("after")
+        after = " ".join(f"{k}:{v}" for k, v in aft.items()) if isinstance(aft, dict) else ("" if aft is None else str(aft))      # a dict for the old rows, a [pitch, roll] list for the newer ones
         return f"  lie-down {str(e.get('at'))[11:]} ({e.get('why')}): before {e.get('before')}, after {after}, peak {e.get('peak_deg')}{' FLIPPED' if e.get('flipped') else ''}, pack {e.get('pack_v')}"
     return (f"  sag {str(e.get('at'))[11:]}: pitch {e.get('pitch')} roll {e.get('roll')}, {e.get('since_stand_s')} s since the stand-up, last move {e.get('last_move')}, "
             f"pack {e.get('pack_live_v') or e.get('pack_v')}")
