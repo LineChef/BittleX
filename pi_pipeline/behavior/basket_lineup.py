@@ -205,7 +205,30 @@ STOP_FILES = ("~/.local/share/g2/goal_stop", "~/.local/share/g2/ball_chase_stop"
 def stop_requested() -> bool:
     """Has the owner asked the basket run to stop? Read at every step of the line-up, the retrieval and the circle search, so a stop lands within one move instead of after the whole attempt (2026-11-27: `g2goal stop` was only read between attempts)."""
     import os
-    return any(os.path.exists(os.path.expanduser(f)) for f in STOP_FILES)
+    for f in STOP_FILES:
+        path = os.path.expanduser(f)
+        if os.path.exists(path):
+            _log_stop_source(path)
+            return True
+    return False
+
+
+_stop_logged: set = set()
+
+
+def _log_stop_source(path: str) -> None:
+    """Say once which stop file ended the run and when it was written, so a run that ended "stopped" can be explained from the journal (2026-12-05, run 11: no line named the source). `g2goal stop` writes goal_stop and `g2ballstop` writes ball_chase_stop; a halt signal (`--halt`, SIGUSR1) is not a file and is not covered here."""
+    import logging
+    import os
+    import time
+    try:
+        mtime = os.path.getmtime(path)
+        if (path, mtime) in _stop_logged:
+            return
+        _stop_logged.add((path, mtime))
+        logging.getLogger("g2.basket").warning("stop requested: %s written at %s (%.0f s ago)", os.path.basename(path), time.strftime("%H:%M:%S", time.localtime(mtime)), time.time() - mtime)
+    except OSError:
+        pass
 
 
 def predict(reading, act: "Action") -> tuple | None:

@@ -59,6 +59,7 @@ PICK_UNDERSHOOT_IN = 1.5             # the last walk stops this short of the fin
 VANISH_NEAR_IN, VANISH_BACKS_MAX = 22.0, 3       # a puck seen in one look and not in the next (after a turn or a walk) is lost from view, not gone: back up and look again, up to VANISH_BACKS_MAX times a retrieval, before any pivot scan (owner, 2026-11-27: "if he sees the puck, moves forward, then doesn't see the puck, the answer is to back up and re-acquire"). Was 5.5 inches (under the claw, 2026-11-27 9:34 run: lost at 3.0 inches after a small turn, then 14 scans); the 16:18 basket run lost it at 10.4 inches after a nudge and scanned blind seven times, about 45 seconds standing. 22 inches is the finder's far limit; the basket goal and the pick-up drill share this retrieval
 CLOSE_FLOOR_BEARING_DEG = 8.0               # the floor finder's bearing, in the picture the close finder calls "at the spot", is not to be this far off
 CLOSE_REAPPROACH_MAX, CLOSE_REAPPROACH_BACK_IN = 2, 4.0   # the puck is not at the spot after the close look's tries (or not seen there): back up this far and look again instead of picking blind, this many times a retrieval (2026-11-27 run: blind picks left the puck beside the claw)
+CIRCLE_TUB_MAX_IN = 24.0              # a tub read farther than this in the circle's forward picture is not believed (owner approved 2026-12-05)
 HELD_FLOOR_PUCK_MAX_IN = 12.0         # while the jaw holds a puck, a floor puck read farther than this is not believed (owner approved 2026-12-05)
 HELD_WIDTH_PX = (28, 110)            # (v2) a puck held higher in the jaw reads 95 to 100 px wide (the 2026-11-28 reach test: all six held at 1 and 1.5 inches read so, against the 66 the close finder calls puck-sized)
 HELD_BASE_ROW_MIN, HELD_CHECK_BACK_IN = 200, 3.0   # after the pick-up a puck in the jaw reads 57 to 65 px wide with its base at row 200 or lower; otherwise he backs off this far and looks, and a puck seen on the floor means it was missed
@@ -476,6 +477,9 @@ def next_circle_action(puck, basket, st: CircleState) -> RAction:
         return RAction("give_up", 0.0, "circled_twice")
     if st.phase == "glance":
         # the forward picture: no tub is the good case; a tub in it is too tight
+        if basket is not None and float(basket.claw_in) > CIRCLE_TUB_MAX_IN:
+            st.note_soft("far_tub_ignored", d=round(float(basket.claw_in), 1))   # 2026-12-05, run 11: a tub read at 27.3 in (bins and a table) turned him away mid-search; the circle's own radius keeps the real tub well inside this
+            basket = None
         if basket is not None:
             d, b = float(basket.claw_in), float(basket.bearing_deg)
             st.last_d, st.lost_deg = d, 0.0
@@ -1274,7 +1278,7 @@ def confirm_throw(env, rec: dict, say=print, persist=lambda state="running": Non
                               "tub_puck": None if tub is None else (round(tub.x), round(tub.y), tub.count), "floor_dropped": getattr(env, "confirm_floor_dropped", None)}   # both reads together; a floor read dropped for want of a second picture is kept here
     rec["after"]["first_look"] = {k: rec["after"].get(k) for k in ("code", "words", "puck", "basket")}
     rec["after"].update({"code": code, "words": words, "puck": rec["confirm"]["look"]["floor_puck"], "basket": None if basket is None else (round(basket.claw_in, 1), round(basket.bearing_deg, 1))})
-    say(f"confirm: {code}: {words}")
+    say(f"confirm: {code}: {words}" + ("" if basket is None else f" (the tub read {basket.claw_in:.1f} in away; the walk-up aims for {bl.CONFIRM_READING_IN:.0f} in, 7 to 13 accepted)"))
     persist()
     if code in (bo.MADE, bo.NO_BASKET):
         _rest(env, rec)                                                       # a make: rest from the stand the look ended in; the run ends for the owner's reset
@@ -1653,9 +1657,11 @@ class RealEnv:
                 basket = bf.find_basket(jpeg)
                 seen[label] = (basket, pf.find_puck(jpeg, basket))
                 b_, p_ = seen[label]
-                save_picture(getattr(self, "run_stamp", "run"), getattr(self, "attempt", 0), f"after_{label}", jpeg, b_, p_, pf.find_puck_in_tub(jpeg, basket), {"t_s": round(time.monotonic() - t_look, 2)})
+                tub_ = pf.find_puck_in_tub(jpeg, basket)
+                save_picture(getattr(self, "run_stamp", "run"), getattr(self, "attempt", 0), f"after_{label}", jpeg, b_, p_, tub_, {"t_s": round(time.monotonic() - t_look, 2)})
                 self.look_readings[label] = {"t_s": (round(t_start, 2), round(t_end, 2)), "basket": None if b_ is None else (round(b_.claw_in, 1), round(b_.bearing_deg, 1), b_.width_px),
-                                             "puck": None if p_ is None else (round(p_.claw_in, 1), round(p_.bearing_deg, 1), p_.width_px, round(p_.x), round(p_.y))}
+                                             "puck": None if p_ is None else (round(p_.claw_in, 1), round(p_.bearing_deg, 1), p_.width_px, round(p_.x), round(p_.y)),
+                                             "inside": None if tub_ is None else (round(tub_.x), round(tub_.y), tub_.count)}
                 if label == "centre":
                     self.picture_ok = True
                     if self.show_picture:
@@ -1824,6 +1830,12 @@ class RealEnv:
         """The confirm step's reading from the last quick picture (claw down, taken at the end of the walk-up): (tub, puck on the floor, puck inside the tub), read when the picture was taken, so nothing waits."""
         cur = self.last_quick if self.last_quick is not None else (None, None, None)
         if cur[2] is None:
+            earlier = any(v.get("inside") for v in (getattr(self, "look_readings", None) or {}).values())     # the after-throw looks of this attempt read a puck inside the tub (2026-12-05, run 11: 56 and 60 px, then the confirm picture at 12.1 in read none and the throw was called a miss)
+            if earlier and cur[0] is not None:
+                self._quick("width")                                      # one more close picture before "missed"
+                again = self.last_quick
+                if again is not None and again[2] is not None:
+                    return self._note_floor(again, again)
             return cur
         hist = getattr(self, "quick_hist", [])
         if len(hist) >= 2 and tub_puck_agrees(hist[-2], cur):            # the walk-up's last two pictures both show it in the same place

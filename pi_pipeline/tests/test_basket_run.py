@@ -1278,3 +1278,19 @@ def test_a_floor_puck_read_beside_a_puck_in_the_tub_needs_a_second_picture_to_ma
     assert br.floor_read_needs_two((None, R(30.0, 18.0), inside), ("t", R(11.8, 20.0), inside))[1] is None   # a different place: dropped
     cur = ("t", None, inside)
     assert br.floor_read_needs_two((None, None, inside), cur) is cur
+
+
+def test_a_confirm_picture_with_no_puck_inside_takes_one_more_when_the_after_throw_looks_read_one():
+    cur = (_bk(), None, None)
+    env = br.RealEnv.__new__(br.RealEnv)
+    env.last_quick, env.quick_hist = cur, [cur]
+    env.look_readings = {"centre": {"inside": (120, 116, 60)}}
+    taken = []
+    again = (_bk(), None, _tp(120.0, 116.0))
+    env._quick = lambda by: (taken.append(by), setattr(env, "last_quick", again))[0]
+    assert env.quick_confirm() is again and taken == ["width"]                                         # the extra close picture reads it: a make
+    env.last_quick, taken[:] = cur, []
+    env._quick = lambda by: (taken.append(by), setattr(env, "last_quick", (_bk(), None, None)))[0]
+    assert env.quick_confirm()[2] is None and taken == ["width"]                                        # the extra picture reads none either: a miss, as before
+    env.look_readings, env.last_quick, taken[:] = {"centre": {"inside": None}}, cur, []
+    assert env.quick_confirm() is cur and not taken                                                    # the earlier looks read none: no extra picture

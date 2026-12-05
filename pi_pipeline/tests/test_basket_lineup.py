@@ -487,3 +487,17 @@ def test_a_tub_that_was_dead_ahead_and_reads_as_not_in_view_after_a_back_up_is_l
     out = bl.lineup(lambda: next(reads), M(), say=lambda s: None)
     assert moves[:2] == ["back", "forward"] and "scan" not in moves[:3]       # a look is not a move
     assert any(s["action"] == "look" for s in out["steps"])
+
+
+def test_the_stop_file_that_ended_a_run_is_named_once(tmp_path, monkeypatch, caplog):
+    import logging
+    f = tmp_path / "goal_stop"
+    f.write_text("")
+    monkeypatch.setattr(bl, "STOP_FILES", (str(f),))
+    monkeypatch.setattr(bl, "_stop_logged", set())
+    with caplog.at_level(logging.WARNING, logger="g2.basket"):
+        assert bl.stop_requested() and bl.stop_requested()
+    lines = [r.getMessage() for r in caplog.records if "stop requested" in r.getMessage()]
+    assert len(lines) == 1 and "goal_stop" in lines[0]
+    f.unlink()
+    assert bl.stop_requested() is False

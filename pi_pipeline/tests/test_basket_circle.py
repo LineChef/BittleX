@@ -498,3 +498,16 @@ def test_the_claw_looks_meter_the_light_in_the_background_before_the_first_pictu
     env._premeter(object())                                                                          # a camera with no premeter: nothing happens
     assert calls == [False]
     assert "self._premeter(cam)" in inspect.getsource(br.RealEnv.after_throw) and "self._premeter(cam)" in inspect.getsource(br.RealEnv.confirm_look)
+
+
+def test_a_tub_read_beyond_24_inches_in_the_forward_picture_is_not_believed():
+    """2026-12-05, run 11: bins and a table read as a tub at 27.3 in and turned him away mid-search."""
+    from types import SimpleNamespace as NS
+    st = br.CircleState()
+    st.phase, st.arcs, st.angle_deg = "glance", 3, 100.0
+    act = br.next_circle_action(None, NS(claw_in=27.3, bearing_deg=38.0), st)
+    assert "too tight" not in act.why and "turn away" not in act.why
+    st2 = br.CircleState()
+    st2.phase, st2.arcs, st2.angle_deg = "glance", 3, 100.0
+    act2 = br.next_circle_action(None, NS(claw_in=14.0, bearing_deg=38.0), st2)
+    assert "too tight" in act2.why
