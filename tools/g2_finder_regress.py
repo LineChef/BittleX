@@ -6,7 +6,7 @@
 
 It reads each picture with the CURRENT code (`basket_finder.find_basket_array`, `puck_finder.find_puck_array` with the tub in the picture, `find_puck_in_tub_array`) and prints:
   * the recognition set (default `tub`, labelled and hash-pinned: calibration data is read, never written): the tub found in how many pictures and with what mean distance error against the label, the pictures that should show a puck inside (label has "inside") and were read, and any "puck inside" read on a picture whose label says it is not;
-  * negatives (the wall pictures, the older cylinder and basket set, the wall calibration sets: no tub in them): how many the tub finder wrongly reads as a tub;
+  * negatives (the wall pictures without a tub, the older cylinder and basket set, the wall calibration folders without the tub; repeated pictures counted once): how many the tub finder wrongly reads as a tub; and the wall pictures that do show a tub (positives): how many it reads;
   * every extra folder given with --pictures (a run's copied pictures): what each picture reads.
 `--save FILE` writes every picture's reading as JSON; `--compare FILE` lists the pictures whose reading differs from that snapshot: run it before and after a finder change, and a real tub or puck that stops reading, or a new false one, shows at once (the 2026-11-25 check of 144 pictures, made by hand four times). The picture folders show the home: this never copies or prints picture content, only readings.
 """
@@ -76,6 +76,34 @@ def judge_set(readings: dict, labels: dict) -> dict:
     return {"pictures": n, "tub_found": found, "mean_error_in": round(sum(errs) / len(errs), 2) if errs else None, "inside_expected": inside_n, "inside_read": inside_ok, "inside_false": inside_false}
 
 
+WALL_TUB_SHOTS = (107, 108, 144, 145, 147, 151, 152, 153, 154, 155)   # wall/shot_NNN.jpg pictures that show a real tub (owner review 2026-12-05); every other wall picture is a negative
+TUB_CALIBRATION_DIRS = ("basket-blue", "basket-puck", "puck-align", "puck-near")   # wall_calibration folders whose pictures contain the tub: not negatives
+
+
+def split_negatives(root: str, limit: int = 400) -> tuple:
+    """(negatives, wall pictures with a tub). Negatives: the wall pictures without a tub, the older cylinder and basket set and the wall calibration folders that hold no tub; a picture whose bytes repeat an earlier one is dropped once."""
+    import hashlib
+    wall = sorted(glob.glob(os.path.join(root, "wall", "shot_*.jpg")))
+    pos = [f for f in wall if _shot_no(f) in WALL_TUB_SHOTS]
+    cand = ([f for f in wall if f not in pos] + sorted(glob.glob(os.path.join(root, "recognition_sets", "cylinder_basket", "shot_*.jpg")))
+            + [f for f in sorted(glob.glob(os.path.join(root, "wall_calibration", "*", "*.jpg"))) if os.path.basename(os.path.dirname(f)) not in TUB_CALIBRATION_DIRS])
+    seen, neg = set(), []
+    for f in cand:
+        h = hashlib.md5(open(f, "rb").read()).hexdigest()
+        if h in seen:
+            continue
+        seen.add(h)
+        neg.append(f)
+    return neg[:limit], pos
+
+
+def _shot_no(f: str) -> int:
+    try:
+        return int(os.path.basename(f)[5:-4])
+    except ValueError:
+        return -1
+
+
 def main(argv: list | None = None) -> None:
     ap = argparse.ArgumentParser(description=__doc__.split("\n\n")[0])
     ap.add_argument("--root", default=os.path.expanduser("~/Desktop/G2Memory/g2_pictures"))
@@ -106,8 +134,7 @@ def main(argv: list | None = None) -> None:
         for stem, label, v in j["inside_false"]:
             print(f"  FALSE inside: {stem} ({label}): {v}")
     if not a.no_negatives:
-        neg = (sorted(glob.glob(os.path.join(a.root, "wall", "shot_*.jpg"))) + sorted(glob.glob(os.path.join(a.root, "recognition_sets", "cylinder_basket", "shot_*.jpg")))
-               + sorted(glob.glob(os.path.join(a.root, "wall_calibration", "*", "*.jpg"))))[:400]
+        neg, wall_tubs = split_negatives(a.root)
         false = 0
         for f in neg:
             r = read_file(f)
@@ -116,6 +143,14 @@ def main(argv: list | None = None) -> None:
             allr[os.path.relpath(f, a.root)] = r
             false += 1 if r["tub"] is not None else 0
         print(f"negatives (no tub in them): {len(neg)} pictures, the tub finder reads a tub in {false}")
+        found = 0
+        for f in wall_tubs:
+            r = read_file(f)
+            if r is None:
+                continue
+            allr[os.path.relpath(f, a.root)] = r
+            found += 1 if r["tub"] is not None else 0
+        print(f"wall pictures with a real tub (positives): {len(wall_tubs)} pictures, the tub finder reads a tub in {found}")
     for d in a.pictures:
         for f in sorted(glob.glob(os.path.join(os.path.expanduser(d), "*.jpg"))):
             r = read_file(f)

@@ -6,7 +6,7 @@
 What it decides (every number is a constant below, with the reason):
   Mac   -- goes to ~/Desktop/G2Memory/_pruned/groom_data_<date>/ (restorable; `g2_groom.purge` deletes it after 14 days):
            * basket-run picture folders older than TUB_ERA_START (the tub's colour changed on 2026-11-26: older pictures are stale for the finders) or older than KEEP_RUN_PICTURES_DAYS;
-           * logs/diag session folders older than KEEP_DIAG_DAYS; the dedup/groom reports except the newest KEEP_REPORTS; old backups and quarantine folders.
+           * logs/diag session folders older than KEEP_DIAG_DAYS; the dedup/groom reports except the newest KEEP_REPORTS.
   Pi    -- needs the Pi idle (nothing running, no goal) and deletes ONLY what is already on the Mac:
            * ~/g2_runs/basket_run/pictures/<run> older than the same limits, after the Mac copy was pulled and checked (file count); the legacy quick/ duplicate folder;
            * ~/g2_runs/auto files older than KEEP_AUTO_DAYS; ~/.cache/pip when over PIP_CACHE_MAX_MB.
@@ -33,7 +33,6 @@ KEEP_RUN_PICTURES_DAYS = 45         # a run's pictures older than this are curat
 KEEP_DIAG_DAYS = 30
 KEEP_AUTO_DAYS = 30                 # ~/g2_runs/auto walk logs on the Pi
 KEEP_REPORTS = 3                    # the newest groom / dedup reports kept in _dedup_reports
-KEEP_BACKUP_DAYS = 30               # greenball_backup_*, test-output-quarantine-* folders in G2Memory
 PIP_CACHE_MAX_MB = 100
 MAC_ROOT = "~/Desktop/G2Memory"
 PRUNED = "~/Desktop/G2Memory/_pruned"
@@ -71,8 +70,6 @@ def plan_mac(root: str | None = None, now: float | None = None) -> dict:
             stems.setdefault(os.path.splitext(f)[0], []).append(os.path.join(rep, f))
         newest = sorted(stems, key=lambda s: max(os.path.getmtime(p) for p in stems[s]))
         out["_dedup_reports"] = [p for s in newest[:-KEEP_REPORTS] for p in stems[s]]
-    out["backups"] = [os.path.join(root, d) for d in sorted(os.listdir(root)) if re.match(r"^(greenball_backup|test-output-quarantine)", d) and os.path.isdir(os.path.join(root, d))
-                      and now - os.path.getmtime(os.path.join(root, d)) > KEEP_BACKUP_DAYS * 86400] if os.path.isdir(root) else []
     return {k: v for k, v in out.items() if v}
 
 

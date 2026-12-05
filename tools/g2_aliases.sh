@@ -919,5 +919,5 @@ g2oddleg() {
   ssh "$G2_PI" "cd ~/bittleX && PYTHONPATH=. pi_pipeline/.venv/bin/python -m pi_pipeline.diag.odd_leg $*"
 }
 
-# g2datagroom [--mac|--pi] [--apply]  -- groom the stale data on the Mac and the Pi (tools/g2_data_groom.py): basket-run pictures from before the blue tub or older than 45 days, diag logs and backups over 30 days, old reports, the Pi's old auto walk logs, the legacy quick/ folder and a large pip cache; the Pi side deletes only what the Mac already holds and only with the Pi idle. A dry run unless --apply; calibration and people pictures are never touched.
+# g2datagroom [--mac|--pi] [--apply]  -- groom the stale data on the Mac and the Pi (tools/g2_data_groom.py): basket-run pictures from before the blue tub or older than 45 days, diag logs over 30 days, old reports, the Pi's old auto walk logs, the legacy quick/ folder and a large pip cache; the Pi side deletes only what the Mac already holds and only with the Pi idle. A dry run unless --apply; calibration and people pictures are never touched.
 g2datagroom() { python3 "$G2_ROOT/tools/g2_data_groom.py" "$@"; }

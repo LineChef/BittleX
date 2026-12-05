@@ -1,5 +1,6 @@
 """tools/g2_goal_run_report.py and tools/g2_finder_regress.py: the pure parts (the Pi and the picture folders are not needed)."""
 import importlib.util
+import os
 import sys
 from pathlib import Path
 
@@ -90,3 +91,19 @@ def test_the_finder_regress_tool_reads_the_claw_down_tub_as_well():
     img[60:67, 100:130] = (30, 50, 120)
     r = fr.read_picture(img)
     assert r["tub"] is None and r["tub_down"] is not None and 26 <= r["tub_down"][2] <= 36
+
+
+def test_the_regress_negatives_leave_out_tub_pictures_and_repeats(tmp_path):
+    fr = load("g2_finder_regress")
+    def put(rel, data):
+        p = tmp_path / rel
+        p.parent.mkdir(parents=True, exist_ok=True)
+        p.write_bytes(data)
+    put("wall/shot_075.jpg", b"a")
+    put("wall/shot_107.jpg", b"b")                              # a real tub: a positive, not a negative
+    put("recognition_sets/cylinder_basket/shot_075.jpg", b"a")  # the same bytes as the wall picture: counted once
+    put("wall_calibration/basket-blue/x.jpg", b"c")             # holds the tub: not a negative
+    put("wall_calibration/puck-floor/y.jpg", b"d")
+    neg, pos = fr.split_negatives(str(tmp_path))
+    assert [os.path.relpath(f, tmp_path) for f in neg] == ["wall/shot_075.jpg", "wall_calibration/puck-floor/y.jpg"]
+    assert [os.path.basename(f) for f in pos] == ["shot_107.jpg"]
