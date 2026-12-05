@@ -1244,3 +1244,25 @@ def test_a_weak_lob_that_missed_is_retrieved_and_thrown_again_as_the_same_attemp
     a = r["attempts"][0]
     assert a["bad_lob"] is True and a["throw"]["quality"] == "weak" and "round_over" not in a and a["retrieval"]["outcome"] == "retrieved"
     assert len(r["attempts"]) == 2 and r["outcome"] == "made" and env.thrown == [False, True]
+
+
+def test_with_the_tub_ahead_and_no_puck_he_looks_beside_the_tub_before_the_pivot_scan():
+    from types import SimpleNamespace as NS
+    tub = NS(bearing_deg=4.0, claw_in=16.5)
+    st = br.RState()
+    a1 = br.next_retrieval_action(None, tub, st)
+    assert a1.kind == "scan" and a1.value == br.SCAN_STEP_DEG and "beside the tub" in a1.why         # one side, one chunk
+    a2 = br.next_retrieval_action(None, None, st)                                                 # the second look needs no tub in the picture: he already turned
+    assert a2.kind == "scan" and a2.value == -2 * br.SCAN_STEP_DEG and "other side" in a2.why
+    a3 = br.next_retrieval_action(None, None, st)
+    assert a3.kind == "scan" and a3.value == -br.SCAN_STEP_DEG and "pivot scan" in a3.why           # then the pivot scan, away from the sides already seen
+    assert st.scans == 1 and st.flank_looks == 2
+
+
+def test_the_tub_flank_looks_are_skipped_without_a_tub_ahead_with_the_puck_in_view_and_when_switched_off(monkeypatch):
+    from types import SimpleNamespace as NS
+    assert br.next_retrieval_action(None, None, br.RState()).why == "puck not in view: pivot scan"           # the pick-up drill: no tub
+    assert br.next_retrieval_action(None, NS(bearing_deg=70.0, claw_in=16.0), br.RState()).why == "puck not in view: pivot scan"   # the tub is off to the side: the scan turns there
+    assert "tub" not in br.next_retrieval_action(P(20.0, 10.0), NS(bearing_deg=4.0, claw_in=16.0), br.RState()).why   # a puck in view is followed as before
+    monkeypatch.setenv("G2_TUB_FLANK_LOOKS", "0")
+    assert br.next_retrieval_action(None, NS(bearing_deg=4.0, claw_in=16.0), br.RState()).why == "puck not in view: pivot scan"

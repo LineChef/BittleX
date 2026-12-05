@@ -140,12 +140,40 @@ class RState:
     picks_blind: int = 0             # (v2) picks made for a centred puck that went out of view at the claw
     realigns: int = 0                # (v2) back-offs to line up again for a puck near the claw but off the pick column (each widens the pick window: REALIGN_WIDEN_PX)
     side_turns: int = 0              # (v2) pivots toward a puck the floor finder lost but the side finder reads cut off by the picture's edge
+    flank_looks: int = 0             # looks beside the tub made before the pivot scan (0 to 2): the puck of a miss lands beside or behind the tub
+
+
+TUB_FLANK_MAX_BEARING_DEG = 45.0      # the tub is "ahead" (inside this bearing) when the puck is not in view: only then are its flanks looked at first
+TUB_FLANK_LOOKS = 2                   # one look to each side of the tub; G2_TUB_FLANK_LOOKS=0 turns it off (owner, 2026-12-05)
+
+
+def tub_flank_looks() -> int:
+    """How many looks beside the tub come before the pivot scan (default 2; the env switch G2_TUB_FLANK_LOOKS=0 brings back the scan alone)."""
+    try:
+        return max(0, min(2, int(os.environ.get("G2_TUB_FLANK_LOOKS", str(TUB_FLANK_LOOKS)))))
+    except ValueError:
+        return TUB_FLANK_LOOKS
+
+
+def _tub_flank_action(puck, basket, st: RState) -> RAction | None:
+    """After a miss the puck is not in view but the tub is: look beside the tub first (owner, 2026-12-05: on a Dec 5 run the puck most likely lay at the tub's side and the scan swept the other way for 14 steps). One pivot chunk to the scan's side, then two chunks back past the tub to its other side, then the pivot scan carries on away from the sides already looked at. Applies to every `retrieve` caller; it only starts when the tub is read in the same picture as the missing puck, so the pick-up drill (no tub) is unchanged."""
+    n = tub_flank_looks()
+    if puck is not None or n <= 0 or st.flank_looks >= n or st.scans > 0 or st.last_seen_in is not None:
+        return None
+    if st.flank_looks == 0 and (basket is None or abs(float(basket.bearing_deg)) > TUB_FLANK_MAX_BEARING_DEG):
+        return None                                                       # the tub is not ahead: the scan turns toward it as before
+    d = st.scan_dir
+    st.flank_looks += 1
+    if st.flank_looks == 1:
+        return RAction("scan", SCAN_STEP_DEG * d, "puck not in view, tub ahead: look beside the tub first (one side)")
+    st.scan_dir = -d                                                      # the scan goes on away from the side just seen
+    return RAction("scan", -2 * SCAN_STEP_DEG * d, "puck not in view, tub ahead: look at the tub's other side")
 
 
 def next_retrieval_action(puck, basket, st: RState) -> RAction:
     """`_next_retrieval_action` plus the overshoot bookkeeping: a puck seen at one look and gone at the next after a forward walk (the last walk or an approach step) is an overshoot (it is under the claw or past it); gone after a turn is a puck turned out of view; found again at the look after the back-up that followed means the back-up recovered it. Counted in `st.over`, each event kept in `st.over_events`."""
     prev, seen_before = st.last_kind, st.last_seen_in
-    act = _next_retrieval_action(puck, basket, st)
+    act = _tub_flank_action(puck, basket, st) or _next_retrieval_action(puck, basket, st)
     if puck is None and seen_before is not None and prev in ("forward", "pick", "nudge", "pivot", "scan", "back") and act.kind == "back":
         kind = "forward" if prev in ("forward", "pick") else "turn"
         st.over[f"lost_after_{kind}"] += 1
