@@ -351,7 +351,8 @@ def test_after_a_back_up_that_loses_the_tub_he_steps_forward_for_a_closer_look_b
     assert look.kind == "forward" and "closer" in look.why
     assert bl.MIN_STEP_IN <= look.value <= bl.FWD_STEP_MAX_IN and look.value <= 0.5 * back.value + 1e-9 or look.value == bl.MIN_STEP_IN
     assert [bl.next_action(None, st).kind for _ in range(2)] == ["look", "look"]      # the tub was dead ahead: two looks in place (a finder miss) before any turn
-    assert bl.next_action(None, st).kind == "scan"                           # still not seen after the closer look and the looks: the search begins
+    assert [bl.next_action(None, st).kind for _ in range(bl.DEAD_AHEAD_STEPS)] == ["forward"] * bl.DEAD_AHEAD_STEPS     # the looks saw the same picture: short steps for a new view (2026-12-05)
+    assert bl.next_action(None, st).kind == "scan"                           # still not seen after the closer look, the looks and the steps: the search begins
     assert bl.next_action(None, st).kind in ("scan", "arc")
 
 
@@ -384,7 +385,7 @@ def test_a_line_up_that_loses_the_tub_after_a_back_up_walks_forward_first_then_s
         def arc(self, v): return self._do("arc", v)
     out = bl.lineup(lambda: next(reads), M(), say=lambda s: None)
     names = [m[0] for m in moves]
-    assert names[:3] == ["back", "forward", "scan"], names
+    assert names[:3] == ["back", "forward", "forward"], names                       # the second forward is the dead-ahead step after the two looks
     assert out["outcome"] in ("aligned", "forced")
 
 
@@ -458,7 +459,14 @@ def test_a_tub_that_was_dead_ahead_and_reads_as_not_in_view_after_a_back_up_is_l
     back = bl.next_action(_R(9.0), st)
     assert back.kind == "back"
     assert [bl.next_action(None, st).kind for _ in range(bl.RELOOK_MAX)] == ["look"] * bl.RELOOK_MAX
+    assert [bl.next_action(None, st).kind for _ in range(bl.DEAD_AHEAD_STEPS)] == ["forward"] * bl.DEAD_AHEAD_STEPS     # then short steps for a new view, never a turn (2026-12-05: the falls of runs 2 and 10)
     assert bl.next_action(None, st).kind == "scan"
+    far = bl.LineupState()
+    far.recoveries = bl.RECOVER_MAX
+    bl.next_action(_R(25.0), far)
+    far.backed = True
+    assert [bl.next_action(None, far).kind for _ in range(bl.RELOOK_MAX)] == ["look"] * bl.RELOOK_MAX
+    assert bl.next_action(None, far).kind == "scan"                                  # 25 in away: no dead-ahead steps
     st2 = bl.LineupState()
     st2.recoveries = bl.RECOVER_MAX
     bl.next_action(_R(9.0, bearing_deg=bl.RELOOK_BEARING_DEG + 5), st2)                 # the tub was well off to one side: it may have left the picture, so no looks in place

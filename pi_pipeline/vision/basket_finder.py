@@ -145,13 +145,28 @@ def find_basket_array(rgb: np.ndarray, trace: list | None = None, pose: str = "u
             trace.append({"test": name, "blobs": sub})
         if r is not None:
             return r
+    if pose == "down":                                                       # last resort, claw-down blue only: the dense core of a blue band that the first pass turned down because glare and blue-tinted floor around the rim made it too wide
+        sub = [] if trace is not None else None
+        r = _find_basket(rgb, BLUE_STRICT, blue=True, trace=sub, pose=pose, core=True)
+        if trace is not None and sub:
+            trace.append({"test": "blue core", "blobs": sub})
+        if r is not None:
+            return r
     return None
 
 
 TRACE_MIN_PX, TRACE_KEEP = 15, 3            # the trace keeps seed blobs of at least this many pixels, the biggest this many per test
 
 
-def _find_basket(rgb: np.ndarray, seed_thr: tuple, blue: bool = False, trace: list | None = None, pose: str = "up") -> BasketReading | None:
+CORE_COL_PX, CORE_SPREAD_PX = 4, 3          # the core pass (below): a column belongs to the tub's core with at least this many blue pixels in it, and the band spreads this many columns past the core and no further
+
+
+def _core_columns(m: np.ndarray) -> np.ndarray:
+    """The columns of a blue mask that hold at least CORE_COL_PX blue pixels: the tub's dark rim is 4 to 7 rows deep, the blue-tinted floor and glare around it 1 to 3 (2026-12-05, a01_quick40 to 43 of the 10:27 run: the rim read as a 28 px core inside a 122 px blob of those and the band was turned down as too wide)."""
+    return m.sum(0) >= CORE_COL_PX
+
+
+def _find_basket(rgb: np.ndarray, seed_thr: tuple, blue: bool = False, trace: list | None = None, pose: str = "up", core: bool = False) -> BasketReading | None:
     h, w_img = rgb.shape[:2]
     m = _tape_mask(rgb, seed_thr, blue)
     m[h - IGNORE_BOTTOM_PX:, :] = False
@@ -160,6 +175,12 @@ def _find_basket(rgb: np.ndarray, seed_thr: tuple, blue: bool = False, trace: li
     else:
         m[BLUE_IGNORE_FROM_ROW:, :] = False                             # the claw tip's dark metal, not tape
     m[:HORIZON_Y, :] = False
+    core_cols = None
+    if core:
+        core_cols = _core_columns(m)
+        m[:, ~core_cols] = False
+        wide = np.convolve(core_cols.astype(int), np.ones(2 * CORE_SPREAD_PX + 1, dtype=int), mode="same") > 0
+        core_cols = wide
     cands: list = []
     seen: list = []
 
@@ -200,6 +221,8 @@ def _find_basket(rgb: np.ndarray, seed_thr: tuple, blue: bool = False, trace: li
         r_, b_ = rgb[..., 0].astype(float), rgb[..., 2].astype(float)
         pale_bright = (b_ > BLUE_BLOB_MAX_BLUE) & ((b_ - r_) / np.maximum(b_, 1.0) < BLUE_SPREAD_PALE_PURITY)
         loose = loose & ~pale_bright                                       # the spread stays on the tape's own colour, not the pale bed beside it
+    if core_cols is not None:
+        loose = loose & core_cols[None, :]                                  # the band spreads from the core only
     for c in cands:
         got = _band_reading(rgb, loose, c, blue, trace, pose)
         if got != _NOT_TAPE:

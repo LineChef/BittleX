@@ -29,6 +29,7 @@ FWD_STEP_MAX_IN, BACK_STEP_MAX_IN, FAR_STEP_MAX_IN, FAR_IN = 6.0, 12.0, 12.0, _T
 BACK_DRIFT_RATIO = 0.33       # a backward walk drifts to his right by this fraction of its length (nine timed runs 2026-11-23: 1 of 2, 3 of 9, 3 to 5 of 16 inches; docs/rl/real-walk-log.md)
 MIN_STEP_IN = 1.5
 RECOVER_FRACTION, RECOVER_MAX = 0.5, 2   # he saw the tub, backed up and lost it: before searching he walks forward this fraction of the back-up for a closer look (owner, 2026-12-01); at most RECOVER_MAX times a line-up, so a back-up that loses the tub and a step that finds it too close cannot repeat for ever
+DEAD_AHEAD_STEPS, DEAD_AHEAD_MAX_IN = 2, 22.0   # the looks in place saw the same picture twice and the tub is still lost, dead ahead and nearer than this: a short step forward (MIN_STEP_IN) is a new view, tried this many times before any turn (owner approved 2026-12-05: the falls of runs 2 and 10 came within 2 s of the first pivot after exactly this)
 RELOOK_MAX, RELOOK_BEARING_DEG = 2, 12.0   # the tub was dead ahead (within this many degrees) when he backed up and then read as not in view, after the closer looks: look again in place this many times before the search turns him away (2026-12-04: a tub in plain view, centred, was missed by the finder three back-ups in a row and he spun 160 degrees away on three blind scans)
 ALIGN_TOL_DEG = 3.0          # about 0.8 inch sideways at 16 inches, the sideways spread of the lob
 PIVOT_MIN_DEG, PIVOT_CYCLE_DEG = 18.0, 27.0
@@ -71,6 +72,8 @@ class LineupState:
     recoveries: int = 0              # closer looks taken in this line-up (RECOVER_MAX)
     search_sign: int = 1             # which way the search for the tub turns: +1 right (the owner's default: after a pick-up it is almost always to his right), -1 left when the tub was last seen to his left (plan item 3, 2026-12-02)
     last_b: float | None = None      # the bearing of the last reading of the tub (the re-look in place is only for a tub that was dead ahead)
+    last_d: float | None = None      # the distance of the last reading of the tub
+    dead_steps: int = 0              # small steps forward taken for the loss that is going on, after the looks in place (DEAD_AHEAD_STEPS)
     relooks: int = 0                 # pictures taken in place for the loss that is going on (RELOOK_MAX)
     backed: bool = False             # he just backed up: the tub must be squared up again (a back-up drifts him sideways) before he walks forward (owner, 2026-11-25)
     log: list = field(default_factory=list)
@@ -130,6 +133,9 @@ def next_action(reading, st: LineupState, target_in: float | None = None, dist_t
         if st.backed and st.last_b is not None and abs(st.last_b) <= RELOOK_BEARING_DEG and st.relooks < RELOOK_MAX and st.scan_steps == 0 and (st.recovered_this_loss or st.recoveries >= RECOVER_MAX):
             st.relooks += 1                                                            # the tub was dead ahead and one back-up later it is "not in view": most likely the finder missed it in this picture, so look again where he stands before any turn
             return Action("look", 0.0, "lost after a back-up with the tub dead ahead: look again before searching")
+        if st.backed and st.last_b is not None and abs(st.last_b) <= RELOOK_BEARING_DEG and st.last_d is not None and st.last_d < DEAD_AHEAD_MAX_IN and st.dead_steps < DEAD_AHEAD_STEPS and st.scan_steps == 0:
+            st.dead_steps += 1
+            return Action("forward", MIN_STEP_IN, "lost after a back-up with the tub dead ahead and the looks in place found nothing: a short step forward for a new view before any turn")
         if st.scan_steps >= SEARCH_MAX_STEPS:
             return Action("give_up", 0.0, "basket_not_found")
         arc_phase = (st.scan_steps // SEARCH_PHASE_STEPS) % 2 == 1                 # to his right all the way: a pivot scan round, then an arc scan round, and again
@@ -142,7 +148,7 @@ def next_action(reading, st: LineupState, target_in: float | None = None, dist_t
         return Action("scan", SCAN_STEP_DEG * st.search_sign, "basket not in view: pivot scan" + side)
     st.scanned_deg, st.scan_steps = 0.0, 0
     st.recovered_this_loss = False
-    st.relooks, st.last_b = 0, float(reading.bearing_deg)
+    st.relooks, st.dead_steps, st.last_b, st.last_d = 0, 0, float(reading.bearing_deg), float(reading.claw_in)
     if st.lost_after_attempt:
         st.lost_after_attempt = False
         st.reset()                                                                     # the tub was lost after an attempt and is found again: the count starts over (once)
