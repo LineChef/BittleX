@@ -500,6 +500,7 @@ class SerialLink:
     _stand_refused = False                        # set when the eased stand-up could not run: send() then drops the command that asked for it
     _skip_firmware_stand = False                  # set by _stand_up when the arm's own stand-up ran: the kbalance / kup that asked for it is not sent
     _last_motion_t: float | None = None          # when last_motion_command went out (monotonic)
+    last_hold_refusal: str | None = None         # why the last hold_stand returned False
     last_pose_read: dict | None = None           # the outcome of the last read_leg_pose() (ok, rows, ms, spread, pose)
 
     last_ease: dict | None = None                 # what the last skill's transition did: {"cmd", "ran", "why", "start", "secs", "delta"} (the drill prints it; "why" says what kept a ramp from running)
@@ -834,11 +835,15 @@ class SerialLink:
         try:
             from pi_pipeline.gait import standup
             last = (self.last_motion_command or "").strip()
-            if last not in ("kbalance", "kup") or self.fall_latched_at is not None or getattr(self, "_eased_playing", False) or self._ramping or self._quiet_active():
+            why = ("last command " + (last or "none") + " is not kbalance or kup" if last not in ("kbalance", "kup") else "fall latched" if self.fall_latched_at is not None
+                   else "eased move playing" if getattr(self, "_eased_playing", False) else "ramp on" if self._ramping else "skill quiet window" if self._quiet_active() else None)
+            if why:
+                self.last_hold_refusal = why                  # the stand guard logs it (stand_guard._hold_refused)
                 return False
             now = time.monotonic()
             t_last = self._last_motion_t
             if min_idle_s > 0 and (now - (t_last or 0.0) < min_idle_s or now - self._last_data_t < max(min_idle_s, SKILL_QUIET_S)):
+                self.last_hold_refusal = "less than %.0f s since the last command or data skill" % min_idle_s
                 return False
             self.send(standup.move_cmd(standup.balance_pose()), read_reply=False, settle=0.0)
             self.last_motion_command, self._last_motion_t = last, t_last

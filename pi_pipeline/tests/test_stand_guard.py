@@ -481,3 +481,55 @@ def test_a_short_stand_or_one_that_was_not_standing_is_not_an_episode():
     g2, _ = sag_run(lambda s: -2.0, standing=False)
     g2.note_activity()
     assert _read_jsonl(sag_log.episode_path()) == []
+
+
+def test_a_move_sent_straight_to_the_link_ends_the_idle_stand_and_is_logged_without_the_actuator_hook():
+    """Goals and the chase send their moves to the link, not through the actuator's note_activity: the idle stand must still be logged (2026-12-05: no stand_episodes.jsonl after five goal runs)."""
+    from pi_pipeline.gait import sag_log
+    link, clock = FakeLink(), Clock()
+    link.last_motion_command, link._last_motion_t = "kbalance", 100.0
+    g = StandGuard(link, guard=True, balance_off_idle=False, clock=clock, on_sag=lambda r, p: None, is_standing=lambda: True)
+    g.note_activity()
+    for _ in range(50):                                                    # 10 s standing level
+        clock.t += 0.2
+        link.queue = [imu_line(1.0, -2.0)]
+        g.tick()
+    link.last_motion_command, link._last_motion_t = "kpickF", 110.0         # a goal move straight to the link
+    clock.t += 0.2
+    link.queue = [imu_line(1.0, -2.0)]
+    g.tick()
+    rows = _read_jsonl(sag_log.episode_path())
+    assert len(rows) == 1 and rows[0]["sag"] is False and rows[0]["idle_s"] >= 9.5 and rows[0]["started_by"] == "kbalance"
+
+
+def test_a_link_command_does_not_reset_the_guards_quiet_or_reference_state():
+    link, clock = FakeLink(), Clock()
+    link.last_motion_command, link._last_motion_t = "kbalance", 100.0
+    g = StandGuard(link, guard=True, balance_off_idle=False, clock=clock, on_sag=lambda r, p: None, is_standing=lambda: True)
+    g.note_activity()
+    for _ in range(30):
+        clock.t += 0.2
+        link.queue = [imu_line(1.0, -2.0)]
+        g.tick()
+    active, ref = g._active_at, g._ref
+    link._last_motion_t = 110.0
+    clock.t += 0.2
+    link.queue = [imu_line(1.0, -2.0)]
+    g.tick()
+    assert g._active_at == active and g._ref == ref
+
+
+def test_a_due_stand_hold_that_is_refused_says_why_and_counts_it(caplog):
+    import logging
+    link, clock = FakeLink(), Clock()
+    link.last_motion_command, link.hold_stand = "kpickF", (lambda min_idle_s=0.0: setattr(link, "last_hold_refusal", "last command kpickF is not kbalance or kup") or False)
+    g = StandGuard(link, guard=True, balance_off_idle=False, clock=clock, on_sag=lambda r, p: None, is_standing=lambda: True)
+    g._hold_s, g._hold_max_tilt = 4.0, 8.0
+    g.note_activity()
+    with caplog.at_level(logging.INFO, logger="g2.stand_guard"):
+        for _ in range(60):
+            clock.t += 0.2
+            link.queue = [imu_line(1.0, -2.0)]
+            g.tick()
+    assert g.holds == 0 and any("kpickF is not kbalance or kup" in k for k in g.hold_refusals)
+    assert any("stand hold not sent" in r.getMessage() for r in caplog.records)

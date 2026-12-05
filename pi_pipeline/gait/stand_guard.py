@@ -158,6 +158,8 @@ class StandGuard:
                 self._hold_s, self._hold_max_tilt = self._hold_s or 0.0, self._hold_max_tilt or 8.0
         self._last_hold = -1e9
         self.holds = 0
+        self.hold_refusals: dict = {}               # why a due stand hold was not sent -> how many times (logged at info every 30 s: the holds sent only show as a count, so a hold that never runs must say why)
+        self._hold_refusal_logged = -1e9
 
     OFF_RESEND_S = 30.0
     FIRST_FRAME_RESEND_S = 3.0           # before the first frame: send `gP` again this often (the deaf-board verdict is at 20 s)
@@ -215,7 +217,20 @@ class StandGuard:
         self._active_at = self._clock()
         self._ref = None
         self._det.reset()
-        self._ep = {"t0": self._active_at, "wall": time.time(), "started_by": None, "standing": False, "dev_max": 0.0, "sags0": self.sags, "ref": None, "holds0": self.holds}
+        self._ep = {"t0": self._active_at, "wall": time.time(), "started_by": None, "standing": False, "dev_max": 0.0, "sags0": self.sags, "ref": None, "holds0": self.holds, "cmd_t": self._link_cmd_t()}
+
+    def _link_cmd_t(self):
+        """When the link last sent a motion command: a goal or a chase sends its moves straight to the link, not through the actuator's `note_activity`, so this is how an idle stand's end is seen there."""
+        return getattr(self._link, "_last_motion_t", None)
+
+    def _roll_episode(self, now: float) -> None:
+        """A motion command went to the link without `note_activity` (every goal and chase move): close the idle stand that ended and open the next one, WITHOUT the quiet / reference / detector reset that `note_activity` does (the busy and quiet logic of the other modes stays as it was). Its tilt reference is its own (the median a few seconds in)."""
+        ep = self._ep
+        t = self._link_cmd_t()
+        if ep is None or t is None or t == ep.get("cmd_t"):
+            return
+        self._close_episode(now)
+        self._ep = {"t0": now, "wall": time.time(), "started_by": None, "standing": False, "dev_max": 0.0, "sags0": self.sags, "ref": None, "holds0": self.holds, "cmd_t": t, "own_ref": True}
 
     def _track_episode(self, now: float, roll: float, pitch: float) -> None:
         """One IMU frame of the open idle stand: who started it, whether he is standing, and the largest tilt change from how he stood a few seconds in (or from level, with no reference yet)."""
@@ -229,7 +244,15 @@ class StandGuard:
                 ep["standing"] = True
         except Exception:  # noqa: BLE001
             pass
-        if now - ep["t0"] >= 3.0 and self._ref is not None:                 # only once the reference (how he stood a few seconds in) exists
+        if ep.get("own_ref"):                                                  # an episode opened by a move sent straight to the link: its reference is its own median 3 s in
+            if ep["ref"] is None and now - ep["t0"] >= 3.0:
+                rows = [x for x in self._hist if x[0] >= ep["t0"] + 1.0]
+                m = self._median_tilt(rows) if len(rows) >= 3 else None
+                if m is not None:
+                    ep["ref"] = list(m)
+            if ep["ref"] is not None:
+                ep["dev_max"] = max(ep["dev_max"], abs(roll - ep["ref"][0]), abs(pitch - ep["ref"][1]))
+        elif now - ep["t0"] >= 3.0 and self._ref is not None:                 # only once the reference (how he stood a few seconds in) exists
             if ep["ref"] is None:
                 ep["ref"] = list(self._ref)
             ep["dev_max"] = max(ep["dev_max"], abs(roll - self._ref[0]), abs(pitch - self._ref[1]))
@@ -304,6 +327,13 @@ class StandGuard:
                 self.note_activity()                  # the recovery's own moves are not a stand to judge
         threading.Thread(target=work, name="sag-recovery", daemon=True).start()
 
+    def _hold_refused(self, now: float, why: str) -> None:
+        """A stand hold was due and was not sent: count the reason and say so at info at most every 30 s (owner, 2026-12-05: 0 holds in five goal runs and no line saying why)."""
+        self.hold_refusals[why] = self.hold_refusals.get(why, 0) + 1
+        if now - self._hold_refusal_logged >= 30.0:
+            self._hold_refusal_logged = now
+            log.info("stand hold not sent: %s (refusals so far: %s; sent %d)", why, ", ".join(f"{k} x{v}" for k, v in sorted(self.hold_refusals.items())), self.holds)
+
     def _hold_stand(self, now: float) -> None:
         """Standing still: the stand angles again every `stand_hold_s` (the link's `hold_stand` refuses while a move, a skill or an eased move is recent or playing, and anywhere but the stand pose, so a gait,
         a turn or a policy walk is never touched). It runs while a goal or a roam has the guard standing aside (`is_busy`): that is where he stands still between moves. Not while a sag recovery runs,
@@ -312,18 +342,25 @@ class StandGuard:
             if not self._hold_s or self._hold_s <= 0 or self._sag_running or self._fell or now - self._last_hold < self._hold_s:
                 return
             fn = getattr(self._link, "hold_stand", None)
-            if not callable(fn) or not self._is_standing():
+            if not callable(fn):
+                return
+            if not self._is_standing():
+                self._hold_refused(now, "not standing")
                 return
             rows = [x for x in self._hist if x[0] >= now - 1.5]
             if len(rows) < 3:
-                return                                                   # no recent frames: the tilt cannot be judged, nothing is sent
+                self._hold_refused(now, "fewer than 3 recent IMU frames")      # no recent frames: the tilt cannot be judged, nothing is sent
+                return
             roll, pitch = self._median_tilt(rows)
             if max(abs(roll), abs(pitch)) > self._hold_max_tilt:
+                self._hold_refused(now, "tilt over the hold limit")
                 return
             if fn(self._hold_s):
                 self._last_hold = now
                 self.holds += 1
                 log.debug("stand hold: the stand angles sent again (%d so far)", self.holds)
+            else:
+                self._hold_refused(now, "link: " + (getattr(self._link, "last_hold_refusal", None) or "refused"))
         except Exception:  # noqa: BLE001
             log.debug("stand hold failed", exc_info=True)
 
@@ -466,6 +503,7 @@ class StandGuard:
             r = parse_imu_line(line)
             if r is not None:
                 self._hist.append((now, math.degrees(r[0]), math.degrees(r[1])))
+                self._roll_episode(now)
                 self._track_episode(now, math.degrees(r[0]), math.degrees(r[1]))
                 if self._rec is not None:
                     self._rec.feed(now, line)
