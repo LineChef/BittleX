@@ -1,6 +1,6 @@
 <svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 640 320" width="640" height="320" role="img" aria-labelledby="t d">
 <title id="t">The basket: score of every attempt</title>
-<desc id="d">46 attempts in order, oldest left: each score from 0 to 1 as a dot, with a running average of 10. A dashed line shows a change of scoring rule; averages restart there.</desc>
+<desc id="d">113 attempts in order, oldest left: each score from 0 to 1 as a dot, with a running average of 10. A dashed line shows a change of scoring rule; averages restart there.</desc>
 <style>.bg{fill:#fff}.ax{stroke:#8a8f98;stroke-width:1;fill:none}.gr{stroke:#e3e5e8;stroke-width:1}.tx{fill:#2b2f36;font:12px system-ui,sans-serif}.tt{fill:#2b2f36;font:600 14px system-ui,sans-serif}.sm{fill:#5b616b;font:11px system-ui,sans-serif}.b1{fill:#2f6fdb}.b2{fill:#d9822b}.b3{fill:#8a8f98}.ln{stroke:#d9822b;stroke-width:2;fill:none}.pt{fill:#2f6fdb;fill-opacity:.45}.ep{stroke:#8a8f98;stroke-dasharray:4 3}@media (prefers-color-scheme:dark){.bg{fill:#14171c}.ax{stroke:#7b818c}.gr{stroke:#2a2f37}.tx,.tt{fill:#e6e8eb}.sm{fill:#a2a8b2}.b1{fill:#6aa3ff}.b2{fill:#f0a35a}.pt{fill:#6aa3ff;fill-opacity:.5}.ln{stroke:#f0a35a}}</style>
 <rect class="bg" x="0" y="0" width="640" height="320"/>
 <text class="tt" x="20" y="26">The basket: score of every attempt</text>
@@ -16,54 +16,121 @@
 <text class="sm" x="58" y="56.0" text-anchor="end">1</text>
 <line class="ax" x1="64" y1="264" x2="620" y2="264"/><line class="ax" x1="64" y1="264" x2="64" y2="52"/>
 <text class="sm" x="16" y="158" transform="rotate(-90 16 158)" text-anchor="middle">score (1 = success)</text>
-<circle class="pt" cx="70.0" cy="52.0" r="3"/>
-<circle class="pt" cx="82.1" cy="264.0" r="3"/>
-<circle class="pt" cx="94.2" cy="52.0" r="3"/>
-<circle class="pt" cx="106.3" cy="52.0" r="3"/>
-<circle class="pt" cx="118.4" cy="52.0" r="3"/>
-<circle class="pt" cx="130.5" cy="264.0" r="3"/>
-<circle class="pt" cx="142.6" cy="264.0" r="3"/>
-<circle class="pt" cx="154.7" cy="264.0" r="3"/>
-<circle class="pt" cx="166.7" cy="52.0" r="3"/>
-<circle class="pt" cx="178.8" cy="264.0" r="3"/>
-<circle class="pt" cx="190.9" cy="264.0" r="3"/>
-<circle class="pt" cx="203.0" cy="158.0" r="3"/>
-<circle class="pt" cx="215.1" cy="52.0" r="3"/>
-<circle class="pt" cx="227.2" cy="264.0" r="3"/>
-<circle class="pt" cx="239.3" cy="264.0" r="3"/>
-<circle class="pt" cx="251.3" cy="264.0" r="3"/>
-<circle class="pt" cx="263.4" cy="264.0" r="3"/>
-<circle class="pt" cx="275.5" cy="158.0" r="3"/>
-<circle class="pt" cx="287.6" cy="264.0" r="3"/>
-<circle class="pt" cx="299.7" cy="52.0" r="3"/>
-<circle class="pt" cx="311.8" cy="264.0" r="3"/>
-<circle class="pt" cx="323.9" cy="264.0" r="3"/>
-<circle class="pt" cx="336.0" cy="158.0" r="3"/>
-<circle class="pt" cx="348.0" cy="264.0" r="3"/>
-<circle class="pt" cx="360.1" cy="264.0" r="3"/>
-<circle class="pt" cx="372.2" cy="264.0" r="3"/>
-<circle class="pt" cx="384.3" cy="158.0" r="3"/>
-<circle class="pt" cx="396.4" cy="264.0" r="3"/>
-<circle class="pt" cx="408.5" cy="158.0" r="3"/>
-<circle class="pt" cx="420.6" cy="158.0" r="3"/>
-<circle class="pt" cx="432.7" cy="158.0" r="3"/>
-<circle class="pt" cx="444.7" cy="264.0" r="3"/>
-<circle class="pt" cx="456.8" cy="264.0" r="3"/>
-<circle class="pt" cx="468.9" cy="264.0" r="3"/>
-<circle class="pt" cx="481.0" cy="264.0" r="3"/>
-<circle class="pt" cx="493.1" cy="158.0" r="3"/>
-<circle class="pt" cx="505.2" cy="52.0" r="3"/>
-<circle class="pt" cx="517.3" cy="264.0" r="3"/>
-<circle class="pt" cx="529.3" cy="52.0" r="3"/>
-<circle class="pt" cx="541.4" cy="264.0" r="3"/>
-<circle class="pt" cx="553.5" cy="264.0" r="3"/>
-<circle class="pt" cx="565.6" cy="158.0" r="3"/>
-<circle class="pt" cx="577.7" cy="52.0" r="3"/>
-<circle class="pt" cx="589.8" cy="264.0" r="3"/>
-<circle class="pt" cx="601.9" cy="264.0" r="3"/>
-<circle class="pt" cx="614.0" cy="158.0" r="3"/>
-<polyline class="ln" points="70.0,52.0 82.1,158.0 94.2,122.7 106.3,105.0 118.4,94.4 130.5,122.7 142.6,142.9 154.7,158.0 166.7,146.2 178.8,158.0 190.9,179.2 203.0,168.6 215.1,168.6 227.2,189.8 239.3,211.0 251.3,211.0 263.4,211.0 275.5,200.4 287.6,221.6 299.7,200.4 311.8,200.4 323.9,211.0 336.0,221.6 348.0,221.6 360.1,221.6 372.2,221.6 384.3,211.0 396.4,221.6 408.5,211.0 420.6,221.6 432.7,211.0 444.7,211.0 456.8,221.6 468.9,221.6 481.0,221.6 493.1,211.0 505.2,200.4 517.3,200.4 529.3,189.8 541.4,200.4"/>
-<line class="ep" x1="547.5" y1="52" x2="547.5" y2="264"/>
-<polyline class="ln" points="553.5,264.0 565.6,211.0 577.7,158.0 589.8,184.5 601.9,200.4 614.0,193.3"/>
+<circle class="pt" cx="66.5" cy="52.0" r="3"/>
+<circle class="pt" cx="71.4" cy="264.0" r="3"/>
+<circle class="pt" cx="76.3" cy="52.0" r="3"/>
+<circle class="pt" cx="81.2" cy="52.0" r="3"/>
+<circle class="pt" cx="86.1" cy="52.0" r="3"/>
+<circle class="pt" cx="91.1" cy="264.0" r="3"/>
+<circle class="pt" cx="96.0" cy="264.0" r="3"/>
+<circle class="pt" cx="100.9" cy="264.0" r="3"/>
+<circle class="pt" cx="105.8" cy="52.0" r="3"/>
+<circle class="pt" cx="110.7" cy="264.0" r="3"/>
+<circle class="pt" cx="115.7" cy="264.0" r="3"/>
+<circle class="pt" cx="120.6" cy="158.0" r="3"/>
+<circle class="pt" cx="125.5" cy="52.0" r="3"/>
+<circle class="pt" cx="130.4" cy="264.0" r="3"/>
+<circle class="pt" cx="135.3" cy="264.0" r="3"/>
+<circle class="pt" cx="140.3" cy="264.0" r="3"/>
+<circle class="pt" cx="145.2" cy="264.0" r="3"/>
+<circle class="pt" cx="150.1" cy="158.0" r="3"/>
+<circle class="pt" cx="155.0" cy="264.0" r="3"/>
+<circle class="pt" cx="159.9" cy="52.0" r="3"/>
+<circle class="pt" cx="164.9" cy="264.0" r="3"/>
+<circle class="pt" cx="169.8" cy="264.0" r="3"/>
+<circle class="pt" cx="174.7" cy="158.0" r="3"/>
+<circle class="pt" cx="179.6" cy="264.0" r="3"/>
+<circle class="pt" cx="184.5" cy="264.0" r="3"/>
+<circle class="pt" cx="189.5" cy="264.0" r="3"/>
+<circle class="pt" cx="194.4" cy="158.0" r="3"/>
+<circle class="pt" cx="199.3" cy="264.0" r="3"/>
+<circle class="pt" cx="204.2" cy="158.0" r="3"/>
+<circle class="pt" cx="209.2" cy="158.0" r="3"/>
+<circle class="pt" cx="214.1" cy="158.0" r="3"/>
+<circle class="pt" cx="219.0" cy="264.0" r="3"/>
+<circle class="pt" cx="223.9" cy="264.0" r="3"/>
+<circle class="pt" cx="228.8" cy="264.0" r="3"/>
+<circle class="pt" cx="233.8" cy="264.0" r="3"/>
+<circle class="pt" cx="238.7" cy="158.0" r="3"/>
+<circle class="pt" cx="243.6" cy="52.0" r="3"/>
+<circle class="pt" cx="248.5" cy="264.0" r="3"/>
+<circle class="pt" cx="253.4" cy="52.0" r="3"/>
+<circle class="pt" cx="258.4" cy="264.0" r="3"/>
+<circle class="pt" cx="263.3" cy="264.0" r="3"/>
+<circle class="pt" cx="268.2" cy="158.0" r="3"/>
+<circle class="pt" cx="273.1" cy="52.0" r="3"/>
+<circle class="pt" cx="278.0" cy="264.0" r="3"/>
+<circle class="pt" cx="283.0" cy="264.0" r="3"/>
+<circle class="pt" cx="287.9" cy="158.0" r="3"/>
+<circle class="pt" cx="292.8" cy="264.0" r="3"/>
+<circle class="pt" cx="297.7" cy="158.0" r="3"/>
+<circle class="pt" cx="302.6" cy="52.0" r="3"/>
+<circle class="pt" cx="307.6" cy="264.0" r="3"/>
+<circle class="pt" cx="312.5" cy="158.0" r="3"/>
+<circle class="pt" cx="317.4" cy="264.0" r="3"/>
+<circle class="pt" cx="322.3" cy="264.0" r="3"/>
+<circle class="pt" cx="327.2" cy="264.0" r="3"/>
+<circle class="pt" cx="332.2" cy="264.0" r="3"/>
+<circle class="pt" cx="337.1" cy="264.0" r="3"/>
+<circle class="pt" cx="342.0" cy="264.0" r="3"/>
+<circle class="pt" cx="346.9" cy="264.0" r="3"/>
+<circle class="pt" cx="351.8" cy="264.0" r="3"/>
+<circle class="pt" cx="356.8" cy="264.0" r="3"/>
+<circle class="pt" cx="361.7" cy="264.0" r="3"/>
+<circle class="pt" cx="366.6" cy="264.0" r="3"/>
+<circle class="pt" cx="371.5" cy="264.0" r="3"/>
+<circle class="pt" cx="376.4" cy="264.0" r="3"/>
+<circle class="pt" cx="381.4" cy="264.0" r="3"/>
+<circle class="pt" cx="386.3" cy="264.0" r="3"/>
+<circle class="pt" cx="391.2" cy="264.0" r="3"/>
+<circle class="pt" cx="396.1" cy="264.0" r="3"/>
+<circle class="pt" cx="401.0" cy="52.0" r="3"/>
+<circle class="pt" cx="406.0" cy="264.0" r="3"/>
+<circle class="pt" cx="410.9" cy="52.0" r="3"/>
+<circle class="pt" cx="415.8" cy="264.0" r="3"/>
+<circle class="pt" cx="420.7" cy="264.0" r="3"/>
+<circle class="pt" cx="425.6" cy="264.0" r="3"/>
+<circle class="pt" cx="430.6" cy="52.0" r="3"/>
+<circle class="pt" cx="435.5" cy="264.0" r="3"/>
+<circle class="pt" cx="440.4" cy="52.0" r="3"/>
+<circle class="pt" cx="445.3" cy="52.0" r="3"/>
+<circle class="pt" cx="450.2" cy="264.0" r="3"/>
+<circle class="pt" cx="455.2" cy="52.0" r="3"/>
+<circle class="pt" cx="460.1" cy="264.0" r="3"/>
+<circle class="pt" cx="465.0" cy="52.0" r="3"/>
+<circle class="pt" cx="469.9" cy="52.0" r="3"/>
+<circle class="pt" cx="474.8" cy="264.0" r="3"/>
+<circle class="pt" cx="479.8" cy="158.0" r="3"/>
+<circle class="pt" cx="484.7" cy="52.0" r="3"/>
+<circle class="pt" cx="489.6" cy="264.0" r="3"/>
+<circle class="pt" cx="494.5" cy="264.0" r="3"/>
+<circle class="pt" cx="499.5" cy="264.0" r="3"/>
+<circle class="pt" cx="504.4" cy="52.0" r="3"/>
+<circle class="pt" cx="509.3" cy="264.0" r="3"/>
+<circle class="pt" cx="514.2" cy="264.0" r="3"/>
+<circle class="pt" cx="519.1" cy="52.0" r="3"/>
+<circle class="pt" cx="524.1" cy="158.0" r="3"/>
+<circle class="pt" cx="529.0" cy="52.0" r="3"/>
+<circle class="pt" cx="533.9" cy="52.0" r="3"/>
+<circle class="pt" cx="538.8" cy="52.0" r="3"/>
+<circle class="pt" cx="543.7" cy="264.0" r="3"/>
+<circle class="pt" cx="548.7" cy="158.0" r="3"/>
+<circle class="pt" cx="553.6" cy="264.0" r="3"/>
+<circle class="pt" cx="558.5" cy="158.0" r="3"/>
+<circle class="pt" cx="563.4" cy="52.0" r="3"/>
+<circle class="pt" cx="568.3" cy="264.0" r="3"/>
+<circle class="pt" cx="573.3" cy="264.0" r="3"/>
+<circle class="pt" cx="578.2" cy="264.0" r="3"/>
+<circle class="pt" cx="583.1" cy="264.0" r="3"/>
+<circle class="pt" cx="588.0" cy="264.0" r="3"/>
+<circle class="pt" cx="592.9" cy="52.0" r="3"/>
+<circle class="pt" cx="597.9" cy="264.0" r="3"/>
+<circle class="pt" cx="602.8" cy="52.0" r="3"/>
+<circle class="pt" cx="607.7" cy="264.0" r="3"/>
+<circle class="pt" cx="612.6" cy="264.0" r="3"/>
+<circle class="pt" cx="617.5" cy="264.0" r="3"/>
+<polyline class="ln" points="66.5,52.0 71.4,158.0 76.3,122.7 81.2,105.0 86.1,94.4 91.1,122.7 96.0,142.9 100.9,158.0 105.8,146.2 110.7,158.0 115.7,179.2 120.6,168.6 125.5,168.6 130.4,189.8 135.3,211.0 140.3,211.0 145.2,211.0 150.1,200.4 155.0,221.6 159.9,200.4 164.9,200.4 169.8,211.0 174.7,221.6 179.6,221.6 184.5,221.6 189.5,221.6 194.4,211.0 199.3,221.6 204.2,211.0 209.2,221.6 214.1,211.0 219.0,211.0 223.9,221.6 228.8,221.6 233.8,221.6 238.7,211.0 243.6,200.4 248.5,200.4 253.4,189.8 258.4,200.4"/>
+<line class="ep" x1="260.8" y1="52" x2="260.8" y2="264"/>
+<polyline class="ln" points="263.3,264.0 268.2,211.0 273.1,158.0 278.0,184.5 283.0,200.4 287.9,193.3 292.8,203.4 297.7,197.8 302.6,181.6 307.6,189.8 312.5,179.2 317.4,189.8 322.3,211.0 327.2,211.0 332.2,211.0 337.1,221.6 342.0,221.6 346.9,232.2 351.8,253.4 356.8,253.4 361.7,264.0 366.6,264.0 371.5,264.0 376.4,264.0 381.4,264.0 386.3,264.0 391.2,264.0 396.1,264.0 401.0,242.8 406.0,242.8 410.9,221.6 415.8,221.6 420.7,221.6 425.6,221.6 430.6,200.4 435.5,200.4 440.4,179.2 445.3,158.0 450.2,179.2 455.2,158.0 460.1,179.2 465.0,158.0 469.9,136.8 474.8,136.8 479.8,147.4 484.7,126.2 489.6,147.4 494.5,168.6 499.5,168.6 504.4,168.6 509.3,168.6 514.2,189.8 519.1,189.8 524.1,179.2 529.0,168.6 533.9,168.6 538.8,147.4 543.7,147.4 548.7,136.8 553.6,158.0 558.5,147.4 563.4,126.2 568.3,147.4 573.3,158.0 578.2,179.2 583.1,200.4 588.0,221.6 592.9,200.4 597.9,211.0 602.8,189.8 607.7,200.4 612.6,221.6 617.5,221.6"/>
 <text class="sm" x="342" y="306" text-anchor="middle">attempts, oldest to newest</text>
 </svg>

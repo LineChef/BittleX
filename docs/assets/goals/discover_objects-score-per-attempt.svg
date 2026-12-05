@@ -1,6 +1,6 @@
 <svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 640 320" width="640" height="320" role="img" aria-labelledby="t d">
 <title id="t">Identifying new objects: score of every attempt</title>
-<desc id="d">23 attempts in order, oldest left: each score from 0 to 1 as a dot, with a running average of 10. A dashed line shows a change of scoring rule; averages restart there.</desc>
+<desc id="d">24 attempts in order, oldest left: each score from 0 to 1 as a dot, with a running average of 10. A dashed line shows a change of scoring rule; averages restart there.</desc>
 <style>.bg{fill:#fff}.ax{stroke:#8a8f98;stroke-width:1;fill:none}.gr{stroke:#e3e5e8;stroke-width:1}.tx{fill:#2b2f36;font:12px system-ui,sans-serif}.tt{fill:#2b2f36;font:600 14px system-ui,sans-serif}.sm{fill:#5b616b;font:11px system-ui,sans-serif}.b1{fill:#2f6fdb}.b2{fill:#d9822b}.b3{fill:#8a8f98}.ln{stroke:#d9822b;stroke-width:2;fill:none}.pt{fill:#2f6fdb;fill-opacity:.45}.ep{stroke:#8a8f98;stroke-dasharray:4 3}@media (prefers-color-scheme:dark){.bg{fill:#14171c}.ax{stroke:#7b818c}.gr{stroke:#2a2f37}.tx,.tt{fill:#e6e8eb}.sm{fill:#a2a8b2}.b1{fill:#6aa3ff}.b2{fill:#f0a35a}.pt{fill:#6aa3ff;fill-opacity:.5}.ln{stroke:#f0a35a}}</style>
 <rect class="bg" x="0" y="0" width="640" height="320"/>
 <text class="tt" x="20" y="26">Identifying new objects: score of every attempt</text>
@@ -16,29 +16,30 @@
 <text class="sm" x="58" y="56.0" text-anchor="end">1</text>
 <line class="ax" x1="64" y1="264" x2="620" y2="264"/><line class="ax" x1="64" y1="264" x2="64" y2="52"/>
 <text class="sm" x="16" y="158" transform="rotate(-90 16 158)" text-anchor="middle">score (1 = success)</text>
-<circle class="pt" cx="76.1" cy="221.6" r="3"/>
-<circle class="pt" cx="100.3" cy="221.6" r="3"/>
-<circle class="pt" cx="124.4" cy="221.6" r="3"/>
-<circle class="pt" cx="148.6" cy="221.6" r="3"/>
-<circle class="pt" cx="172.8" cy="221.6" r="3"/>
-<circle class="pt" cx="197.0" cy="221.6" r="3"/>
-<circle class="pt" cx="221.1" cy="221.6" r="3"/>
-<circle class="pt" cx="245.3" cy="221.6" r="3"/>
-<circle class="pt" cx="269.5" cy="264.0" r="3"/>
-<circle class="pt" cx="293.7" cy="221.6" r="3"/>
-<circle class="pt" cx="317.8" cy="221.6" r="3"/>
-<circle class="pt" cx="342.0" cy="221.6" r="3"/>
-<circle class="pt" cx="366.2" cy="221.6" r="3"/>
-<circle class="pt" cx="390.3" cy="264.0" r="3"/>
-<circle class="pt" cx="414.5" cy="264.0" r="3"/>
-<circle class="pt" cx="438.7" cy="264.0" r="3"/>
-<circle class="pt" cx="462.9" cy="264.0" r="3"/>
-<circle class="pt" cx="487.0" cy="264.0" r="3"/>
-<circle class="pt" cx="511.2" cy="264.0" r="3"/>
-<circle class="pt" cx="535.4" cy="264.0" r="3"/>
-<circle class="pt" cx="559.6" cy="52.0" r="3"/>
-<circle class="pt" cx="583.7" cy="52.0" r="3"/>
-<circle class="pt" cx="607.9" cy="52.0" r="3"/>
-<polyline class="ln" points="76.1,221.6 100.3,221.6 124.4,221.6 148.6,221.6 172.8,221.6 197.0,221.6 221.1,221.6 245.3,221.6 269.5,226.3 293.7,225.8 317.8,225.8 342.0,225.8 366.2,225.8 390.3,230.1 414.5,234.3 438.7,238.6 462.9,242.8 487.0,247.0 511.2,247.0 535.4,251.3 559.6,234.3 583.7,217.4 607.9,200.4"/>
+<circle class="pt" cx="75.6" cy="221.6" r="3"/>
+<circle class="pt" cx="98.8" cy="221.6" r="3"/>
+<circle class="pt" cx="121.9" cy="221.6" r="3"/>
+<circle class="pt" cx="145.1" cy="221.6" r="3"/>
+<circle class="pt" cx="168.2" cy="221.6" r="3"/>
+<circle class="pt" cx="191.4" cy="221.6" r="3"/>
+<circle class="pt" cx="214.6" cy="221.6" r="3"/>
+<circle class="pt" cx="237.8" cy="221.6" r="3"/>
+<circle class="pt" cx="260.9" cy="264.0" r="3"/>
+<circle class="pt" cx="284.1" cy="221.6" r="3"/>
+<circle class="pt" cx="307.2" cy="221.6" r="3"/>
+<circle class="pt" cx="330.4" cy="221.6" r="3"/>
+<circle class="pt" cx="353.6" cy="221.6" r="3"/>
+<circle class="pt" cx="376.8" cy="264.0" r="3"/>
+<circle class="pt" cx="399.9" cy="264.0" r="3"/>
+<circle class="pt" cx="423.1" cy="264.0" r="3"/>
+<circle class="pt" cx="446.2" cy="264.0" r="3"/>
+<circle class="pt" cx="469.4" cy="264.0" r="3"/>
+<circle class="pt" cx="492.6" cy="264.0" r="3"/>
+<circle class="pt" cx="515.8" cy="264.0" r="3"/>
+<circle class="pt" cx="538.9" cy="52.0" r="3"/>
+<circle class="pt" cx="562.1" cy="52.0" r="3"/>
+<circle class="pt" cx="585.2" cy="52.0" r="3"/>
+<circle class="pt" cx="608.4" cy="52.0" r="3"/>
+<polyline class="ln" points="75.6,221.6 98.8,221.6 121.9,221.6 145.1,221.6 168.2,221.6 191.4,221.6 214.6,221.6 237.8,221.6 260.9,226.3 284.1,225.8 307.2,225.8 330.4,225.8 353.6,225.8 376.8,230.1 399.9,234.3 423.1,238.6 446.2,242.8 469.4,247.0 492.6,247.0 515.8,251.3 538.9,234.3 562.1,217.4 585.2,200.4 608.4,179.2"/>
 <text class="sm" x="342" y="306" text-anchor="middle">attempts, oldest to newest</text>
 </svg>
