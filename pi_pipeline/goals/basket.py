@@ -31,6 +31,11 @@ STAGE_OF = {name: v[8] for name, v in KNOBS.items()}
 # The shot is not adjusted from where he thinks a miss landed (owner, 2026-12-01): a missed puck usually goes beyond the drill area or where he cannot reach it, and the owner puts it back by hand,
 # so the look after the throw is not evidence about the shot. These knobs are `fixed` (the code's value and the owner's pins; G2 never steps them); the miss's direction is still recorded.
 SHOT_FIXED = ("standoff_in", "aim_offset_deg")
+# No lever of the basket goal is learned (owner, 2026-12-05): the retrieve and line-up settings had sat at one value for 40 or more attempts with every decision "keep", while lost pucks and stand-up
+# falls were being counted against them (12 of 12 retrieve failures in epoch 2 were `puck_not_found`; a fall banned a pick value it did not touch). Every knob is `fixed`: the code's value and the
+# owner's pins, never stepped by G2; attempts are still scored and logged. Make one free again here (and unpin it) only on purpose.
+LEARNED = ()
+ALL_FIXED = tuple(name for name in KNOBS if name not in LEARNED)
 
 SHORT_IN = 3.0            # the puck lay this much nearer to G2 than the basket: a short throw
 SIDE_DEG = 6.0            # the puck lay this far to one side of the basket's bearing: a throw off to that side
@@ -145,7 +150,7 @@ class BasketGoal:
         return {name: v[2] for name, v in KNOBS.items()}
 
     def knobs(self) -> list[Knob]:
-        return [Knob(name, "float", lo=lo, hi=hi, step=step, control="fixed" if name in SHOT_FIXED else "free", label=label, unit=unit)
+        return [Knob(name, "float", lo=lo, hi=hi, step=step, control="fixed" if name in ALL_FIXED else "free", label=label, unit=unit)
                 for name, (_m, _c, _d, lo, hi, step, label, unit, _s) in KNOBS.items()]
 
     def base_settings(self) -> dict:

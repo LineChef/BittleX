@@ -123,8 +123,7 @@ def test_the_shot_is_never_adjusted_from_where_a_miss_landed():
     from pi_pipeline.goals.runner import GoalSession
     rng = random.Random(3)
     a = basket.BasketGoal()
-    assert {k.name for k in a.knobs() if k.control == "fixed"} == {"standoff_in", "aim_offset_deg"}
-    assert all(k.control == "free" for k in a.knobs() if k.name not in basket.SHOT_FIXED)
+    assert all(k.control == "fixed" for k in a.knobs()) and basket.LEARNED == ()          # no basket lever is learned (owner, 2026-12-05)
     used, codes = [], []
     afters = [{"code": "missed", "puck": [24.0, 0.0], "basket": [15.0, 0.0]},                  # long
               {"code": "missed", "puck": [15.0, -12.0], "basket": [15.0, 0.0]},                # left
