@@ -1573,7 +1573,11 @@ class SerialRobot:
         over = after is not None and max(abs(after[0]), abs(after[1])) >= math.degrees(self._fall_rad)
         ev = {"at": time.strftime("%Y-%m-%d %H:%M:%S"), "before": [round(tilt[0], 1), round(tilt[1], 1)], "after": None if after is None else [round(after[0], 1), round(after[1], 1)], "peak_deg": res.get("peak_deg")}
         level = after is not None and max(abs(after[0]), abs(after[1])) <= STAND_LEVEL_DEG
-        log.warning("re-seated the legs without lying down: tilt %s -> %s (%s)", ev["before"], ev["after"], "fell" if over else "level" if level else "still tilted: lying down")
+        try:
+            ev["passed_60"] = bool(res.get("peak_deg") is not None and float(res.get("peak_deg")) >= 60.0)     # did the body pass 60 degrees during the re-seat (10:07:28, Dec 5: it did, with no fall latch) and was he level again by himself (level)
+        except (TypeError, ValueError):
+            ev["passed_60"] = None
+        log.warning("re-seated the legs without lying down: tilt %s -> %s (%s)%s", ev["before"], ev["after"], "fell" if over else "level" if level else "still tilted: lying down", " [passed 60 degrees]" if ev.get("passed_60") else "")
         try:                                                                        # every re-seat is logged in full, the ones that tipped him over too (2026-12-04: 4 of 11 flipped, and the 7 that held kept only a thinned trace, so they could not be compared)
             from . import liedown_log
             path = liedown_log.log_path()

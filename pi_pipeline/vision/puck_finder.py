@@ -16,7 +16,7 @@ import numpy as np
 from .ball_finder import _blobs, _decode
 
 SAT_MIN, VALUE_MIN = 0.30, 100            # FIRST PASS: a pixel counts when its saturation and brightest channel are at least this (the floor and the wall are grey)
-TOP_ROW, BOTTOM_ROW, EDGE_COLS = 94, 200, 12   # the floor part of a 240 x 240 picture: below the wall's base, above the jaws, away from the side edges
+TOP_ROW, BOTTOM_ROW, EDGE_COLS = 94, 200, 16   # the floor part of a 240 x 240 picture: below the wall's base, above the jaws, away from the side edges
 MIN_PX, MAX_SIDE_PX, MAX_ASPECT = 12, 26, 2.6   # FIRST PASS: the puck's blob: at least this many pixels, no side longer than this, not a long sliver
 BIG_RELAXED_MAX_TALL = 1.3                   # a big blob found only by the relaxed colour pass must be at most this much taller than wide: a puck seen near is round or cropped at the bottom edge, while the dark knots and grain of the hardwood read 22 by 32 to 21 by 40 (height 1.45 to 2.0 times the width) and were read as a puck 4 to 5 inches off in 25 pictures of the 9:34 run, so he chased them until the retrieval gave up
 BIG_PUCK_MAX_IN = 6.0                        # (see below)
@@ -284,7 +284,7 @@ def _claw_down_distance(a: np.ndarray, sat: np.ndarray, best: tuple) -> tuple:
     return dist, base
 
 
-NEAR_GREEN_IN, NEAR_GREEN_MIN_PX, NEAR_GREEN_PAD_PX = 7.0, 20, 3   # a blob the relaxed pass finds nearer than this many inches is the puck only with at least this many green pixels (hue 80 to 165, saturation over 0.2, brightest channel over 60) in its box padded by this much: the puck's top is its green band and the claw-down camera always sees it. 2026-12-02 review of the Dec 1-2 runs: of the relaxed reads under 7.5 inches, the knots and glare spots of the hardwood (read at 4.2 to 7 inches, chased in the 13:38 to 13:44 loop while the real puck sat in the picture) held 0 to 16 green pixels, every real puck 26 or more (one 7.2 inches off 13)
+NEAR_GREEN_IN, NEAR_GREEN_MIN_PX, NEAR_GREEN_PAD_PX = 10.0, 20, 3   # a blob the relaxed pass finds nearer than this many inches is the puck only with at least this many green pixels (hue 80 to 165, saturation over 0.2, brightest channel over 60) in its box padded by this much: the puck's top is its green band and the claw-down camera always sees it. 2026-12-02 review of the Dec 1-2 runs: of the relaxed reads under 7.5 inches, the knots and glare spots of the hardwood (read at 4.2 to 7 inches, chased in the 13:38 to 13:44 loop while the real puck sat in the picture) held 0 to 16 green pixels, every real puck 26 or more (one 7.2 inches off 13)
 
 
 def _near_has_green(a: np.ndarray, mx: np.ndarray, sat: np.ndarray, best: tuple) -> bool:

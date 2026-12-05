@@ -203,3 +203,8 @@ def test_a_near_knot_in_the_wood_found_only_by_the_relaxed_pass_is_not_the_puck(
     finally:
         pf.NEAR_GREEN_IN = k
     assert pf.find_puck_array(far, by="width") == before
+
+
+def test_the_finder_margins_of_dec_5():
+    from pi_pipeline.vision import puck_finder as pf
+    assert pf.EDGE_COLS == 16 and pf.NEAR_GREEN_IN == 10.0

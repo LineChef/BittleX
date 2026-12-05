@@ -227,9 +227,10 @@ class StandGuard:
         """A motion command went to the link without `note_activity` (every goal and chase move): close the idle stand that ended and open the next one, WITHOUT the quiet / reference / detector reset that `note_activity` does (the busy and quiet logic of the other modes stays as it was). Its tilt reference is its own (the median a few seconds in)."""
         ep = self._ep
         t = self._link_cmd_t()
-        if ep is None or t is None or t == ep.get("cmd_t"):
+        if t is None or (ep is not None and t == ep.get("cmd_t")):
             return
-        self._close_episode(now)
+        if ep is not None:
+            self._close_episode(now)                  # no open stand (after a restart, nothing went through note_activity): open the first one here (2026-12-05: stand_episodes.jsonl stayed empty through every goal after a deploy)
         self._ep = {"t0": now, "wall": time.time(), "started_by": None, "standing": False, "dev_max": 0.0, "sags0": self.sags, "ref": None, "holds0": self.holds, "cmd_t": t, "own_ref": True}
 
     def _track_episode(self, now: float, roll: float, pitch: float) -> None:

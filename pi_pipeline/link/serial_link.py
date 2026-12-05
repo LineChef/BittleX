@@ -129,6 +129,9 @@ class _NoWalkLog:
 _NO_WALK_LOG = _NoWalkLog()
 
 
+HOLD_FROM = ("kbalance", "kup", "kpickF", "kbkF", "kvtL", "kvtR", "kwkF")   # the stand hold may follow these (owner approved 2026-12-05: goals end their moves on a skill, the guard reads him standing)
+
+
 class SerialLink:
     def __init__(
         self,
@@ -835,7 +838,7 @@ class SerialLink:
         try:
             from pi_pipeline.gait import standup
             last = (self.last_motion_command or "").strip()
-            why = ("last command " + (last or "none") + " is not kbalance or kup" if last not in ("kbalance", "kup") else "fall latched" if self.fall_latched_at is not None
+            why = ("last command " + (last or "none") + " is not a stand or a goal move" if last not in HOLD_FROM else "fall latched" if self.fall_latched_at is not None
                    else "eased move playing" if getattr(self, "_eased_playing", False) else "ramp on" if self._ramping else "skill quiet window" if self._quiet_active() else None)
             if why:
                 self.last_hold_refusal = why                  # the stand guard logs it (stand_guard._hold_refused)

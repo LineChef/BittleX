@@ -50,7 +50,7 @@ def _refused(monkeypatch, case):
     if case == "lying":
         lk.last_motion_command = "krest"
     elif case == "gait":
-        lk.last_motion_command = "kwkF"                                                    # a firmware gait (a goal's walk, a turn)
+        lk.last_motion_command = "kwkL"                                                    # a firmware turn gait (kwkF now counts: a goal's move that ends standing)
     elif case == "policy_walk":
         lk.last_motion_command = "i8 20 9 22 10 30 11 31 12 50 13 48 14 52 15 50"          # the learned walk's joint stream
     elif case == "attention":
@@ -272,3 +272,12 @@ def test_a_roll_of_twelve_to_fifteen_degrees_gets_the_stand_angles_first_not_the
     lk2 = _SagLink()
     rb2 = _Robot(lk2, (1.0, -2.0))
     assert rb2.r.recover_sag((6.5, -9.0)) == "rested" and lk2.holds == []                    # a smaller roll is the lie-down as before
+
+
+def test_the_hold_follows_a_goal_move_but_not_a_gait_or_a_walk(monkeypatch):
+    for cmd, ok in (("kpickF", True), ("kbkF", True), ("kvtL", True), ("kvtR", True), ("kwkF", True), ("kwkL", False), ("kcrF", False)):
+        wrote = []
+        lk = _link(monkeypatch, wrote)
+        lk.last_motion_command, lk._last_motion_t = cmd, time.monotonic() - 10.0
+        assert lk.hold_stand(4.0) is ok
+        assert lk.last_motion_command == cmd

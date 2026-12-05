@@ -533,3 +533,26 @@ def test_a_due_stand_hold_that_is_refused_says_why_and_counts_it(caplog):
             g.tick()
     assert g.holds == 0 and any("kpickF is not kbalance or kup" in k for k in g.hold_refusals)
     assert any("stand hold not sent" in r.getMessage() for r in caplog.records)
+
+
+def test_a_guard_that_never_saw_note_activity_still_logs_the_idle_stand_after_a_restart():
+    """2026-12-05: after a deploy restart no actuator command ran before the goal, so no episode was open and none was ever opened."""
+    from pi_pipeline.gait import sag_log
+    link, clock = FakeLink(), Clock()
+    link.last_motion_command, link._last_motion_t = "kbalance", 100.0
+    g = StandGuard(link, guard=True, balance_off_idle=False, clock=clock, on_sag=lambda r, p: None, is_standing=lambda: True)
+    for _ in range(50):
+        clock.t += 0.2
+        link.queue = [imu_line(1.0, -2.0)]
+        g.tick()
+    link.last_motion_command, link._last_motion_t = "kpickF", 110.0
+    for _ in range(50):
+        clock.t += 0.2
+        link.queue = [imu_line(1.0, -2.0)]
+        g.tick()
+    link.last_motion_command, link._last_motion_t = "kbkF", 120.0
+    clock.t += 0.2
+    link.queue = [imu_line(1.0, -2.0)]
+    g.tick()
+    rows = _read_jsonl(sag_log.episode_path())
+    assert [r["started_by"] for r in rows] == ["kbalance", "kpickF"] and all(r["idle_s"] >= 9.5 for r in rows)

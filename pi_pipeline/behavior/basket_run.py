@@ -59,6 +59,7 @@ PICK_UNDERSHOOT_IN = 1.5             # the last walk stops this short of the fin
 VANISH_NEAR_IN, VANISH_BACKS_MAX = 22.0, 3       # a puck seen in one look and not in the next (after a turn or a walk) is lost from view, not gone: back up and look again, up to VANISH_BACKS_MAX times a retrieval, before any pivot scan (owner, 2026-11-27: "if he sees the puck, moves forward, then doesn't see the puck, the answer is to back up and re-acquire"). Was 5.5 inches (under the claw, 2026-11-27 9:34 run: lost at 3.0 inches after a small turn, then 14 scans); the 16:18 basket run lost it at 10.4 inches after a nudge and scanned blind seven times, about 45 seconds standing. 22 inches is the finder's far limit; the basket goal and the pick-up drill share this retrieval
 CLOSE_FLOOR_BEARING_DEG = 8.0               # the floor finder's bearing, in the picture the close finder calls "at the spot", is not to be this far off
 CLOSE_REAPPROACH_MAX, CLOSE_REAPPROACH_BACK_IN = 2, 4.0   # the puck is not at the spot after the close look's tries (or not seen there): back up this far and look again instead of picking blind, this many times a retrieval (2026-11-27 run: blind picks left the puck beside the claw)
+HELD_FLOOR_PUCK_MAX_IN = 12.0         # while the jaw holds a puck, a floor puck read farther than this is not believed (owner approved 2026-12-05)
 HELD_WIDTH_PX = (28, 110)            # (v2) a puck held higher in the jaw reads 95 to 100 px wide (the 2026-11-28 reach test: all six held at 1 and 1.5 inches read so, against the 66 the close finder calls puck-sized)
 HELD_BASE_ROW_MIN, HELD_CHECK_BACK_IN = 200, 3.0   # after the pick-up a puck in the jaw reads 57 to 65 px wide with its base at row 200 or lower; otherwise he backs off this far and looks, and a puck seen on the floor means it was missed
 CLOSE_ALIGN_TRIES = 2               # after the last walk: look at the puck against the pick-up spot (vision/puck_close.py, from the owner's 2 inch pictures) and correct at most this many times before the pick-up (each look is time on his feet; owner, 2026-11-26: "this is how he should try to get aligned")
@@ -1767,6 +1768,12 @@ class RealEnv:
             self._last_side = puck_close.find_side_array(rgb) if rgb is not None else None       # a puck cut off beside the claw (the close finder rejects its sliver as clutter)
         except Exception:  # noqa: BLE001
             self._last_side = None
+        try:
+            if puck is not None and puck.claw_in > HELD_FLOOR_PUCK_MAX_IN and jaw_holds_puck(self._last_close, self._last_jaw_fill):
+                puck_why.append("floor puck %.1f in ignored: the jaw holds a puck" % puck.claw_in)     # a far "floor puck" while the jaw holds one is a toy or a streak (2026-12-05: a02_quick39 and 40); every real read in the 29-read set is nearer or has an empty jaw
+                puck = None
+        except Exception:  # noqa: BLE001
+            pass
         diag = picture_diag(rgb, self._last_close, self._last_side, puck_why, tub_why)
         self.last_diag = diag                                            # what the last picture read and why (the step calibration says it when the puck is missed)
         self.last_floor_puck = puck                                      # the floor finder's reading in this picture (the close alignment and the line-up's drop watch cross-check against it)
