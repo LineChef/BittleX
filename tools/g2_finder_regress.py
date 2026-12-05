@@ -22,11 +22,14 @@ ROOT = os.path.dirname(os.path.dirname(os.path.abspath(__file__)))
 sys.path.insert(0, ROOT)
 
 
+POSE = "up"          # the tub finder's pose: "up" (claw raised looks) or "down" (the claw-down quick pictures; `--pose down`)
+
+
 def read_picture(rgb) -> dict:
     """What the finders read in one decoded picture: the tub, the puck on the floor (with the tub in the picture) and the puck inside the tub; each None or a short tuple."""
     from pi_pipeline.vision import basket_finder as bf
     from pi_pipeline.vision import puck_finder as pf
-    tub = bf.find_basket_array(rgb)
+    tub = bf.find_basket_array(rgb, pose=POSE)
     puck = pf.find_puck_array(rgb, tub, by="width")
     inside = pf.find_puck_in_tub_array(rgb, tub) if tub is not None else None
     return {"tub": None if tub is None else [round(tub.claw_in, 1), round(tub.bearing_deg, 1), tub.width_px],
@@ -77,9 +80,12 @@ def main(argv: list | None = None) -> None:
     ap.add_argument("--set", default="tub", help="the labelled recognition set to score (under recognition_sets/)")
     ap.add_argument("--pictures", nargs="*", default=[], help="extra folders of .jpg files (a run's copied pictures): print what each reads")
     ap.add_argument("--no-negatives", action="store_true")
+    ap.add_argument("--pose", choices=("up", "down"), default="up", help="the tub finder's pose: down for the claw-down quick pictures of a goal run (the claw-down core pass only runs there)")
     ap.add_argument("--save", default=None)
     ap.add_argument("--compare", default=None)
     a = ap.parse_args(argv)
+    global POSE
+    POSE = a.pose
     allr: dict = {}
     sdir = os.path.join(a.root, "recognition_sets", a.set)
     labels = {}

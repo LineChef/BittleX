@@ -851,6 +851,11 @@ class SerialLink:
             self.send(standup.move_cmd(standup.balance_pose()), read_reply=False, settle=0.0)
             self.last_motion_command, self._last_motion_t = last, t_last
             self.stand_holds += 1
+            try:
+                from . import command_log
+                command_log.hold_sent()
+            except Exception:  # noqa: BLE001
+                pass
             return True
         except Exception:  # noqa: BLE001
             log.debug("stand hold failed", exc_info=True)

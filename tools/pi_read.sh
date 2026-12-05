@@ -2,7 +2,7 @@
 # Read-only questions to G2's Pi with FIXED subcommands: nothing else can be run through this script, so one narrow permission rule can cover it (2026-11-17).
 #   pi_read.sh status                      what is running (voice, exploration, punt, baseline, a goal), the deployed commit, the Pi's clock and whether it is NTP-synced
 #   pi_read.sh battery                     the last pack readings (volts, newest last) and the percent for the newest
-#   pi_read.sh journal [PATTERN [SINCE]]   the voice service's log lines matching PATTERN (default g2.goal) since SINCE (default "10 minutes ago"), last 40
+#   pi_read.sh journal [PATTERN [SINCE [WIDTH]]]   the voice service log lines matching PATTERN (default g2.goal) since SINCE (default "10 minutes ago"), last 40, each cut at WIDTH characters (default 200, up to 3000)
 #   pi_read.sh falls [NAME]                the three newest fall records (file names), or the contents of one (NAME like 20261205_093301 or 20261205_093301.json)
 #   pi_read.sh goal-log [N]                the last N (default 20) lines of the goal session log
 #   pi_read.sh goal-running                prints RUNNING or IDLE (a goal session holds ~/.local/share/g2/goal_running)
@@ -18,8 +18,8 @@ safe() { [[ "$1" =~ ^[A-Za-z0-9_.:\ \|\-]+$ ]] || { echo "refused: only letters,
 case "$sub" in
   status) r 'echo "services: $(systemctl is-active g2-voice g2-explore g2-punt g2-baseline | tr "\n" " ")"; if [ -e ~/.local/share/g2/goal_running ]; then echo "goal: RUNNING"; else echo "goal: idle"; fi; echo "deployed: $(cat ~/bittleX/pi_pipeline/.deployed_commit 2>/dev/null)"; echo "clock: $(date) ntp-synced: $(timedatectl show -p NTPSynchronized --value)"; echo "up: $(uptime -p)"' ;;
   battery) r 'tail -n 3 ~/.local/share/g2/battery_voltage.csv; line=$(tail -n 1 ~/.local/share/g2/battery_voltage.csv); v=$(echo "$line" | cut -d, -f2); t=$(echo "$line" | cut -d, -f1); cd ~/bittleX && PYTHONPATH=. pi_pipeline/.venv/bin/python -c "from pi_pipeline.power import battery; print(\"newest: %d percent (logged $t; the log is only as fresh as that time: the run gate reads the pack again)\" % battery.pack_percent(float(\"$v\")))" 2>/dev/null' ;;
-  journal) pat="${1:-g2.goal}"; since="${2:-10 minutes ago}"; safe "$pat"; safe "$since"
-           r "journalctl -u g2-voice --since '$since' --no-pager | grep -E '$pat' | sed 's/g2pi python\[[0-9]*\]: //' | cut -c1-200 | tail -n 40" ;;
+  journal) pat="${1:-g2.goal}"; since="${2:-10 minutes ago}"; width="${3:-200}"; safe "$pat"; safe "$since"; [[ "$width" =~ ^[0-9]+$ ]] && [ "$width" -le 3000 ] || { echo "refused: WIDTH is a number up to 3000" >&2; exit 2; }
+           r "journalctl -u g2-voice --since '$since' --no-pager | grep -E '$pat' | sed 's/g2pi python\[[0-9]*\]: //' | cut -c1-$width | tail -n 40" ;;
   falls) name="${1:-}"
          if [ -z "$name" ]; then r 'ls -t ~/.local/share/g2/falls/*.json 2>/dev/null | head -3'
          else name="${name%.json}"; [[ "$name" =~ ^[0-9_]+$ ]] || { echo "refused: NAME is digits and _ only (a fall file name)" >&2; exit 2; }; r "cat ~/.local/share/g2/falls/$name.json"; fi ;;

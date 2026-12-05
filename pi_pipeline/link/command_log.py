@@ -104,6 +104,14 @@ def sent(command: str, source: str | None = None) -> None:
         pass
 
 
+def hold_sent() -> None:
+    """The stand angles sent again while he stands still (`SerialLink.hold_stand`): the joint stream is left out of this log, so the hold had no row and a run's holds could only be counted from the stand episodes (2026-12-05). Never raises."""
+    try:
+        _append({"t": time.strftime("%Y-%m-%d %H:%M:%S"), "dir": "pi", "cmd": "stand hold (angles sent again)", "source": "stand_guard.hold", "origin": origin()})
+    except Exception:  # noqa: BLE001
+        pass
+
+
 def heard(line: str, after_pi_s: float | None) -> None:
     """A line the board sent that was not read as a reply (seen by `poll_imu`). Numeric lines (IMU-style, joint dumps) are left out. Never raises.
     `unprompted`: it came more than UNPROMPTED_S after the Pi's last command of any kind. `not_from_pi`: it names a skill and the Pi sent no skill in the FOREIGN_SKILL_S before it,
