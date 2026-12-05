@@ -1266,3 +1266,15 @@ def test_the_tub_flank_looks_are_skipped_without_a_tub_ahead_with_the_puck_in_vi
     assert "tub" not in br.next_retrieval_action(P(20.0, 10.0), NS(bearing_deg=4.0, claw_in=16.0), br.RState()).why   # a puck in view is followed as before
     monkeypatch.setenv("G2_TUB_FLANK_LOOKS", "0")
     assert br.next_retrieval_action(None, NS(bearing_deg=4.0, claw_in=16.0), br.RState()).why == "puck not in view: pivot scan"
+
+
+def test_a_floor_puck_read_beside_a_puck_in_the_tub_needs_a_second_picture_to_make_it_a_miss():
+    class R:
+        def __init__(self, i, d):
+            self.claw_in, self.bearing_deg = i, d
+    inside = (1, 2, 3)
+    assert br.floor_read_needs_two((None, None, inside), ("t", R(11.8, 20.0), inside))[1] is None            # the other picture reads none: a make
+    assert br.floor_read_needs_two((None, R(11.5, 18.0), inside), ("t", R(11.8, 20.0), inside))[1] is not None   # both read one in the same place: it stays
+    assert br.floor_read_needs_two((None, R(30.0, 18.0), inside), ("t", R(11.8, 20.0), inside))[1] is None   # a different place: dropped
+    cur = ("t", None, inside)
+    assert br.floor_read_needs_two((None, None, inside), cur) is cur

@@ -344,6 +344,20 @@ def _box(reading, name: str) -> ObjectReading | None:
     return ObjectReading(name, reading.x, reading.y, left, int(left + w - 1), top, int(top + h - 1), int(getattr(reading, "area", w * h)), int(w), float(reading.claw_in), reading.bearing_deg, bool(getattr(reading, "touches_edge", False)))
 
 
+FLOOR_AGREE_IN, FLOOR_AGREE_DEG = 3.0, 12.0     # two pictures' floor-puck reads are one puck within this many inches and degrees of each other
+
+
+def floor_read_needs_two(prev, cur):
+    """A puck is read inside the tub in both pictures (`tub_puck_agrees`): a floor puck read beside it only counts when the other picture reads one in the same place too, else it is dropped and the throw is a make (owner approved 2026-12-05; 2026-12-05 10:15, a01_quick27: a 5 by 2 px floor read on the tub's base reflection turned a make into a miss while the pictures either side read none). `cur` is the (tub, floor puck, puck inside) reading to return."""
+    floor = cur[1]
+    if floor is None:
+        return cur
+    other = prev[1] if prev is not None else None
+    if other is not None and abs(other.claw_in - floor.claw_in) <= FLOOR_AGREE_IN and abs(other.bearing_deg - floor.bearing_deg) <= FLOOR_AGREE_DEG:
+        return cur
+    return (cur[0], None, cur[2])
+
+
 def classify_after(basket, puck, tub_puck=None, confirm: bool = False) -> tuple[str, str]:
     """(code, plain words) for one throw from a look afterwards: `goals/basket_outcome.classify_throw`, the one place the rule lives. `puck`: a puck on the floor outside the tub; `tub_puck`: one seen inside it (only the close confirm look can see one); `confirm`: this is the close look, where
     nothing inside is a miss. The after-throw look from about 16 inches cannot see inside the tub (the tub's clear walls show a puck there as 0 to 5 coloured pixels): a puck not seen anywhere is NOT_SEEN, a question for the confirm look (owner, 2026-11-24)."""
@@ -1257,7 +1271,7 @@ def confirm_throw(env, rec: dict, say=print, persist=lambda state="running": Non
     code, words = classify_after(basket, floor, tub, confirm=True)
     rec["confirm"]["look"] = {"mode": look_mode, "code": code, "words": words, "tub": None if basket is None else (round(basket.claw_in, 1), round(basket.bearing_deg, 1), basket.width_px),
                               "floor_puck": None if floor is None else (round(floor.claw_in, 1), round(floor.bearing_deg, 1)),
-                              "tub_puck": None if tub is None else (round(tub.x), round(tub.y), tub.count)}
+                              "tub_puck": None if tub is None else (round(tub.x), round(tub.y), tub.count), "floor_dropped": getattr(env, "confirm_floor_dropped", None)}   # both reads together; a floor read dropped for want of a second picture is kept here
     rec["after"]["first_look"] = {k: rec["after"].get(k) for k in ("code", "words", "puck", "basket")}
     rec["after"].update({"code": code, "words": words, "puck": rec["confirm"]["look"]["floor_puck"], "basket": None if basket is None else (round(basket.claw_in, 1), round(basket.bearing_deg, 1))})
     say(f"confirm: {code}: {words}")
@@ -1801,6 +1815,11 @@ class RealEnv:
     def quick_count(self) -> int:
         return len(self.quick_log)
 
+    def _note_floor(self, read, out):
+        """Keep what the confirm's pictures read beside the tub (in `rec["confirm"]["look"]["floor_dropped"]`): a floor puck read that did not agree with the other picture and was dropped."""
+        self.confirm_floor_dropped = None if read[1] is None or out[1] is not None else (round(read[1].claw_in, 1), round(read[1].bearing_deg, 1))
+        return out
+
     def quick_confirm(self):
         """The confirm step's reading from the last quick picture (claw down, taken at the end of the walk-up): (tub, puck on the floor, puck inside the tub), read when the picture was taken, so nothing waits."""
         cur = self.last_quick if self.last_quick is not None else (None, None, None)
@@ -1808,11 +1827,11 @@ class RealEnv:
             return cur
         hist = getattr(self, "quick_hist", [])
         if len(hist) >= 2 and tub_puck_agrees(hist[-2], cur):            # the walk-up's last two pictures both show it in the same place
-            return cur
+            return self._note_floor(cur, floor_read_needs_two(hist[-2], cur))
         self._quick("width")                                              # one more picture: a puck in the tub stays put, a glint or a stale frame does not
         again = self.last_quick
         if again is not None and tub_puck_agrees(cur, again):
-            return again
+            return self._note_floor(again, floor_read_needs_two(cur, again))
         return (cur[0], cur[1], None)                                     # not confirmed: nothing inside
 
     def look(self):
