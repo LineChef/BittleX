@@ -158,6 +158,8 @@ def find_basket_array(rgb: np.ndarray, trace: list | None = None, pose: str = "u
 TRACE_MIN_PX, TRACE_KEEP = 15, 3            # the trace keeps seed blobs of at least this many pixels, the biggest this many per test
 
 
+BLUE_EDGE_MIN_HEIGHT = 6                  # a blue band cut off by the picture's edge needs at least this many rows
+RED_FAR_MAX_WIDTH_PX, RED_FAR_MAX_ROW = 75, 140     # a red band this narrow (the tub beyond about 11 inches) must sit at or above this row (claw-raised pictures)
 CORE_COL_PX, CORE_SPREAD_PX = 4, 3          # the core pass (below): a column belongs to the tub's core with at least this many blue pixels in it, and the band spreads this many columns past the core and no further
 
 
@@ -265,6 +267,10 @@ def _band_reading(rgb: np.ndarray, loose: np.ndarray, best: tuple, blue: bool, t
                 if trace is not None:
                     trace.append({"why": f"near band {width} px: purity {purity:.2f}, tape fill {fill:.2f}: furniture, not the tub's tape"})
                 return _NOT_TAPE
+    if not blue and pose != "down" and width <= RED_FAR_MAX_WIDTH_PX and bottom > RED_FAR_MAX_ROW:
+        if trace is not None:
+            trace.append({"why": f"red band {width} px wide at row {bottom}: too low in the picture for a tub that far out (row limit {RED_FAR_MAX_ROW})"})
+        return _NOT_TAPE                                                 # a toy's red band on the floor near the claw (2026-12-05 review of the Dec 3 wall pictures: wall/shot_075 and shot_082, rows 160 and 171 at 22 and 20 inches); the real red tubs read rows 113 to 117 at widths 44 to 64
     if pose == "down" and not row_fits_width(bottom, width):
         if trace is not None:
             trace.append({"why": f"band {width} px wide at row {bottom}: too low in the picture for a tub that far out (row limit {row_limit(width):.0f})"})
@@ -277,6 +283,10 @@ def _band_reading(rgb: np.ndarray, loose: np.ndarray, best: tuple, blue: bool, t
             return _NOT_TAPE
     cx, cy = (left + right) / 2.0, (top + bottom) / 2.0
     edge = bool(left <= 0 or right >= w_img - 1)
+    if blue and edge and bh < BLUE_EDGE_MIN_HEIGHT:
+        if trace is not None:
+            trace.append({"why": f"blue band {width} px wide, {bh} rows, cut off by the picture's edge: too thin to be the tub"})
+        return _NOT_TAPE                                                 # a dark bluish strip of furniture at the picture's edge (2026-12-05 review: wall/shot_081, a 4 row band read as a tub at 16.7 in); no real tub read is cut off and under 6 rows
     if blue:
         lens = (BLUE_K_DOWN / width + BLUE_C_DOWN if pose == "down" else BLUE_K / width + BLUE_C) + LENS_OFFSET_IN
         if pose == "down" and not edge and lens - LENS_OFFSET_IN > FAR_START_IN:

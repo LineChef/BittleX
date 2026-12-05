@@ -1800,13 +1800,7 @@ class RealEnv:
         self.last_quick = (basket, puck, tub_puck)                       # what the confirm step reads when this was its picture (`quick_confirm`)
         self.quick_hist = (getattr(self, "quick_hist", []) + [self.last_quick])[-3:]
         n = len(self.quick_log) + 1
-        d = os.path.join(os.path.expanduser(LOG_DIR), "quick", self.run_stamp)
-        try:
-            os.makedirs(d, exist_ok=True)
-            with open(os.path.join(d, f"q{n:02d}.jpg"), "wb") as f:
-                f.write(jpeg)
-        except OSError:
-            pass
+        # (the second copy of every quick picture under quick/<run>/qNN.jpg is no longer written: save_picture below keeps the same picture with its readings, 2026-12-05, 31 MB of duplicates on the Pi)
         self.last_walkup = None if basket is None else (round(basket.claw_in, 1), round(basket.width_px))
         save_picture(getattr(self, "run_stamp", "run"), getattr(self, "attempt", 0), f"quick{n:02d}", jpeg, basket, puck, tub_puck, {"by": by, "look_s": self.last_look_s, "circle": getattr(self, "circle_note", None), **diag})
         self.quick_log.append({"n": n, "time": time.strftime("%H:%M:%S"),
