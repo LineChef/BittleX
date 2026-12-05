@@ -80,3 +80,13 @@ def test_the_finder_regress_tool_reads_a_picture_scores_a_set_and_compares_snaps
     assert fr.judge_set(readings, labels)["inside_false"][0][0] == "shot_001"
     new = {**readings, "shot_002": {"tub": [9.8, 0.0, 89], "puck": None, "inside": None}}
     assert [d[0] for d in fr.compare(readings, new)] == ["shot_002"] and fr.compare(readings, readings) == []
+
+
+def test_the_finder_regress_tool_reads_the_claw_down_tub_as_well():
+    """The claw-down core pass (2026-12-05) changed pictures only the claw-down reading could see."""
+    fr = load("g2_finder_regress")
+    img = np.full((240, 240, 3), 120, dtype=np.uint8)
+    img[62:65, 20:200] = (70, 80, 100)
+    img[60:67, 100:130] = (30, 50, 120)
+    r = fr.read_picture(img)
+    assert r["tub"] is None and r["tub_down"] is not None and 26 <= r["tub_down"][2] <= 36

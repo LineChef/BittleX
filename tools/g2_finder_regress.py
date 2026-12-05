@@ -32,7 +32,9 @@ def read_picture(rgb) -> dict:
     tub = bf.find_basket_array(rgb, pose=POSE)
     puck = pf.find_puck_array(rgb, tub, by="width")
     inside = pf.find_puck_in_tub_array(rgb, tub) if tub is not None else None
+    down = bf.find_basket_array(rgb, pose="down") if POSE == "up" else tub               # the claw-down reading too (the goal's quick pictures): a change that only touches that path is invisible in "tub" alone (2026-12-05: the claw-down core pass showed 0 changed)
     return {"tub": None if tub is None else [round(tub.claw_in, 1), round(tub.bearing_deg, 1), tub.width_px],
+            "tub_down": None if down is None else [round(down.claw_in, 1), round(down.bearing_deg, 1), down.width_px],
             "puck": None if puck is None else [round(puck.claw_in, 1), round(puck.bearing_deg, 1), puck.width_px, puck.height_px],
             "inside": None if inside is None else [inside.count, inside.width_px, inside.height_px]}
 
