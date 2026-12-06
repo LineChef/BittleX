@@ -216,3 +216,11 @@ def test_lob_soft_is_the_lob_for_its_first_tenth_of_a_second_and_then_settles_th
     assert all(abs(a - (r + 0.85 * (b - r))) <= 0.6 for a, r, b in zip(legs(soft[2]), rise, launch))   # the legs 85% of the way
     assert soft[3]["frame"][:8] == lob[3]["frame"][:8] and soft[3]["speed"] == 0 and soft[3]["delay"] == 1       # the jaw opens as in the lob, 50 ms later
     assert legs(soft[4]) == launch and soft[4]["frame"][:8] == soft[3]["frame"][:8] and soft[4]["speed"] == 40   # the last 15% of the leg travel, slowly, the arm and the open jaw as they were
+
+
+def test_a_step_run_on_his_side_on_purpose_does_not_stop_for_the_tilt():
+    assert pe.step_should_stop((5, 95), [], lying=False) == "fell"
+    assert pe.step_should_stop((5, 95), [], lying=True) is None          # placed on his side for the claw self-righting: the tilt is the start, not a fall
+    assert pe.step_should_stop((5, 95), ["pan at its range"], lying=True) == "range"
+    assert pe.step_should_stop((2, 3), [], lying=False) is None
+    assert pe.step_should_stop(None, [], lying=False) is None

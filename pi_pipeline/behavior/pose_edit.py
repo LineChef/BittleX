@@ -6,6 +6,7 @@ Each command is one short process, because the board keeps the pose between comm
     g2poseedit start [--attention]       stand him up (eased) and read the pose; --attention: into the attention pose (legs straight) first; --from-rest: lay him in rest and start there, no stand-up
     g2poseedit set fkn=-15 rsh+=10 ...   change joints and ease to the new pose (a few seconds): absolute `name=angle`, relative `name+=n` / `name-=n`
     g2poseedit step fsh -15 [--count N]  keep stepping a joint 15 degrees a tick in one run (the person says stop, or the joint reaches its range)
+                                         --lying: he lies on his side on purpose (authoring the claw self-righting, owner 2026-12-06): a tilt past 45 does not stop the ticks
     g2poseedit show                      the 16 angles (named) and the tilt
     g2poseedit save NAME [--note TEXT]   keep the current pose as a keyframe: ~/g2_runs/pose_edit/poses/NAME.json
     g2poseedit load NAME                 ease to a saved pose
@@ -183,6 +184,16 @@ def read_state(store: str = STORE) -> list | None:
         return None
 
 
+def step_should_stop(tilt, notes, lying: bool = False) -> str | None:
+    """Why a `step` run stops after a tick, or None to go on: the joint reached its range ("range"), or the tilt passed FELL_DEG ("fell"). With `lying` (G2 placed on his side on purpose,
+    the claw self-righting authoring, owner 2026-12-06) a large tilt is the starting state, not a fall, so only the range stops it."""
+    if notes:
+        return "range"
+    if tilt and not lying and max(abs(tilt[0]), abs(tilt[1])) > FELL_DEG:
+        return "fell"
+    return None
+
+
 def step_edits(name: str, delta: float) -> list:
     """The edits of one tick of `name` (a joint or a group) by `delta` degrees."""
     return parse_edits([f"{name}{'+=' if delta >= 0 else '-='}{abs(delta):g}"])
@@ -200,6 +211,7 @@ def main() -> None:
     ap.add_argument("--note", default=None)
     ap.add_argument("--count", type=int, default=12, help="step: the most ticks (the person says stop, or the joint reaches its range)")
     ap.add_argument("--pause", type=float, default=0.6, help="step: seconds between ticks")
+    ap.add_argument("--lying", action="store_true", help="step: G2 lies on his side on purpose (claw self-righting authoring): a tilt past 45 degrees does not stop the ticks")
     ap.add_argument("--gyro-on", action="store_true", help="leave the firmware gyro balance on (by default it is off for the session: with it on the board moves the legs to level the body and the angles read are not the angles sent)")
     a = ap.parse_args()
     if not a.gyro_on:
@@ -291,8 +303,9 @@ def main() -> None:
             t = robot._tilt(0.4)
             changed = ", ".join(f"{NAMES[i]} {got[i]}" for i in sorted({e[0] for e in edits}))
             print(f"tick {k}: {changed}" + (f"   tilt {t[0]:+.0f}/{t[1]:+.0f}" if t else "") + ("   (at the joint's range: stopping)" if notes else ""), flush=True)
-            if (t and max(abs(t[0]), abs(t[1])) > FELL_DEG) or notes:
-                if not notes:
+            why = step_should_stop(t, notes, a.lying)
+            if why:
+                if why == "fell":
                     print("FELL: lay him in rest (g2poseedit end)")
                 break
             j = got
