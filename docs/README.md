@@ -14,7 +14,7 @@ Read these three pages in order.
 
 1. [How it works](how-it-works.md) is a plain-language tour of walking, voice, memory, vision and behaviour.
 2. [What G2 can do](capabilities.md) lists the abilities and how well each one works today.
-3. [Current status](STATUS.md) says what is deployed, what has been tested on the robot and what is still broken.
+3. [Architecture](architecture.md) shows how the hardware and software pieces fit together.
 
 Build and operate G2
 --------------------
@@ -39,7 +39,6 @@ Under the hood
 - How the robot, the Pi and the dev machine fit together: [Architecture](architecture.md)
 - Where each package of code is documented: [Architecture, Code map](architecture.md#code-map)
 - How the walking policy is trained and deployed: [Gait training](rl/README.md)
-- The phases of the project and what comes next: [Roadmap](project-plan.md)
 
 Conventions
 -----------

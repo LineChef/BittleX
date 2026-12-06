@@ -74,13 +74,13 @@ def nav_title_problems(nodes, depth=0):
         bad += nav_title_problems(n.get("children", []), depth + 1)
     return bad
 # Top-level order and sidebar groups (a top-level node's `group`): what a newcomer reads first, then how to build and run G2, then the internals.
-TOP_LAYOUT = [("Start here", ["how-it-works", "capabilities", "STATUS", "project-plan"]),
+TOP_LAYOUT = [("Start here", ["how-it-works", "capabilities"]),
               ("Build and operate", ["guides", "hardware", "vision", "blueprints"]),
               ("Under the hood", ["architecture", "rl", "code"]),
               ("About", ["about", "legal"])]
 # Working notes stay in the repo but never reach the site: plans, backlogs, history, outside-project reviews, run logs.
 EXCLUDED_DIRS = ("docs/plan-detail/", "docs/planned/", "docs/archive/", "docs/research/", "docs/hardware/build-logs/")
-EXCLUDED_FILES = {"docs/vision/capture-progress.md", "docs/vision/wall-check-plan.md", "docs/backlog.md", "docs/maintaining-docs.md", "docs/rl/real-walk-log.md", "docs/rl/hw1-log.md",
+EXCLUDED_FILES = {"docs/vision/capture-progress.md", "docs/vision/wall-check-plan.md", "docs/backlog.md", "docs/maintaining-docs.md", "docs/STATUS.md", "docs/project-plan.md", "docs/rl/real-walk-log.md", "docs/rl/hw1-log.md",
                   "docs/rl/carpet-findings-2026-10-20.md", "docs/rl/getup-sim-replay.md", "docs/rl/h1-rubric.md", "docs/rl/sysid-capture-plan.md",
                   "docs/rl/training-upgrade-2026-10.md"}
 # Who a page is for and what it is, by section; a page's front matter (`audience:` / `kind:`) overrides these.

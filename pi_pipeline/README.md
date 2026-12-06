@@ -1,6 +1,6 @@
 # Pi pipeline code
 
-The code that runs on the Raspberry Pi Zero 2 W mounted on G2: the voice conversation loop, persistent memory, vision, the 80 Hz gait loop, autonomous behavior, diagnostics and power management. It is independent of `rl_training/` (its own venv, no shared code). A map from the docs to each package: `../docs/code-map.md`. How the pieces fit: [`../docs/architecture.md`](../docs/architecture.md). What works right now: [`../docs/STATUS.md`](../docs/STATUS.md).
+The code that runs on the Raspberry Pi Zero 2 W mounted on G2: the voice conversation loop, persistent memory, vision, the 80 Hz gait loop, autonomous behavior, diagnostics and power management. It is independent of `rl_training/` (its own venv, no shared code). A map from the docs to each package: `../docs/code-map.md`. How the pieces fit: [`../docs/architecture.md`](../docs/architecture.md). What works right now: `../docs/STATUS.md`.
 
 Design
 ------
@@ -64,7 +64,7 @@ These modules have unit tests and a design, but no runtime module imports them y
 - `vision/miss_log.py`: What it is: notes every missed ball look as numbers and keeps at most six missed-ball pictures a session in `~/g2_claw_pics/misses_*`
 - `behavior/follow_cal.py`: What it is: `g2followcal`, the claw's delay and pan speed from pan steps with a fixed ball in view; the numbers the active look's gain, lead and coast are tuned from.
 - `behavior/ball_chase.py` (with `vision/ball_finder.py`): What it is: Chase the green treat ball and PUNCH it (the lunge of Petoi's pick with the claw held shut; `--use-pick` for the pick (see below); Would be wired by: its own entry point: `python -m pi_pipeline.behavior.ball_chase [--dry-run]` on the Pi with the voice service stopped; not driven by the behavior layer yet
-- `link/recovery.py`: What it is: `RecoveryFSM`: choose between the learned catch, `rc` and `rl` after a fall; Would be wired by: the recovery items in [`../docs/project-plan.md`](../docs/project-plan.md); retest with the Pi in the loop first
+- `link/recovery.py`: What it is: `RecoveryFSM`: choose between the learned catch, `rc` and `rl` after a fall; Would be wired by: the recovery items in `../docs/project-plan.md`; retest with the Pi in the loop first
 
 - behavior/ball_chase.py (with vision/ball_finder.py): Chase the green treat ball and PUNCH it (the lunge of Petoi's pick with the claw held shut;
   `--use-pick` for the pick skill) until stopped or after one punch (`--punts 1`): stop, look, step; colour finder, search moves (claw looks with the arm, turns, back-ups;;

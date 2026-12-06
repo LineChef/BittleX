@@ -76,7 +76,7 @@ def test_title_summary_and_headings():
     ("docs/plan-detail/phase7-voice.md", True), ("docs/planned/ai-head/README.md", True), ("docs/archive/history.md", True),
     ("docs/research/community-projects.md", True), ("docs/rl/real-walk-log.md", True),
     ("docs/backlog.md", True), ("docs/maintaining-docs.md", True),
-    ("docs/STATUS.md", False), ("docs/guides/cheatsheet.md", False), ("docs/rl/training-pipeline.md", False), ("blueprints/README.md", False),
+    ("docs/STATUS.md", True), ("docs/project-plan.md", True), ("docs/guides/cheatsheet.md", False), ("docs/rl/training-pipeline.md", False), ("blueprints/README.md", False),
 ])
 def test_working_notes_are_excluded(path, excluded):
     assert B.is_excluded(path) is excluded

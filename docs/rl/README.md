@@ -1,6 +1,6 @@
 # Walking and training
 
-This section explains how G2's walking gait is trained in simulation, scored, exported and deployed to the robot. The gait is a small neural network that adds corrections to Petoi's scripted walk. Which policy is deployed and how it has done on G2 is on the [Current status](../STATUS.md) page.
+This section explains how G2's walking gait is trained in simulation, scored, exported and deployed to the robot. The gait is a small neural network that adds corrections to Petoi's scripted walk.
 
 Start here
 ----------

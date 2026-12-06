@@ -5,7 +5,7 @@ kind: concept
 
 # How It Works
 
-A plain-language tour of G2's parts: **walking, voice, memory, vision, behavior and the link**. Enough to understand the shape of each without reading the code. How the modules fit together technically: [`architecture.md`](architecture.md). What is working right now: [`STATUS.md`](STATUS.md).
+A plain-language tour of G2's parts: **walking, voice, memory, vision, behavior and the link**. Enough to understand the shape of each without reading the code. How the modules fit together technically: [`architecture.md`](architecture.md). What works today: [Capabilities](capabilities.md).
 
 The guiding design choice: these are **independent systems**, not one "brain." Voice, memory, vision, behavior and the robot link are separate modules that reach each other only through small, deliberate seams. Walking is a separate effort again, trained in simulation. That keeps each piece testable and replaceable on its own.
 

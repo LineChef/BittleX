@@ -1,6 +1,6 @@
 # G2 as built
 
-What G2 is made of, how it is connected, and what it weighs. This is the summary; each row links to the page that holds the detail and the evidence. The physical build record (wiring, soldering, mounting, calibration) is in [`../../blueprints/`](../../blueprints/README.md). What is working and what has been tested: [`../STATUS.md`](../STATUS.md).
+What G2 is made of, how it is connected, and what it weighs. This is the summary; each row links to the page that holds the detail and the evidence. The physical build record (wiring, soldering, mounting, calibration) is in [`../../blueprints/`](../../blueprints/README.md).
 
 ![Side view of the bare Bittle X body, yellow and black, without the Pi pod](../assets/g2-side.jpg "The Bittle X body that G2 is built on, without the Pi pod.")
 
@@ -39,7 +39,7 @@ Mass and balance
 
 - Base robot: about 254 g
 - Payload (Pi, PiSugar, camera, speaker, mic, wiring, pod): **185 g** as weighed (the simulation model uses 135 g). The earlier mount's payload was 168 g, roughly 100 × 40 × 38 mm
-- Neck attachment: the claw arm (the Petoi AI Head, 42 g, is not fitted). The whole robot's current weight: [`../STATUS.md`](../STATUS.md)
+- Neck attachment: the claw arm (the Petoi AI Head, 42 g, is not fitted). The whole robot's weight: [`specs.md`](specs.md) "Weight distribution, standing"
 - Earlier builds: about 481 g with the pod and the AI Head (254 g base + 185 g payload + 42 g head); about 422 g with the previous mount and no head
 - Front/rear share, standing: not weighed with the pod; the sim says about 51% front for the pod and AI Head build. With the previous mount: about 46% front, 54% rear (measured range roughly 44 to 50%)
 

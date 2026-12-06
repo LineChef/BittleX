@@ -36,7 +36,7 @@ A pick-up the finder says succeeded scores 1, a failed one 0; correct the count 
 - A fall after a good punt: the attempt keeps its data: when the ball was punted and seen afterwards with a hit, it is scored as that hit (see below)
 
 - Start: He says "Starting the goal: punt the ball." and the session runs **inside the running voice service** : nothing is stopped or restarted, the serial port to the BiBoard is never closed, and the service's camera and IMU stream are used. Without voice: `g2ball` (same as `g2goal run ball_punt`): it asks the running service to start the goal and follows its log in your terminal
-- Old way: It is also the fallback when the service has no camera or serial link. After a stop and restart the BiBoard often went silent to the Pi (no answer to `P`, no IMU frames, the session ended `board_silent`, [`../STATUS.md`](../STATUS.md) open problems 15 and 18)
+- Old way: It is also the fallback when the service has no camera or serial link. After a stop and restart the BiBoard often went silent to the Pi (no answer to `P`, no IMU frames, the session ended `board_silent`)
 - Stop: use `g2ballstop` (or `g2goal stop`; he finishes the current move and rests) or `g2stop`. Ctrl-C in the `g2ball` terminal asks the session to stop
 - A fall after a good punt: the attempt keeps its data: when the ball was punted and seen afterwards with a hit, it is scored as that hit, noted "then I fell", and counts for what he learns; the session still ends. A fall with no successful punt stays a fall (score 0)
 

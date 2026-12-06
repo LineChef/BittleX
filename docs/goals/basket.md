@@ -5,7 +5,7 @@ kind: overview
 
 # The basket
 
-The basket is the newest goal. G2 picks a puck up from right in front of him, finds the clear tub somewhere in view, gets to the throw distance (the tub's centre 16 inches from the claw tip, where the throw was dialed in), throws and works out whether it went in, which is harder than it sounds because the tub is clear and the puck lands out of sight of the camera. If it missed, he finds the puck, picks it up, lines up on the tub again and throws again. How goals work in general is on the [Goals](README.md) page; starting a session is in [Goals: running them](../guides/goals.md); what has been tested on the robot is on the [status](../STATUS.md) page.
+The basket is the newest goal. G2 picks a puck up from right in front of him, finds the clear tub somewhere in view, gets to the throw distance (the tub's centre 16 inches from the claw tip, where the throw was dialed in), throws and works out whether it went in, which is harder than it sounds because the tub is clear and the puck lands out of sight of the camera. If it missed, he finds the puck, picks it up, lines up on the tub again and throws again. How goals work in general is on the [Goals](README.md) page; starting a session is in [Goals: running them](../guides/goals.md); what has been tested on the robot is on the status page.
 
 Start: G2 at rest with the arm fitted, the puck touching the claw tip and the tub somewhere in view ahead of him (not necessarily centred), voice service running.
 

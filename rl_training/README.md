@@ -1,6 +1,6 @@
 # RL training code
 
-Simulation training for G2's walking gait: PyBullet, Stable-Baselines3 (PPO) and Gymnasium. The gait is a learned *residual* (bounded to ±30°) on Bittle's scripted `wkF` walk, corrected from the IMU every control step. How a trained policy reaches the robot: [`../docs/guides/gait-deployment.md`](../docs/guides/gait-deployment.md). The training pipeline end to end: [`../docs/rl/training-pipeline.md`](../docs/rl/training-pipeline.md). Which policy is deployed: [`../docs/STATUS.md`](../docs/STATUS.md).
+Simulation training for G2's walking gait: PyBullet, Stable-Baselines3 (PPO) and Gymnasium. The gait is a learned *residual* (bounded to ±30°) on Bittle's scripted `wkF` walk, corrected from the IMU every control step. How a trained policy reaches the robot: [`../docs/guides/gait-deployment.md`](../docs/guides/gait-deployment.md). The training pipeline end to end: [`../docs/rl/training-pipeline.md`](../docs/rl/training-pipeline.md). Which policy is deployed: `../docs/STATUS.md`.
 
 Everything is in `opencat-gym/`, a curated copy of [ger01d/opencat-gym](https://github.com/ger01d/opencat-gym) (MIT, commit `12b39ff`, see `opencat-gym/LICENSE`) that already targeted this hardware (`models/bittle_esp32.urdf`, Bittle/BiBoard ESP32), extended heavily since. Run everything from inside `rl_training/opencat-gym/`, because the scripts import `opencat_gym_env` as a local module.
 

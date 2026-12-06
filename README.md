@@ -11,12 +11,12 @@ A robotics project that teaches a Petoi Bittle X quadruped (called G2) to:
 - practise tasks on its own and learn from each attempt (goals)
 
 The full roadmap and decision log are in
-[`docs/project-plan.md`](docs/project-plan.md).
+`docs/project-plan.md`.
 
 What it does
 ------------
 
-Walking, vision, voice and memory are separate systems that run side by side, not one controller. What works today, what is only built and what is parked: [`docs/capabilities.md`](docs/capabilities.md) and [`docs/STATUS.md`](docs/STATUS.md).
+Walking, vision, voice and memory are separate systems that run side by side, not one controller. What works today, what is only built and what is parked: [`docs/capabilities.md`](docs/capabilities.md) and `docs/STATUS.md`.
 
 - Walking: a command-following policy trained by reinforcement learning in simulation (PyBullet, Stable-Baselines3) that runs on the Pi as a bounded residual on Petoi's scripted walk, exported as a small ONNX file. It follows speed and heading commands and copes with the weight of the mounted Pi and camera. Turning is deliberately not part of the policy: real turning depends on foot slip and a firmware gyro assist a simulator cannot reproduce, so it uses the scripted firmware gaits.
 - Vision: a detection model runs on the camera module itself. On the Pi, colour and geometry finders read walls, a ball, a puck and a tub from the claw camera, and a gallery of fingerprints recognises household objects once a person has named them. Vision stays out of the walking policy. How each object is recognised: [`docs/vision/how-recognition-works.md`](docs/vision/how-recognition-works.md).
@@ -27,7 +27,7 @@ Walking, vision, voice and memory are separate systems that run side by side, no
 - Data review: a local review page (`g2pics`) for naming the pictures G2 takes, tagging rooms, and managing memory, goal records and calibration sets ([guide](docs/guides/review-page.md)).
 - Safety and power: an emergency stop, refused moves that would tip G2 over, servo heat protection, tilt and sag guards, low-battery alerts for G2's pack, a measured runtime estimate for the Pi's battery, and a Wi-Fi fallback to a phone hotspot.
 
-Not part of the current build: vision-based obstacle navigation (switched off behind a flag), stepping over ledges (parked), and fall recovery by the Pi or the firmware (off everywhere; after a fall G2 is laid in the rest position). The roadmap and decision log are in [`docs/project-plan.md`](docs/project-plan.md).
+Not part of the current build: vision-based obstacle navigation (switched off behind a flag), stepping over ledges (parked), and fall recovery by the Pi or the firmware (off everywhere; after a fall G2 is laid in the rest position). The roadmap and decision log are in `docs/project-plan.md`.
 
 Hardware
 --------
@@ -48,11 +48,11 @@ Project Status
 --------------
 
 The current state — what is deployed, what has been tested on the robot, open problems and next steps — is in
-**[`docs/STATUS.md`](docs/STATUS.md)**. Everything else:
+**`docs/STATUS.md`**. Everything else:
 
 - What G2 can do, item by item: [`docs/capabilities.md`](docs/capabilities.md)
 - How each part works, in plain language: [`docs/how-it-works.md`](docs/how-it-works.md)
-- Roadmap and decisions: [`docs/project-plan.md`](docs/project-plan.md)
+- Roadmap and decisions: `docs/project-plan.md`
 - Index of all docs: [`docs/README.md`](docs/README.md)
 
 Voice commands
@@ -78,7 +78,7 @@ Walking policy
 The gait is a learned control layer over Bittle's built-in `wkF` walk: every control step (80 Hz) it reads the IMU, the
 gait-phase clock and recent history and outputs a bounded correction (up to 30 degrees) to the scripted joint angles,
 following speed and heading commands. `docs/rl/walking-policy.md` describes what the original frozen base policy learned and
-how it was trained; which policy is deployed and how it does on the real robot is in [`docs/STATUS.md`](docs/STATUS.md).
+how it was trained; which policy is deployed and how it does on the real robot is in `docs/STATUS.md`.
 
 Repo Structure
 --------------

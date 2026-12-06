@@ -124,7 +124,7 @@ It is read at the **start of every run** (voice or not), so a change takes effec
 when he is that close, leaves a ball lying nearer a wall than that, and stops a walk on a bump. It uses the camera's wall reading as it is (calibrating it is optional); with no
 wall calibration at all the run prints "wall check: off". [`goals.md`](goals.md) section 8.
 
-**Walking** follows the default gait: Petoi's scripted `kwkF` walk (`G2_DEFAULT_GAIT=firmware`, see [Status](../STATUS.md)), or the arm's saved learned gait policy when `G2_DEFAULT_GAIT=policy`. Each walk and turn is timed from the pace and turn rates G2 measures
+**Walking** follows the default gait: Petoi's scripted `kwkF` walk (`G2_DEFAULT_GAIT=firmware`), or the arm's saved learned gait policy when `G2_DEFAULT_GAIT=policy`. Each walk and turn is timed from the pace and turn rates G2 measures
 himself from the camera (`~/.local/share/g2/chase_pace.json`, per attachment and floor). **In a goal session** ([`goals.md`](goals.md)) G2 changes most of these settings himself between
 attempts, starting from the values in this file; he never writes to this file except when one of his suggestions is confirmed.
 

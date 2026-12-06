@@ -1,6 +1,6 @@
 # Operating notes: constraints and practice
 
-This page lists the operating constraints and standing practice that follow from how G2's hardware and services behave. Current state: [Status](../STATUS.md). Switches: [Settings and switches](settings-switches.md). Commands: [Cheat sheet](cheatsheet.md). Safety rules: [Operating G2](operating-g2.md).
+This page lists the operating constraints and standing practice that follow from how G2's hardware and services behave. Switches: [Settings and switches](settings-switches.md). Commands: [Cheat sheet](cheatsheet.md). Safety rules: [Operating G2](operating-g2.md).
 
 Deploying and stopping
 ----------------------
@@ -39,7 +39,7 @@ Processing is not automatic. The Pi's autolog skips any walk started with `--log
 1. Pull every explicit log (`~/g2_runs/*.csv`, rest and stand captures, wall pictures, `wall_dryrun.jsonl`, exploration pictures) to the Mac.
 2. Run `g2data all` for the automatic runs (sync, then ingest).
 3. Run `tools/walk_log_summary.py` for the comparisons.
-4. Update [Status](../STATUS.md), commit with explicit paths, and run `python tools/g2_cleanup.py`.
+4. Commit with explicit paths, and run `python tools/g2_cleanup.py`.
 
 Defaults
 --------

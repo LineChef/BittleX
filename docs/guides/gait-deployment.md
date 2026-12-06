@@ -1,6 +1,6 @@
 # Gait deployment: from a trained policy to a walk on G2
 
-How a policy trained in simulation reaches the real robot, how the on-Pi loop runs it, and how to switch, roll back and troubleshoot. Which policy is deployed and how it has done on G2: [`../STATUS.md`](../STATUS.md). What the learned gait does and its limits: [`../rl/walking-policy.md`](../rl/walking-policy.md). The Pi's OS setup comes first: [`pi-bring-up.md`](pi-bring-up.md). Safety rules before G2 moves: [`operating-g2.md`](operating-g2.md).
+How a policy trained in simulation reaches the real robot, how the on-Pi loop runs it, and how to switch, roll back and troubleshoot. What the learned gait does and its limits: [`../rl/walking-policy.md`](../rl/walking-policy.md). The Pi's OS setup comes first: [`pi-bring-up.md`](pi-bring-up.md). Safety rules before G2 moves: [`operating-g2.md`](operating-g2.md).
 
 What runs where
 ---------------

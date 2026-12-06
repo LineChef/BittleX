@@ -1,4 +1,4 @@
-> This page describes the original frozen base policy, `run20m_ppo` (the first 20 M-step policy; ±22° residual, about 200 M steps across 88 runs). The policies that followed use a ±30° residual and train under the real control path. Which one is deployed, and how it has done on the robot, is on the [status page](../STATUS.md).
+> This page describes the original frozen base policy, `run20m_ppo` (the first 20 M-step policy; ±22° residual, about 200 M steps across 88 runs). The policies that followed use a ±30° residual and train under the real control path.
 
 # Walking policy — what the learned gait does
 

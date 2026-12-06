@@ -22,8 +22,8 @@ def _run(root):
 
 def test_clean_tree_has_no_errors(tmp_path):
     root = _tree(tmp_path, {
-        "README.md": "See [status](docs/STATUS.md) and [guide](docs/guides/g.md#setup).\n",
-        "docs/STATUS.md": "# Status\n\nCurrent state.\n",
+        "README.md": "See [caps](docs/capabilities.md) and [guide](docs/guides/g.md#setup).\n",
+        "docs/capabilities.md": "# Caps\n\nWhat works.\n",
         "docs/README.md": "# Docs\n\n[g](guides/g.md)\n",
         "docs/guides/g.md": "# G\n\nSetup\n-----\n\nHello\n",
     })

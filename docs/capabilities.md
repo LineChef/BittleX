@@ -5,7 +5,7 @@ kind: overview
 
 # What G2 can do
 
-This page lists G2's abilities in plain terms, grouped by what a person would notice. Each entry says whether the ability works today or is only partly proven. For how each part works, see [How it works](how-it-works.md). For the current state of the hardware and open problems, see [Current status](STATUS.md).
+This page lists G2's abilities in plain terms, grouped by what a person would notice. Each entry says whether the ability works today or is only partly proven. For how each part works, see [How it works](how-it-works.md).
 
 **Labels used below**
 

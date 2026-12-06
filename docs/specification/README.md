@@ -5,7 +5,7 @@ kind: reference
 
 # Specification
 
-This section specifies each of G2's subsystems: what it does, how it behaves, what it connects to, which settings control it, the constraints it keeps, how it handles failure, and how to verify it. Each page states the present behaviour only. What is deployed and what has run on the robot is in [Status](../STATUS.md), and the overall structure is in [Architecture](../architecture.md).
+This section specifies each of G2's subsystems: what it does, how it behaves, what it connects to, which settings control it, the constraints it keeps, how it handles failure, and how to verify it. Each page states the present behaviour only. The overall structure is in [Architecture](../architecture.md).
 
 Subsystems
 ----------

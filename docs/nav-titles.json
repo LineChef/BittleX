@@ -2,8 +2,6 @@
  "": "Home",
  "how-it-works": "Overview",
  "capabilities": "Capabilities",
- "STATUS": "Status",
- "project-plan": "Roadmap",
  "guides": "Guides",
  "guides/operating-g2": "Operating G2",
  "guides/pi-bring-up": "Pi setup",
