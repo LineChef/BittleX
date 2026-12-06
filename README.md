@@ -2,47 +2,32 @@
 
 Documentation: [linechef.github.io/react-bittlex](https://linechef.github.io/react-bittlex/)
 
-A robotics project that teaches a quadruped robot to:
+A robotics project that teaches a Petoi Bittle X quadruped (called G2) to:
 
 - walk using reinforcement learning
 - perceive its environment through an onboard AI camera that runs vision models on-device (Grove Vision AI V2)
 - hold natural voice conversations powered by Claude
 - build persistent memory of its interactions over time
+- practise tasks on its own and learn from each attempt (goals)
 
 The full roadmap and decision log are in
 [`docs/project-plan.md`](docs/project-plan.md).
 
-Project Goals
--------------
+What it does
+------------
 
-- Locomotion: a *command-following* walking policy trained by reinforcement
-  learning (simulation → sim-to-real), rather than switching between hand-scripted
-  gaits. It takes a speed and heading command and produces the gait — stand,
-  start/stop, forward, backward — and stays upright across slopes, obstacles,
-  rough ground, shoves, and the weight shift from the mounted Pi/camera payload.
-  Turning is deliberately **not** part of the trained policy — real turning
-  depends on foot-slip and a firmware gyro-assist a training sim can't
-  reproduce, so it's handled by falling back to scripted firmware gaits
-  (`wkL`/`wkR`) instead.
-- Recovery: detect a fall from the IMU, run the firmware get-up skill for the
-  falls the hardware *can* recover from, and know when it needs a human.
-- Perception → navigation: an onboard AI vision module for obstacle
-  detection, and reactive skill-switching — recognize an obstacle or ledge it
-  can't just walk over, and swap in the right scripted response (step over,
-  climb, back out) before handing back to the walk policy.
-- Voice: natural spoken conversation powered by the Claude API (speech-to-text
-  → Claude → text-to-speech), with movement used as body language. Running on the Pi
-  with a real microphone and speaker; "shut down" lies G2 down and powers the Pi off.
-  It can also take a picture and describe what it sees.
-- Memory: persistent context across conversations (facts ranked by importance,
-  a sleep-time consolidation pass, and a log of which facts shape answers), and a
-  sense of place (which room it's in) built up over time.
-- Goals: tasks G2 practises on his own, up to 10 attempts a session. He judges each attempt with his own camera and IMU, then adjusts his own settings for the next one, with no Claude call in the loop. Today: punting a ball, picking up a puck and throwing it into a tub, turning away from walls (always on) and finding new objects. See [`docs/goals/README.md`](docs/goals/README.md); how objects are recognised is in [`docs/vision/how-recognition-works.md`](docs/vision/how-recognition-works.md).
-- Power awareness: low-battery alerts for G2's pack, a measured runtime estimate
-  for the Pi's battery, and a Wi-Fi fallback to a phone hotspot.
-- Autonomy: Claude as a slow deliberative layer on top of the reactive
-  control — deciding where to go, what to look at, and whether to approach
-  something, from what it sees and remembers.
+Walking, vision, voice and memory are separate systems that run side by side, not one controller. What works today, what is only built and what is parked: [`docs/capabilities.md`](docs/capabilities.md) and [`docs/STATUS.md`](docs/STATUS.md).
+
+- Walking: a command-following policy trained by reinforcement learning in simulation (PyBullet, Stable-Baselines3) that runs on the Pi as a bounded residual on Petoi's scripted walk, exported as a small ONNX file. It follows speed and heading commands and copes with the weight of the mounted Pi and camera. Turning is deliberately not part of the policy: real turning depends on foot slip and a firmware gyro assist a simulator cannot reproduce, so it uses the scripted firmware gaits.
+- Vision: a detection model runs on the camera module itself. On the Pi, colour and geometry finders read walls, a ball, a puck and a tub from the claw camera, and a gallery of fingerprints recognises household objects once a person has named them. Vision does not steer the walking policy: it picks a scripted skill or a speed above the gait. How each object is recognised: [`docs/vision/how-recognition-works.md`](docs/vision/how-recognition-works.md).
+- Voice: natural spoken conversation powered by the Claude API (speech-to-text, then Claude, then text-to-speech), with movement as body language. It runs on the Pi with a real microphone and speaker, and local commands (stop, sleep, walk, explore) need no network. "Shut down" lies G2 down and powers the Pi off. It can also take a picture and describe what it sees.
+- Memory: persistent context across conversations (facts ranked by importance, a sleep-time consolidation pass, and a log of which facts shape answers), and a sense of place (which room it is in) built up over time.
+- Goals: tasks G2 practises on his own, up to 10 attempts a session. He judges each attempt with his own camera and IMU, then adjusts his own settings for the next one, with no Claude call in the loop. Today: punting a ball, picking up a puck and throwing it into a tub, turning away from walls (always on) and finding new objects. See [`docs/goals/README.md`](docs/goals/README.md).
+- Exploration: after a spoken go-ahead, G2 roams a room, turns away from walls, reacts to bumps, takes pictures and narrates what he does ([how it works](docs/guides/exploration-mode.md)).
+- Data review: a local review page (`g2pics`) for naming the pictures G2 takes, tagging rooms, and managing memory, goal records and calibration sets ([guide](docs/guides/review-page.md)).
+- Safety and power: an emergency stop, refused moves that would tip G2 over, servo heat protection, tilt and sag guards, low-battery alerts for G2's pack, a measured runtime estimate for the Pi's battery, and a Wi-Fi fallback to a phone hotspot.
+
+Not part of the current build: vision-based obstacle navigation (switched off behind a flag), stepping over ledges (parked), and fall recovery by the Pi or the firmware (off everywhere; after a fall G2 is laid in the rest position). The roadmap and decision log are in [`docs/project-plan.md`](docs/project-plan.md).
 
 Hardware
 --------
@@ -73,13 +58,13 @@ Say the wake word, "gee two" (or "hey buddy"), then the command. A short beep me
 **[`docs/guides/voice-commands.md`](docs/guides/voice-commands.md)**; the ones you will use most:
 
 - "G2, explore" / "go ahead and look around": exploration mode ([how it works](docs/guides/exploration-mode.md))
-- "G2, ball goal": a goal session: up to 10 ball-punt attempts, each one changing the next ([how it works](docs/guides/goals.md))
-- "that's enough" / "end exploration mode": ends the exploration
+- "G2, ball goal" (and the other goals): a goal session of up to 10 attempts, each one changing the next ([how it works](docs/guides/goals.md), [the goals](docs/goals/README.md))
+- "that's enough" / "stop exploring": ends the exploration
 - "walk forward for ten seconds", "come here": a walk, or a walk to you
 - "hi step" / "walk normally": switches the walking gait
 - "emergency stop" / "resume": freezes him now / lets him move again
 - "go to sleep" / "shut down": curls up and sleeps / lies down and goes dormant
-- "switch to English": resets the voice module's language (when it falls back to Korean)
+- "switch to English": resets the voice module's language (when it falls back to Korean or Chinese)
 
 Switches for sounds and behaviours: [`docs/guides/settings-switches.md`](docs/guides/settings-switches.md).
 
@@ -87,9 +72,9 @@ Walking policy
 --------------
 
 The gait is a learned control layer over Bittle's built-in `wkF` walk: every control step (80 Hz) it reads the IMU, the
-gait-phase clock and recent history and outputs a bounded correction to the scripted joint angles, following speed and
-heading commands. What it learned, how it was trained and its limits: [`docs/rl/walking-policy.md`](docs/rl/walking-policy.md);
-how it does on the real robot: [`docs/STATUS.md`](docs/STATUS.md).
+gait-phase clock and recent history and outputs a bounded correction (up to 30 degrees) to the scripted joint angles,
+following speed and heading commands. `docs/rl/walking-policy.md` describes what the original frozen base policy learned and
+how it was trained; which policy is deployed and how it does on the real robot is in [`docs/STATUS.md`](docs/STATUS.md).
 
 Repo Structure
 --------------
@@ -97,19 +82,25 @@ Repo Structure
 ```
 rl_training/opencat-gym/   # Simulation-based RL training (based on ger01d/opencat-gym)
 pi_pipeline/
-  voice/       # Speech-to-text, Claude API integration, text-to-speech
+  app/         # The whole robot as one program: voice loop + behavior runtime
+  voice/       # Wake word, speech-to-text, Claude API integration, text-to-speech, local commands
   memory/      # Persistent conversation memory / retrieval
-  vision/      # Camera integration, obstacle avoidance, scene description
-  link/        # BiBoard serial link + fall-recovery state machine
-  gait/        # On-robot policy loop, deploy map, servo thermal guard
-  behavior/    # Autonomous layer: mode controller, explore, idle-REST posture
+  reflection/  # Session recaps and answers about what he did and learned
   personality/ # Composable traits -> BehaviorParams
+  behavior/    # Autonomous layer: mode controller, exploration, idle and sleep
+  goals/       # Goal sessions: attempts scored on the Pi, journal, report
+  vision/      # Camera feed, detections, finders, object gallery, pictures
+  gait/        # On-robot policy loop, stand-up ramp, guards, servo thermal guard
+  link/        # BiBoard serial link and command tracing
+  attachments/ # What G2 wears on the neck (none, AI head, claw arm)
   diag/        # Black-box session logger + ring buffer (hardware debugging)
   power/       # Pi power-management helpers (governor, Wi-Fi, peripherals)
-tools/      # Report generators and other standalone utilities
-docs/       # Current status, project plan, backlog, run logs, guides, research notes
+tools/      # Report generators, the review page and other standalone utilities
+docs/       # Current status, project plan, guides, goals, run logs, research notes
 blueprints/ # Hardware build record + wiring diagrams
 ```
+
+Per-package detail: [`pi_pipeline/README.md`](pi_pipeline/README.md).
 
 Setup
 -----
@@ -122,3 +113,12 @@ macOS build workaround for `pybullet`.
 **Companion pipeline**: `pi_pipeline/requirements.txt` for the core (text-mode)
 deps, `requirements-audio.txt` for the voice backends. Pinned to versions verified
 to have prebuilt ARM wheels so the Pi install compiles nothing.
+
+```bash
+python3.11 -m venv pi_pipeline/.venv && source pi_pipeline/.venv/bin/activate
+pip install -r pi_pipeline/requirements.txt -r pi_pipeline/requirements-dev.txt
+pytest -n auto                        # from the repo root; the whole pipeline runs on mocks, no robot needed
+python -m pi_pipeline.app             # the full app with mocked hardware
+```
+
+The ordered build path from parts to a walking, talking robot is [`docs/guides/reproduce-g2.md`](docs/guides/reproduce-g2.md).
