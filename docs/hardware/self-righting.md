@@ -18,22 +18,27 @@ More detail on the firmware path: [`petoi-firmware-reference.md`](petoi-firmware
 The claw flip (in progress)
 ---------------------------
 
-With the pod on his back, G2 lands on his side after a fall and the firmware's `rc` alone does not roll him over. The claw flip adds the arm: the kick of `rc` throws the top legs, then the claw pushes against the floor to finish the roll. It is built for the right side (lying on his right side, tilt about -110 degrees of roll) and is run with `tools/g2_claw_flip_try.py`.
+With the pod on his back, G2 lands on his side after a fall and the firmware's `rc` alone does not roll him over. The claw flip adds the arm: the kick of `rc` throws the top legs, then the claw pushes against the floor to finish the roll. It works from the right side (lying on his right side, about -110 degrees of roll); a mirrored version for the left side (about +100 degrees of roll) is built and has not rolled him yet. It is run with `tools/g2_claw_flip_try.py`, which reads the side from the IMU before anything moves.
 
 **Running it:**
 
-- `g2flip run` plays one try from the Mac. The voice service is stopped first, while G2 is still on his feet, before he is laid on his side.
+- `g2flip run 0.62 1.0 -176 84 60` plays one try from the Mac with the best settings so far (claw time, rest delay, the bottom front leg's shoulder and knee, jaw opening; an optional sixth number sets the claw's pan). The voice service is stopped first, while G2 is still on his feet, before he is laid on his side.
 - `g2flip tally` lists every try with the notes added by `g2flip note`.
 - `g2video flip CLIP` lines a filmed try up with its IMU trace, frame by frame, with the frame where the claw command went out marked.
 
-**Result so far:** one roll onto the belly in 17 tries on hardwood (counting the tries of this version, with the gait kick and the `o` claw command). The misses are mostly the claw meeting the front right leg (the bottom leg on that side), which stops the push.
+**Result so far:**
+
+- Right side: 4 rolls onto the belly in 7 tries on hardwood with the settings above (claw at 0.62 s, the jaw opening to 60 in the same jump). Every miss rolled back toward his back; one went over his back onto the other side.
+- Left side: 0 rolls in 3 tries with the mirrored move and the same settings. Two went over his back onto his right side, one stayed on the left. Whether the claw's pan direction (+90) is right for the left side is not yet confirmed.
 
 **The move:**
 
 1. The board's balance off (`gb`), so its own flip recovery cannot start.
-2. The start pose: the rest legs with the arm at 0 (pan, lift and jaw).
+2. The start pose: the rest legs as a binary `L` pose, then the arm alone centred and raised (pan 0, lift 120, jaw 0) with an `o` command, since `L` does not move the arm.
 3. The legs as one data *gait* (`K`, period 127, angle ratio 2): from rest to the first frame of `rc` (the kick: shoulders -176, -86, 134, 200 and knees 84, -70, 84, 84 in the order FL, FR, BR, BL), then to its second frame (both front legs up: -166, -176, 200, 120 and 84, 84, 84, 100), held, then eased back.
-4. The claw push, with the arm starting centred and raised (pan 0, lift 120): about 0.69 s after the board accepts the gait, one `o` command with amplitude 0 jumps the pan to -90 and the lift to 120 at full servo speed. The same command stops the gait, so the legs stay up.
+4. The claw push: about 0.62 s after the board accepts the gait, one `o` command with amplitude 0 jumps the pan to -90 (left side: +90), the lift to 120 and the jaw open to 60 at full servo speed. The same command stops the gait, so the legs stay up.
+
+The left side plays the same move with each left and right leg swapped (the rest pose is the same on both sides).
 5. The rest pose about a second later.
 
 **What the attempts showed:**
@@ -42,13 +47,17 @@ With the pod on his back, G2 lands on his side after a fall and the firmware's `
 - The legs must also move at full speed. Direct joint moves (`i`, `L`) ease at a fixed pace, about half the speed of `rc`'s kick.
 - The claw has to start the moment the front right leg is out of its path. Earlier, it hits the leg; later, the kick's roll has died. Holding that leg short (-86) or folding its knee (64) did not clear it.
 - Where the arm starts decides it. The start pose was sent with `L`, which did not move the arm, so each try began with the arm where the try before had left it. The two tries that began with the arm centred and raised (pan about 0, lift 120: the end of a sine stroke) are the only two that rolled him toward his belly: one to -93 degrees with the weak sine stroke, one all the way over with the full-speed jump. All fifteen tries that began with the pan still at -90 (the end of a jump) stayed on the side, most with the claw meeting the front right leg; four of them repeated the successful move exactly apart from the arm.
+- What a roll looks like on film: the claw plants under his front about 0.1 to 0.2 s after the jump, props him for about 0.6 s, and he tips forward over it onto his belly before the rest command. In a miss the arm already lies forward along the floor at the jump and barely moves, and the body rolls back around it.
+- The tilt about 1 s after the kick sorts every try so far: the rolls read 117 to 121 degrees from upright, the misses 130 to 176. On the right side, every roll also showed a strong push from the kick in the IMU reading just before the claw jump and every miss a weak one; on the left, two misses pushed as hard, so the push alone does not decide it.
+- Starting the legs with the `o` command instead of `L` left the bottom front leg short of its raised position in the kick.
 - Why the start matters: on this board a gait drives the arm joints too and sets them to 0 from its first frame. A pan left at -90 therefore swings 90 degrees off the floor at full speed at the very start of the kick, against the roll, and the later jump to -90 starts from a body that has not rolled as far. Started centred, the pan does not move until the claw jump, so the jump is a full 90-degree push.
 
 **Next:**
 
-- Run the tool as committed (the arm centred and raised before the kick, set with `o`, which moves the arm) several times and count the rolls. Each try now saves the board's IMU lines (`~/g2_runs/claw_flip/`, about 5 per second) so the roll can be compared across tries, and ends with a verdict from the final tilt (rolled: within 45 degrees of level; stayed: still on the side), added to a running tally (`~/g2_runs/claw_flip/tally.tsv`). The tool refuses, moving nothing, unless G2 lies on his right side (roll -80 to -130 degrees).
-- Film each try in slow motion and time the claw to the frame where the front right leg clears it (`g2video flip`).
-- When the right side is reliable, mirror the move for the left side, then wire it in as one shared recovery for every mode, with the fall-recovery and claw-down exceptions registered in [`../specification/mode-exceptions.md`](../specification/mode-exceptions.md).
+- Left side: confirm by eye which way the claw swings at the jump; if it swings up and away from the floor, the pan is reversed (`g2flip run 0.62 1.0 -176 84 60 -90`). Then repeat until it rolls a few times.
+- Right side: make the roll more reliable. The leads are the moment of the claw jump in the kick's rock (a slightly earlier claw, 0.58 s, or a claw triggered from the IMU rather than a fixed time) and where the arm lies at the jump.
+- A miss can be followed by a second try, since a miss leaves him on a side.
+- Wire it in as one shared recovery for every mode, with the fall-recovery and claw-down exceptions registered in [`../specification/mode-exceptions.md`](../specification/mode-exceptions.md).
 
 Limits
 ------
