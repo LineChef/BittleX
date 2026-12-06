@@ -11,7 +11,9 @@ The one success used CLAW_S 0.69 (FRS -176, FRK 84, the defaults below are the t
    unlike a behavior, is not broken off while the board reads G2 as flipped.
 4. At CLAW_S seconds after the board's echo: `o` with amplitude 0 jumps pan to -90 and lift to 120 at full servo speed. Any
    token other than the few the board keeps as a skill stops a running gait where it is, so this also freezes the legs up.
-5. REST_AFTER seconds later the rest pose (the same `o` move), then the tilt. Every try saves the board's IMU lines from the
+5. REST_AFTER seconds later the rest pose (the same `o` move), then the tilt and the verdict (ROLLED within 45 degrees of
+   level, else STAYED), added to ~/g2_runs/claw_flip/tally.tsv. It refuses, moving nothing, unless G2 lies on his right side
+   (roll -80 to -130). Every try saves the board's IMU lines from the
    gait's start to the end as ~/g2_runs/claw_flip/<time>.tsv (time, accelerations, yaw, pitch, roll).
 Moves nothing until run; never run it with G2 on his back."""
 import math
@@ -56,6 +58,12 @@ def o_pose(angles, speed=2):
     joints = [0, 1, 2] + list(range(8, 16))
     return ("o90 %d " % speed + " ".join(f"{j} {int(angles[j])} 0 1 0" for j in joints) + "\n").encode()
 
+
+t_pre = robot._tilt(0.3)                            # refuse unless he lies on his right side: nothing has moved yet
+if not t_pre or not -130 <= t_pre[1] <= -80:
+    print("refused, nothing moved: the try needs G2 lying on his right side (roll -80 to -130); read: "
+          + (f"pitch {t_pre[0]:+.0f} roll {t_pre[1]:+.0f}" if t_pre else "no IMU frames"), flush=True)
+    sys.exit(2)
 
 START = [0, 120, 0] + REST_ALL[3:]   # rest legs, the arm centred and fully extended (pan 0, lift 120, jaw 0): how the arm stood in the
                                      # one roll (the try before it ended there); every miss started with the pan still at -90
@@ -118,17 +126,31 @@ for t, c in trace:
             except ValueError:
                 pass
         text = rest[cut + 1:]
+pe.write_state(list(REST_ALL))
+t = robot._tilt(0.4)                                # the result: within 45 degrees of level = rolled onto his belly
+verdict = "ROLLED" if t and abs(t[0]) <= 45 and abs(t[1]) <= 45 else ("STAYED" if t else "UNKNOWN (no IMU frames)")
 out_dir = os.path.expanduser("~/g2_runs/claw_flip")
 os.makedirs(out_dir, exist_ok=True)
-path = os.path.join(out_dir, time.strftime("%Y%m%d_%H%M%S") + ".tsv")
+stamp = time.strftime("%Y%m%d_%H%M%S")
+path = os.path.join(out_dir, stamp + ".tsv")
+settings = f"claw_s {claw_s} rest_after {rest_after} frs {F1[1]} frk {F1[5]} start_arm {START[:3]}"
+start_s = f"{t_start[0]:+.0f}/{t_start[1]:+.0f}" if t_start else "none"
+end_s = f"{t[0]:+.0f}/{t[1]:+.0f}" if t else "none"
 with open(path, "w") as f:
-    f.write(f"# claw_s {claw_s} rest_after {rest_after} frs {F1[1]} frk {F1[5]} start {START[:3]} claw_at {tc - t0:.3f} rest_at {tr - t0:.3f}\n")
+    f.write(f"# {verdict}  {settings}  claw_at {tc - t0:.3f}  rest_at {tr - t0:.3f}  start pitch/roll {start_s}  end {end_s}\n")
     f.write("t\tax\tay\taz\tyaw\tpitch\troll\n")
     for r in rows:
         f.write("\t".join(f"{v:.3f}" for v in r) + "\n")
+tally = os.path.join(out_dir, "tally.tsv")
+new_tally = not os.path.exists(tally)
+with open(tally, "a") as f:
+    if new_tally:
+        f.write("time\tverdict\tstart_pitch_roll\tend_pitch_roll\tclaw_at\tsettings\ttrace\n")
+    f.write(f"{stamp}\t{verdict}\t{start_s}\t{end_s}\t{tc - t0:.3f}\t{settings}\t{os.path.basename(path)}\n")
 print(f"IMU trace: {len(rows)} rows -> {path}")
 for r in rows[:: max(1, len(rows) // 25)]:          # a short look: about 25 rows of time, pitch and roll
     print(f"  {r[0]:+.2f} s  pitch {r[5]:+7.1f}  roll {r[6]:+7.1f}")
-pe.write_state(list(REST_ALL))
-t = robot._tilt(0.4)
-print("tilt:", (f"pitch {t[0]:+.0f} roll {t[1]:+.0f}" if t else "no IMU frames"))
+print("tilt:", end_s, " ->", verdict)
+with open(tally) as f:
+    done = [ln.split("\t")[1] for ln in f.read().splitlines()[1:] if ln.strip()]
+print(f"tally: {done.count('ROLLED')} rolled of {len(done)} tries ({tally})")

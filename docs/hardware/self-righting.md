@@ -40,7 +40,7 @@ With the pod on his back, G2 lands on his side after a fall and the firmware's `
 
 **Next:**
 
-- Run the tool as committed (the arm centred and raised before the kick, set with `o`, which moves the arm) several times and count the rolls. Each try now saves the board's IMU lines (`~/g2_runs/claw_flip/`, about 5 per second) so the roll can be compared across tries.
+- Run the tool as committed (the arm centred and raised before the kick, set with `o`, which moves the arm) several times and count the rolls. Each try now saves the board's IMU lines (`~/g2_runs/claw_flip/`, about 5 per second) so the roll can be compared across tries, and ends with a verdict from the final tilt (rolled: within 45 degrees of level; stayed: still on the side), added to a running tally (`~/g2_runs/claw_flip/tally.tsv`). The tool refuses, moving nothing, unless G2 lies on his right side (roll -80 to -130 degrees).
 - Film each try in slow motion and time the claw to the frame where the front right leg clears it.
 - When the right side is reliable, mirror the move for the left side, then wire it in as one shared recovery for every mode, with the fall-recovery and claw-down exceptions registered in [`../specification/mode-exceptions.md`](../specification/mode-exceptions.md).
 
