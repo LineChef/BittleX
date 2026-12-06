@@ -35,7 +35,11 @@ Hardware
 - Petoi Bittle X V2 (alloy servos): Core quadruped platform, built on OpenCat / BiBoard V1 (ESP32)
 - Raspberry Pi Zero 2 W: Runs the voice / memory / vision / Claude pipeline
 - PiSugar S 1200 mAh: Independent Pi power, not shared with the servo battery — see [`docs/hardware/pi-power.md`](docs/hardware/pi-power.md)
-- Petoi AI Vision Camera Module: Grove Vision AI V2, onboard neural processor for on-device inference
+- Petoi AI Vision Camera Module: Grove Vision AI V2, onboard neural processor for on-device inference, connected to the Pi by USB and mounted on the claw
+- Claw arm (Petoi Bittle X+Arm): Worn on the neck, with the camera on the claw; used for the ball punt and the puck throw
+- HiLetgo SPH0645 I²S MEMS microphone: On the Pi header, on the pod's right wall; very quiet, so digital gain is applied in software
+- NULLLAB NS4168 I²S amplifier with a 3 W speaker: On the Pi header, speaker at the rear of the pod
+- 3D-printed pod: Houses the Pi, PiSugar, microphone, speaker and amplifier; the [Bittle X Platform and Pi add-on](https://beetlebug.org/bittlex/) by beetlebugorg (CC BY 4.0), a separate open project with print files and a build guide
 
 The parts list is in [`docs/hardware/as-built.md`](docs/hardware/as-built.md) and the vendor-doc specs are in
 [`docs/hardware/specs.md`](docs/hardware/specs.md).
