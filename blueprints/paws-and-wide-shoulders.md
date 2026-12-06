@@ -1,6 +1,6 @@
-# Paws and wide shoulders: printed, not yet installed
+# Paws and wide shoulders: shoulders installed, paws not yet
 
-Two printed changes to G2's legs, both designed from simulator results and both printing. Nothing here has been on G2 yet. The wide shoulder parts widen the track by 0.2 in per side; the paws are hinged clip-on feet that fit over the stock foot discs. This page records the design, the numbers behind it and what to check at installation. The simulator results are for the deployed walking policy (V7); they are evidence, not a hardware result.
+Two printed changes to G2's legs, both designed from simulator results. The wide shoulder parts are installed on G2; the paws are still printing and not installed. The wide shoulder parts widen the track by 0.2 in per side; the paws are hinged clip-on feet that fit over the stock foot discs. This page records the design, the numbers behind it and what to check at installation (the shoulders are fitted; the checklist still applies to the paws). The simulator results are for the deployed walking policy (V7); they are evidence, not a hardware result.
 
 Wide shoulder parts
 -------------------
