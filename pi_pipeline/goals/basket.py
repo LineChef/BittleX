@@ -282,13 +282,14 @@ class BasketGoal:
         """What the attempt's outcome becomes when the owner said "make" or "miss" (`g2verdict`; owner, 2026-12-02: the owner's word is the truth and overrides what the finders concluded), or None when it
         already agrees or the verdict cannot apply (no throw happened; a fall or a stopped attempt keeps its own outcome)."""
         rec = (extra or {}).get("rec") or {}
-        if rec.get("throw") is None or outcome.code in ("aborted", "fell") or not outcome.counted:
+        after_stop = bool((outcome.numbers or {}).get("stopped_after_throw"))          # a stop after the throw keeps the throw: the owner's make or miss scores it (owner approved 2026-12-06, STATUS 23)
+        if rec.get("throw") is None or (not after_stop and (outcome.code in ("aborted", "fell") or not outcome.counted)):
             return None
         start_stages = {k: v for k, v in (outcome.stages or {}).items() if k not in ("throw", "retrieve", "lineup")}
         if verdict == "make" and outcome.code != "made":
             followup = bool(rec.get("holding"))
             return Outcome("made", MADE_FOLLOWUP if followup else MADE_FIRST, True, f"in! (owner's verdict){' (the follow-up shot)' if followup else ''}", outcome.numbers, stages=self._throw_stages(rec, 1.0, start_stages))
-        if verdict == "miss" and outcome.code == "made":
+        if verdict == "miss" and (outcome.code == "made" or after_stop):
             return Outcome("missed", 0.0, False, "I missed (owner's verdict)", outcome.numbers, stages=self._throw_stages(rec, 0.0, start_stages))
         return None
 
@@ -301,6 +302,8 @@ class BasketGoal:
         nums = {"seconds": result.seconds, "after": after.get("code"), "puck": after.get("puck"), "basket": after.get("basket"),
                 "retrieval": (retrieval or {}).get("outcome"), "lineup": (lineup or {}).get("outcome"), "pack_pct": (rec.get("throw") or {}).get("pack_pct")}
         if ended == "stopped":
+            if rec.get("throw") is not None:                                     # the throw went out before the stop (owner approved 2026-12-06, STATUS 23: Dec 6 run 3 was worded "before the throw" with the throw done)
+                return Outcome("aborted", None, False, "stopped after the throw, result unknown: not counted", {**nums, "stopped_after_throw": True})
             return Outcome("aborted", None, False, "stopped before the throw: not counted", nums)
         if ended == "battery":
             return Outcome("aborted", None, False, "the battery was too low: not counted", nums)

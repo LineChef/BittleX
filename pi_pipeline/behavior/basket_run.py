@@ -1289,6 +1289,7 @@ def confirm_throw(env, rec: dict, say=print, persist=lambda state="running": Non
 def _attempt_once(env, rec: dict, holding: bool, say=print, persist=lambda state="running": None, announce=None, last: bool = False) -> tuple[str | None, bool]:
     """ONE attempt: the throw, the look, and after a miss the retrieval and the line-up for the next throw. `rec` is the attempt's record (filled in as it goes). Returns (why it must stop or None to go on, whether he is holding the puck
     for the next throw). The stop reasons are those of `run_sequence`; "made" (a puck seen inside the tub from close up) and the other after-throw codes end a run for the owner's reset. The goal (goals/basket.py) and `run_sequence` both call this."""
+    held_at_entry = holding                                                       # a puck held from the attempt before: retrieved there (or not released by the lob)
     n = rec.get("attempt", 1)
     if not env.battery_ok():
         return "battery", holding
@@ -1309,6 +1310,8 @@ def _attempt_once(env, rec: dict, holding: bool, say=print, persist=lambda state
         holding = True
     say(f"attempt {n}: {'throw (holding the puck)' if holding else 'pick up and throw'}")
     sent_at = time.time()
+    holds_fn = getattr(getattr(env, "link", None), "stand_holds_before", None)
+    holds = holds_fn() if callable(holds_fn) else None                            # the stand holds of the stand before the throw (owner approved 2026-12-06, STATUS 23: compared with the throw falls)
     t = env.throw(holding)
     rec["throw"] = {k: t.get(k) for k in ("ok", "fell", "path", "pack_pct")}
     res_ = t.get("res") if isinstance(t.get("res"), dict) else {}
@@ -1318,7 +1321,9 @@ def _attempt_once(env, rec: dict, holding: bool, say=print, persist=lambda state
     rec["throw"]["verdict"], rec["throw"]["pitch_dev"] = res_.get("verdict"), res_.get("max_pitch_dev")      # the lob's own tilt record (usual swing 27 deg; 48 to 54 is "tipped"; under 24 is weak, and 2026-12-04's 17 deg one never let go of the puck)
     prev_unreleased = bool(getattr(env, "not_released_last", False))
     env.not_released_last = False
-    rec["throw"]["after_retrieval"] = bool(rec.get("retrieval"))                  # a follow-up shot: the throw after a retrieval and a second line-up
+    rec["throw"]["after_retrieval"] = bool(rec.get("retrieval")) or (held_at_entry and not prev_unreleased)   # a follow-up shot: the throw after a retrieval and a second line-up, also when the retrieval was in the
+                                                                                  # attempt before (owner approved 2026-12-06, STATUS 23: Dec 6 attempt 120's self-picked puck was logged as not after a retrieval)
+    rec["throw"]["stand_holds"] = holds if isinstance(holds, dict) else None
     rec["throw"]["sent_at"] = round(sent_at, 1)                      # the owner's make/miss verdict belongs to the latest throw sent before it (goals/owner_verdict.py)
     if t.get("fell"):
         return "fell", holding

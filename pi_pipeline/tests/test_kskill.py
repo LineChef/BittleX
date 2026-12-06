@@ -747,7 +747,7 @@ def test_a_stand_up_that_tips_him_latches_a_fall_and_nothing_moves_him_until_cle
     wrote.clear()
     for c in ("d", "gb", "gP"):
         lk.send(c, read_reply=False, settle=0.0)
-    assert [w.strip() for w in wrote] == [b"d", b"gb", b"gP"]
+    assert [w.strip() for w in wrote] == [b"d", b"gb", b"gb", b"gP"]                       # every `d` is followed at once by the link's own `gb` (owner approved 2026-12-06, STATUS 23)
     evs = [json.loads(x) for x in (tmp_path / "ev.jsonl").read_text().splitlines()]
     su = [e for e in evs if e["event"] == "stand_up"][-1]
     assert su["outcome"] == "fell" and len(su["during"]["trace"]) == 4 and su["during"]["peak_deg"] == 179.7

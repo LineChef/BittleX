@@ -984,3 +984,32 @@ def test_the_stand_up_records_the_tilt_through_the_rise(monkeypatch):
     assert seen["kind"] == "stand-up" and seen["tilt"] is True and seen["min_s"] >= 3.0
     ev = [kw for kind, kw in events if kind == "stand_up"]
     assert ev and ev[-1]["during"]["peak_deg"] == 80.0 and len(ev[-1]["during"]["trace"]) == 3
+
+
+def test_every_rest_token_d_is_followed_by_gb_when_the_balance_is_not_allowed(monkeypatch):
+    """Owner approved 2026-12-06 (STATUS 23): after the Dec 6 throw fall the board ran its own `rc`: the token after a `d` turned the balance (and the flip recovery) back on.
+    Every `d` the Pi sends is followed at once by `gb`, on every attachment, under the same rule as a skill: with fall recovery switched on by name and the balance allowed, nothing extra."""
+    _arm_gyro_off(monkeypatch)
+    from pi_pipeline.link.serial_link import SerialLink
+
+    class FakeSerial:
+        def __init__(self):
+            self.out = []
+            self.is_open = True
+        def write(self, b):
+            self.out.append(b.decode().strip())
+        def flush(self):
+            pass
+        def reset_input_buffer(self):
+            pass
+        def close(self):
+            pass
+    for att, extra, recovery in (("arm", True, "0"), ("head", True, "0"), ("none", True, "0"), ("head", False, "1"), ("none", False, "1")):
+        monkeypatch.setenv("G2_ATTACHMENT", att)
+        monkeypatch.setenv("G2_FALL_RECOVERY", recovery)
+        lk = SerialLink("/dev/null")
+        lk._ser = FakeSerial()
+        lk._ease_transition = lambda c: None
+        lk.send("d", read_reply=False, settle=0.0)
+        assert lk._ser.out[0] == "d" and (lk._ser.out[1:2] == ["gb"]) is extra, (att, recovery, lk._ser.out)
+        assert lk.gyro_state == ("off" if extra else lk.gyro_state)

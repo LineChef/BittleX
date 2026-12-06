@@ -330,6 +330,9 @@ class SerialLink:
             if command[:1] == "k" and transitions.kind(command.strip()) != "gait":      # (never around a gait, before or behind it: any `gb` next to `kwkF` stopped the walk, 2026-10-25 hardware; the gyro is already off from the stand-up or the last posture)
                 self._gyro_off_if_needed()                  # the arm (user, 2026-10-25): a skill turns the gyro assist back on, and with it on the firmware keeps trying its own self-right (`rc`) after a fall,
                                                             # which is what shakes the Pi plug loose; fall recovery is off for it, so the assist goes straight back off
+            elif command.strip() == "d":
+                self._gyro_off_if_needed()                  # the firmware rest too (owner approved 2026-12-06, STATUS 23): after the Dec 6 throw fall the board ran its own `rc`, because the token after a `d` turned
+                                                            # its balance (and with it the flip recovery) back on; `gb` right after every `d` keeps it off. Same rule as a skill: nothing extra where the balance is allowed
             if command[:1] in ("k", "d") or (command[:1] in ("i", "m") and transitions.leg_pairs(command)):
                 self.last_motion_command = command.strip()      # what the legs were last told to do (a quiet P / gb / gP, or a head-only `i0 30` look, does not change it)
                 self._last_motion_t = time.monotonic()
@@ -830,6 +833,18 @@ class SerialLink:
 
     _last_data_t = -1e9                           # when a data skill (a scripted throw, an eased K move, raw bytes) was last written: such a move plays for seconds with no motion command recorded
     stand_holds = 0                               # how many times hold_stand has sent the stand angles again
+    hold_times: list | None = None                # monotonic times of the last 40 holds (stand_holds_before)
+
+    def stand_holds_before(self, now: float | None = None) -> dict:
+        """The stand holds sent in the current stand (since the last motion command: a hold keeps that command and its time), for the record of the move that ends the stand (owner approved 2026-12-06,
+        STATUS 23: the throw falls are compared with the holds before them). {"stand_s": how long he had stood, "holds_s_before": seconds before `now` of each hold, oldest first}. Never raises."""
+        try:
+            now = time.monotonic() if now is None else now
+            t0 = self._last_motion_t
+            holds = [round(now - t, 1) for t in (self.hold_times or []) if t0 is None or t >= t0]
+            return {"stand_s": None if t0 is None else round(now - t0, 1), "holds_s_before": holds}
+        except Exception:  # noqa: BLE001
+            return {"stand_s": None, "holds_s_before": []}
 
     def hold_stand(self, min_idle_s: float = 0.0) -> bool:
         """Send the stand angles again while G2 stands still (owner, 2026-12-04: the legs give way about 10 s into a still stand; a 30 s hold with the angles re-sent every 4 s did not sag). Only from the
@@ -851,6 +866,7 @@ class SerialLink:
             self.send(standup.move_cmd(standup.balance_pose()), read_reply=False, settle=0.0)
             self.last_motion_command, self._last_motion_t = last, t_last
             self.stand_holds += 1
+            self.hold_times = (list(getattr(self, "hold_times", None) or []) + [time.monotonic()])[-40:]     # when each hold went out (STATUS 23: the throw record lists the holds of the stand before it)
             try:
                 from . import command_log
                 command_log.hold_sent()

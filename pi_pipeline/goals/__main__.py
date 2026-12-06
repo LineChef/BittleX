@@ -49,8 +49,15 @@ def stop_path() -> str:
 
 
 def _stop_requested() -> bool:
+    """The runner's stop check between attempts. It names the stop file that ended the run, once, as the basket's in-run check does (owner approved 2026-12-06, STATUS 23: on Dec 6 run 4 the
+    runner stopped a session and no line said which file or when it was written)."""
     from ..behavior.ball_chase import STOP_FILE as CHASE_STOP
-    return os.path.exists(stop_path()) or os.path.exists(os.path.expanduser(CHASE_STOP))
+    from ..behavior.basket_lineup import _log_stop_source
+    for path in (stop_path(), os.path.expanduser(CHASE_STOP)):
+        if os.path.exists(path):
+            _log_stop_source(path)
+            return True
+    return False
 
 
 def _goal(goals, gid):

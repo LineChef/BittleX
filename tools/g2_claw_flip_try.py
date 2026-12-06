@@ -1,7 +1,7 @@
 """Experimental self-righting from the right side: the claw flip (docs/hardware/self-righting.md, "The claw flip").
 
 Runs ON THE PI, fed through ssh, with the voice service stopped and G2 lying on his right side, hands near:
-    ssh "$G2_PI" 'cd ~/bittleX && PYTHONPATH=. pi_pipeline/.venv/bin/python -u - CLAW_S REST_AFTER FRS FRK' < tools/g2_claw_flip_try.py
+    ssh "$G2_PI" 'cd ~/bittleX && PYTHONPATH=. pi_pipeline/.venv/bin/python -u - CLAW_S REST_AFTER FRS FRK [JAW]' < tools/g2_claw_flip_try.py
 The one success used CLAW_S 0.69 (FRS -176, FRK 84, the defaults below are the try in progress).
 
 1. `gb` (the board's balance, and with it its own flip recovery, off).
@@ -67,7 +67,14 @@ if not t_pre or not -130 <= t_pre[1] <= -80:
 
 START = [0, 120, 0] + REST_ALL[3:]   # rest legs, the arm centred and fully extended (pan 0, lift 120, jaw 0): how the arm stood in the
                                      # one roll (the try before it ended there); every miss started with the pan still at -90
-ser.write(o_pose(START))
+# The legs' start as in the one roll: the binary `L` pose (the try-1/2 version set the legs with the `o` signal generator
+# too, and the owner saw the front right (bottom) leg no longer rise to the held pose, 2026-12-06 try 2: the cause is
+# not confirmed, `o` holding the leg joints against the gait is the guess). `L` does not move the arm, so the arm alone
+# (pan 0, lift 120, jaw 0) gets an `o`, as the arm was last moved by an `o` stroke before the one roll.
+ser.write(b"L" + struct.pack("16b", *REST_ALL) + b"~")
+ser.flush()
+time.sleep(0.6)
+ser.write(("o90 2 " + " ".join(f"{j} {int(START[j])} 0 1 0" for j in (0, 1, 2)) + "\n").encode())
 ser.flush()
 time.sleep(1.2)
 t_start = robot._tilt(0.3)                          # how he lies before the move (it also leaves the IMU print on for the trace)
@@ -100,7 +107,11 @@ t0 = t_echo or t_sent
 pump(t0 + claw_s)
 # `o` with amplitude 0: one jump straight to pan -90 and lift 120 at full servo speed, held. Any token but a few stops the
 # running gait where it is, so this also freezes the legs up.
-ser.write(b"o90 0 0 -90 0 1 0 1 120 0 1 0\n")
+# JAW (5th argument, default 0 = closed as before): the jaw opens in the same jump, so its tip reaches past the camera and
+# meets the floor first, a longer prop for more roll (owner, 2026-12-06: the camera was knocked out of its holder; the jaw
+# does not hold the camera). 60 is the widest the jaw has been driven (behavior/drop.py).
+jaw = int(float(sys.argv[5])) if len(sys.argv) > 5 else 0
+ser.write(("o90 0 0 -90 0 1 0 1 120 0 1 0" + (f" 2 {jaw} 0 1 0" if jaw else "") + "\n").encode())
 ser.flush()
 tc = time.time()
 rest_after = float(sys.argv[2]) if len(sys.argv) > 2 else 1.0   # seconds after the claw jump: let him roll over first
@@ -112,19 +123,29 @@ pump(tr + 2.0)
 print(f"frames {len(frames)}, legs up at frame {legs_up_at}; echo {'seen' if t_echo else 'NOT seen'} "
       f"{(t0 - t_sent):.2f} s after the send; claw jump sent at +{tc - t0:.2f} s, rest at +{tr - t0:.2f} s", flush=True)
 
-# The IMU trace: "ICM: ax ay az yaw pitch roll" lines, timed from the gait's start; saved for every try.
-text, rows = "", []
+# The IMU trace: "ICM: ax ay az yaw pitch roll" lines, timed from the gait's start; saved for every try. The fields are the
+# firmware's fixed-width columns: a yaw of -1000 or less, or an acceleration of -10.00 or less (likely on his side), runs two
+# fields together, so a plain split gives 5 numbers. The shared reader's field splitter (gait/imu_parse) handles that
+# (2026-12-06, try 1: 0 rows saved). `icm_seen` counts every ICM line the board printed, read or not: 0 means the board
+# printed none during the move, not that the reader dropped them.
+from pi_pipeline.gait.imu_parse import _fixed_width_fields
+text, rows, icm_seen, unread = "", [], 0, []
 for t, c in trace:
     text += c.decode(errors="replace")
     while "ICM:" in text and ("\t" in text.split("ICM:", 1)[1] or "\n" in text.split("ICM:", 1)[1]):
         head, rest = text.split("ICM:", 1)
         cut = min(i for i in (rest.find("\t"), rest.find("\n")) if i >= 0)
-        vals = rest[:cut].split()
-        if len(vals) == 6:
-            try:
-                rows.append((t - t0, *[float(v) for v in vals]))
-            except ValueError:
-                pass
+        body = rest[:cut].rstrip("\r")
+        icm_seen += 1
+        vals = body.split()
+        try:
+            nums = [float(v) for v in vals] if len(vals) == 6 else _fixed_width_fields(body)
+        except ValueError:
+            nums = _fixed_width_fields(body)
+        if nums and len(nums) == 6:
+            rows.append((t - t0, *nums))
+        elif len(unread) < 3:
+            unread.append(body[:60])
         text = rest[cut + 1:]
 pe.write_state(list(REST_ALL))
 t = robot._tilt(0.4)                                # the result: within 45 degrees of level = rolled onto his belly
@@ -133,11 +154,11 @@ out_dir = os.path.expanduser("~/g2_runs/claw_flip")
 os.makedirs(out_dir, exist_ok=True)
 stamp = time.strftime("%Y%m%d_%H%M%S")
 path = os.path.join(out_dir, stamp + ".tsv")
-settings = f"claw_s {claw_s} rest_after {rest_after} frs {F1[1]} frk {F1[5]} start_arm {START[:3]}"
+settings = f"claw_s {claw_s} rest_after {rest_after} frs {F1[1]} frk {F1[5]} jaw {jaw} start_arm {START[:3]}"
 start_s = f"{t_start[0]:+.0f}/{t_start[1]:+.0f}" if t_start else "none"
 end_s = f"{t[0]:+.0f}/{t[1]:+.0f}" if t else "none"
 with open(path, "w") as f:
-    f.write(f"# {verdict}  {settings}  claw_at {tc - t0:.3f}  rest_at {tr - t0:.3f}  start pitch/roll {start_s}  end {end_s}\n")
+    f.write(f"# {verdict}  {settings}  claw_at {tc - t0:.3f}  rest_at {tr - t0:.3f}  start pitch/roll {start_s}  end {end_s}  icm_lines {icm_seen}  read {len(rows)}\n")
     f.write("t\tax\tay\taz\tyaw\tpitch\troll\n")
     for r in rows:
         f.write("\t".join(f"{v:.3f}" for v in r) + "\n")
@@ -147,7 +168,9 @@ with open(tally, "a") as f:
     if new_tally:
         f.write("time\tverdict\tstart_pitch_roll\tend_pitch_roll\tclaw_at\tsettings\ttrace\n")
     f.write(f"{stamp}\t{verdict}\t{start_s}\t{end_s}\t{tc - t0:.3f}\t{settings}\t{os.path.basename(path)}\n")
-print(f"IMU trace: {len(rows)} rows -> {path}")
+print(f"IMU trace: {len(rows)} rows of {icm_seen} ICM lines the board printed -> {path}")
+if unread:
+    print("  ICM lines not read (first ones):", " | ".join(repr(u) for u in unread))
 for r in rows[:: max(1, len(rows) // 25)]:          # a short look: about 25 rows of time, pitch and roll
     print(f"  {r[0]:+.2f} s  pitch {r[5]:+7.1f}  roll {r[6]:+7.1f}")
 print("tilt:", end_s, " ->", verdict)

@@ -1294,3 +1294,26 @@ def test_a_confirm_picture_with_no_puck_inside_takes_one_more_when_the_after_thr
     assert env.quick_confirm()[2] is None and taken == ["width"]                                        # the extra picture reads none either: a miss, as before
     env.look_readings, env.last_quick, taken[:] = {"centre": {"inside": None}}, cur, []
     assert env.quick_confirm() is cur and not taken                                                    # the earlier looks read none: no extra picture
+
+
+def test_the_throw_record_lists_the_stand_holds_of_the_stand_before_it():
+    """Owner approved 2026-12-06 (STATUS 23): the time of every stand hold sent in the stand before a throw is logged, to compare with the throw falls. An env whose link cannot say gives None."""
+    class Lk:
+        def stand_holds_before(self):
+            return {"stand_s": 12.4, "holds_s_before": [8.1, 4.0]}
+    env = Env([ok()], puck_after=["in"])
+    env.link = Lk()
+    r = br.run_sequence(env, say=lambda s: None)
+    assert r["attempts"][0]["throw"]["stand_holds"] == {"stand_s": 12.4, "holds_s_before": [8.1, 4.0]}
+    env = Env([ok()], puck_after=["in"])
+    r = br.run_sequence(env, say=lambda s: None)
+    assert r["attempts"][0]["throw"]["stand_holds"] is None
+
+
+def test_the_link_lists_only_the_holds_of_the_current_stand():
+    from pi_pipeline.link.serial_link import SerialLink
+    lk = SerialLink("/dev/null")
+    lk._last_motion_t, lk.hold_times = 100.0, [95.0, 104.0, 108.0]           # one hold from the stand before (95), two in this one
+    assert lk.stand_holds_before(now=110.0) == {"stand_s": 10.0, "holds_s_before": [6.0, 2.0]}
+    lk.hold_times = None
+    assert lk.stand_holds_before(now=110.0) == {"stand_s": 10.0, "holds_s_before": []}

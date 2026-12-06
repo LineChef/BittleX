@@ -60,6 +60,38 @@ def tilt_before(fall: dict) -> tuple | None:
     return statistics.median(roll), max(roll) - min(roll)
 
 
+OWN_MOVE_S = 15.0           # a board line naming a skill the Pi itself sent this many seconds before it is the Pi's own move (an eased K skill plays for seconds, past the command log's 2 s window)
+
+
+def _journal_when(line: str, year: int | None = None) -> float | None:
+    """The time of a `journalctl` line ("Dec 06 12:39:06 host ..."), or None."""
+    try:
+        y = year or time.localtime().tm_year
+        return time.mktime(time.strptime(f"{y} {line[:15]}", "%Y %b %d %H:%M:%S"))
+    except ValueError:
+        return None
+
+
+def drop_own_moves(board_lines: list[str], pi_rows: list[dict], year: int | None = None) -> list[str]:
+    """The "BiBoard started a move" lines that were NOT the Pi's own move: a line naming a skill (`'rest'`) the Pi sent itself (`krest`, an eased `K rest ...` payload, `d` for rest) in the
+    OWN_MOVE_S before it is dropped (owner approved 2026-12-06, STATUS 23: on Dec 6 two 'rest' lines were the Pi's own krest at the stand-up start and the fall was classed board-initiated).
+    A line whose time or skill cannot be read is kept."""
+    import re
+    sent = [(_when(r.get("t")), str(r.get("cmd") or "")) for r in pi_rows if r.get("dir") == "pi"]
+    out = []
+    for ln in board_lines:
+        m, t = re.search(r"did not send: '([^']+)'", ln), _journal_when(ln, year)
+        if m and t is not None:
+            name = m.group(1)
+            def ours(cmd):
+                c = cmd.strip()
+                return c in ("k" + name, name) or c.startswith(f"K {name}") or (name == "rest" and c == "d")
+            if any(ts is not None and 0.0 <= t - ts <= OWN_MOVE_S and ours(cmd) for ts, cmd in sent):
+                continue
+        out.append(ln)
+    return out
+
+
 def classify(fall: dict | None, liedowns: list[dict], board_lines: list[str]) -> tuple[str, str]:
     """(class, why) for the fall, by the rules in the `fall-analysis` skill. `liedowns` are the lie-down events near the fall."""
     if not fall:
@@ -136,6 +168,7 @@ def main() -> None:
     liedowns = near(parse_lines(rs._ssh(f"tail -n 60 {DIR}/liedown_events.jsonl 2>/dev/null")), t_fall, args.window)
     sags = near(parse_lines(rs._ssh(f"tail -n 60 {DIR}/sag_events.jsonl 2>/dev/null")), t_fall, args.window)
     board = (rs._ssh("journalctl -u g2-voice --since '30 minutes ago' --no-pager 2>/dev/null | grep -E 'BiBoard started a move' | cut -c1-200 | tail -n 5") or "").splitlines()
+    board = drop_own_moves(board, parse_lines(rs._ssh(f"tail -n 600 {DIR}/command_log.jsonl 2>/dev/null")))
     print("\n".join(report(fall, liedowns, sags, board)))
 
 

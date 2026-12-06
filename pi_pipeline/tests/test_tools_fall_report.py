@@ -49,3 +49,14 @@ def test_events_near_the_fall_are_picked_by_time():
 def test_a_lie_down_row_whose_after_is_a_list_prints_without_crashing():
     line = fr._fmt_event({"at": "2026-12-05 09:49:43", "why": "rest then stand", "before": [6.5, -14.9], "after": [179.4, -109.7], "peak_deg": 179.6, "flipped": True, "pack_v": 8.4}, "liedown")
     assert "FLIPPED" in line and "179.4" in line
+
+
+def test_the_pis_own_rest_is_not_a_board_move():
+    """Owner approved 2026-12-06 (STATUS 23): two 'rest' lines were the Pi's own krest at the stand-up start, and the fall was classed board-initiated."""
+    line = "Dec 06 12:39:06 g2 python[812]: BiBoard started a move the Pi did not send: 'rest' (its voice module?)"
+    other = "Dec 06 12:39:30 g2 python[812]: BiBoard started a move the Pi did not send: 'ck' (its voice module?)"
+    rows = [{"t": "2026-12-06 12:38:58", "dir": "pi", "cmd": "K rest (310 bytes)"}, {"t": "2026-12-06 12:39:05", "dir": "board", "line": "rest"}]
+    assert fr.drop_own_moves([line, other], rows, year=2026) == [other]
+    assert fr.drop_own_moves([line], [{"t": "2026-12-06 12:38:58", "dir": "pi", "cmd": "krest"}], year=2026) == []
+    assert fr.drop_own_moves([line], [{"t": "2026-12-06 12:38:40", "dir": "pi", "cmd": "krest"}], year=2026) == [line]      # 26 s before: not this move
+    assert fr.drop_own_moves([line], [], year=2026) == [line]
