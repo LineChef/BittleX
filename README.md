@@ -19,7 +19,7 @@ What it does
 Walking, vision, voice and memory are separate systems that run side by side, not one controller. What works today, what is only built and what is parked: [`docs/capabilities.md`](docs/capabilities.md) and [`docs/STATUS.md`](docs/STATUS.md).
 
 - Walking: a command-following policy trained by reinforcement learning in simulation (PyBullet, Stable-Baselines3) that runs on the Pi as a bounded residual on Petoi's scripted walk, exported as a small ONNX file. It follows speed and heading commands and copes with the weight of the mounted Pi and camera. Turning is deliberately not part of the policy: real turning depends on foot slip and a firmware gyro assist a simulator cannot reproduce, so it uses the scripted firmware gaits.
-- Vision: a detection model runs on the camera module itself. On the Pi, colour and geometry finders read walls, a ball, a puck and a tub from the claw camera, and a gallery of fingerprints recognises household objects once a person has named them. Vision does not steer the walking policy: it picks a scripted skill or a speed above the gait. How each object is recognised: [`docs/vision/how-recognition-works.md`](docs/vision/how-recognition-works.md).
+- Vision: a detection model runs on the camera module itself. On the Pi, colour and geometry finders read walls, a ball, a puck and a tub from the claw camera, and a gallery of fingerprints can recognise household objects once a person has named them (built and tested on pictures, not yet proven on the robot). Vision stays out of the walking policy. How each object is recognised: [`docs/vision/how-recognition-works.md`](docs/vision/how-recognition-works.md).
 - Voice: natural spoken conversation powered by the Claude API (speech-to-text, then Claude, then text-to-speech), with movement as body language. It runs on the Pi with a real microphone and speaker, and local commands (stop, sleep, walk, explore) need no network. "Shut down" lies G2 down and powers the Pi off. It can also take a picture and describe what it sees.
 - Memory: persistent context across conversations (facts ranked by importance, a sleep-time consolidation pass, and a log of which facts shape answers), and a sense of place (which room it is in) built up over time.
 - Goals: tasks G2 practises on his own, up to 10 attempts a session. He judges each attempt with his own camera and IMU, then adjusts his own settings for the next one, with no Claude call in the loop. Today: punting a ball, picking up a puck and throwing it into a tub, turning away from walls (always on) and finding new objects. See [`docs/goals/README.md`](docs/goals/README.md).
@@ -93,6 +93,8 @@ pi_pipeline/
   gait/        # On-robot policy loop, stand-up ramp, guards, servo thermal guard
   link/        # BiBoard serial link and command tracing
   attachments/ # What G2 wears on the neck (none, AI head, claw arm)
+  telemetry/   # Automatic capture of every walk, for sim calibration
+  head/        # Petoi AI Head tools (not part of the running build)
   diag/        # Black-box session logger + ring buffer (hardware debugging)
   power/       # Pi power-management helpers (governor, Wi-Fi, peripherals)
 tools/      # Report generators, the review page and other standalone utilities
@@ -105,8 +107,8 @@ Per-package detail: [`pi_pipeline/README.md`](pi_pipeline/README.md).
 Setup
 -----
 
-**RL training**: requires Python ≥ 3.10 (macOS ships an EOL 3.8, so this project
-uses a `.venv` built with Homebrew's `python@3.11`). See
+**RL training**: uses Python 3.11 in a repo-root `.venv` (native arm64 on a Mac,
+built with Homebrew's `python@3.11`). See
 [`rl_training/README.md`](rl_training/README.md) for setup, including a required
 macOS build workaround for `pybullet`.
 
@@ -118,7 +120,7 @@ to have prebuilt ARM wheels so the Pi install compiles nothing.
 python3.11 -m venv pi_pipeline/.venv && source pi_pipeline/.venv/bin/activate
 pip install -r pi_pipeline/requirements.txt -r pi_pipeline/requirements-dev.txt
 pytest -n auto                        # from the repo root; the whole pipeline runs on mocks, no robot needed
-python -m pi_pipeline.app             # the full app with mocked hardware
+python -m pi_pipeline.app             # the full app with mocked hardware; replies need an Anthropic API key (docs/guides/api-setup.md)
 ```
 
 The ordered build path from parts to a walking, talking robot is [`docs/guides/reproduce-g2.md`](docs/guides/reproduce-g2.md).

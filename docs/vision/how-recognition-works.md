@@ -91,6 +91,7 @@ Other objects around the house
 Walls, the ball, the puck and the tub have rules written for them. Everything else is recognised by instance: "I have seen this exact thing", not "this is a member of a trained category".
 
 - Fingerprint: an embedder turns a picture into a vector. The default is DINOv2-small as an ONNX file (Apache 2.0), with a colour-histogram embedder as a fallback that needs no model file.
+- Status: the gallery and its embedder are measured on saved pictures; recognising household objects on the robot is built and not yet proven there.
 - Gallery: the vectors of named pictures are kept per name. A new picture matches when its cosine similarity to a name passes a threshold, and a very close match counts as a near-duplicate. There is no retraining; the gallery grows by adding fingerprints. Changing the embedder starts the gallery over, and it is rebuilt from the kept pictures.
 - Naming: only a person names things, on the review page, and only labelled pictures are promoted. A picture with a person in it is never promoted, and nothing about what is in the house leaves the device.
 - Accuracy: on a set of labelled pictures of 20 household objects, DINOv2-small recognised 60 percent of same-object pairs at 4.3 percent wrong matches, against 23 percent at 3.8 percent for the histogram; leave-one-out accuracy was 96 percent against 93 percent. Figures and the int8 variant are in [Downloaded models](downloaded-models.md).
