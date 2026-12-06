@@ -19,6 +19,7 @@ import math
 import os
 import time
 from dataclasses import dataclass, field
+from types import SimpleNamespace
 
 from ..vision.basket_finder import true_from_old as bf_true_from_old
 from ..vision.basket_finder import true_span as bf_true_span
@@ -57,6 +58,7 @@ APPROACH_TOL_IN = 1.5
 APPROACH_STEP_MAX_IN = 10.0
 PICK_UNDERSHOOT_IN = 1.5             # the last walk stops this short of the finder's distance: the puck must be at the claw tip, and a puck pushed away is lost
 VANISH_NEAR_IN, VANISH_BACKS_MAX = 22.0, 3       # a puck seen in one look and not in the next (after a turn or a walk) is lost from view, not gone: back up and look again, up to VANISH_BACKS_MAX times a retrieval, before any pivot scan (owner, 2026-11-27: "if he sees the puck, moves forward, then doesn't see the puck, the answer is to back up and re-acquire"). Was 5.5 inches (under the claw, 2026-11-27 9:34 run: lost at 3.0 inches after a small turn, then 14 scans); the 16:18 basket run lost it at 10.4 inches after a nudge and scanned blind seven times, about 45 seconds standing. 22 inches is the finder's far limit; the basket goal and the pick-up drill share this retrieval
+FAR_LOST_IN = 18.0                   # a puck lost from view where it should still lie at least this far out (its last reading carried through the moves since, `basket_lineup.predict`) is walked toward on its last bearing (a turn onto it first, then the walk-up), not backed away from (owner approved 2026-12-06, from the Dec 6 12:57 PM run: a long miss landed far, the retrieval lost it and backed away, and the round ended puck_not_found). Nearer, the back-up above as before
 CLOSE_FLOOR_BEARING_DEG = 8.0               # the floor finder's bearing, in the picture the close finder calls "at the spot", is not to be this far off
 CLOSE_REAPPROACH_MAX, CLOSE_REAPPROACH_BACK_IN = 2, 4.0   # the puck is not at the spot after the close look's tries (or not seen there): back up this far and look again instead of picking blind, this many times a retrieval (2026-11-27 run: blind picks left the puck beside the claw)
 CIRCLE_TUB_MAX_IN = 24.0              # a tub read farther than this in the circle's forward picture is not believed (owner approved 2026-12-05)
@@ -143,6 +145,8 @@ class RState:
     realigns: int = 0                # (v2) back-offs to line up again for a puck near the claw but off the pick column (each widens the pick window: REALIGN_WIDEN_PX)
     side_turns: int = 0              # (v2) pivots toward a puck the floor finder lost but the side finder reads cut off by the picture's edge
     flank_looks: int = 0             # looks beside the tub made before the pivot scan (0 to 2): the puck of a miss lands beside or behind the tub
+    expect: tuple | None = None      # (inches, bearing degrees): where the puck should read now, its last reading carried through every move decided since (`_carry_expected`)
+    expect_from_in: float | None = None   # the distance of the reading `expect` was carried from
 
 
 TUB_FLANK_MAX_BEARING_DEG = 45.0      # the tub is "ahead" (inside this bearing) when the puck is not in view: only then are its flanks looked at first
@@ -175,7 +179,11 @@ def _tub_flank_action(puck, basket, st: RState) -> RAction | None:
 def next_retrieval_action(puck, basket, st: RState) -> RAction:
     """`_next_retrieval_action` plus the overshoot bookkeeping: a puck seen at one look and gone at the next after a forward walk (the last walk or an approach step) is an overshoot (it is under the claw or past it); gone after a turn is a puck turned out of view; found again at the look after the back-up that followed means the back-up recovered it. Counted in `st.over`, each event kept in `st.over_events`."""
     prev, seen_before = st.last_kind, st.last_seen_in
-    act = _tub_flank_action(puck, basket, st) or _next_retrieval_action(puck, basket, st)
+    act = _tub_flank_action(puck, basket, st)
+    if act is not None:
+        _carry_expected(puck, act, st)
+    else:
+        act = _next_retrieval_action(puck, basket, st)
     if puck is None and seen_before is not None and prev in ("forward", "pick", "nudge", "pivot", "scan", "back") and act.kind == "back":
         kind = "forward" if prev in ("forward", "pick") else "turn"
         st.over[f"lost_after_{kind}"] += 1
@@ -294,8 +302,49 @@ def _next_retrieval_action_v2(puck, basket, st: RState) -> RAction:
     return RAction("forward", min(APPROACH_STEP_MAX_IN, d - FORWARD_LEAVES_IN), "walk up to the puck")
 
 
+def _carry_expected(puck, act: RAction, st: RState) -> None:
+    """Where the puck should read after `act`: this look's reading (or, with none, the one carried so far) moved by the line-up's measured move effects (`basket_lineup.predict`; the last walk before a pick by its inches), the bearing kept within -180 to 180 degrees (scans add up)."""
+    base = (float(puck.claw_in), float(puck.bearing_deg)) if puck is not None else st.expect
+    if puck is not None:
+        st.expect_from_in = base[0]
+    if base is None:
+        st.expect = None
+    elif act.kind == "pick":
+        st.expect = (max(0.0, base[0] - act.value), base[1])
+    else:
+        st.expect = bl.predict(SimpleNamespace(claw_in=base[0], bearing_deg=base[1]), act) or base
+    if st.expect is not None:
+        st.expect = (st.expect[0], _wrap_deg(st.expect[1]))
+
+
+def _far_puck_action(puck, st: RState) -> RAction | None:
+    """The far-puck rule (owner approved 2026-12-06), before any version's decision, or None to go on to it: a puck lost where it should lie FAR_LOST_IN or farther is turned toward on its last bearing (pivot or timed turn), then walked toward once (the walk-up); after that walk a puck still not seen is searched for as before (no back-up: it was not seen from there)."""
+    if st.steps >= MAX_RETRIEVAL_STEPS:
+        return None
+    if puck is not None or st.expect is None or st.last_seen_in is None or st.expect[0] < FAR_LOST_IN:
+        return None
+    d, b = st.expect
+    st.steps += 1
+    if abs(b) >= bl.PIVOT_MIN_DEG:
+        return RAction("pivot", bl._pivot_for(b), f"puck lost where it should lie {d:.1f} in out, {b:+.0f} deg off: pivot toward its last bearing")
+    if abs(b) > ALIGN_DEG:
+        return RAction("nudge", b, f"puck lost where it should lie {d:.1f} in out, {b:+.0f} deg off: small turn toward its last bearing")
+    st.last_seen_in = None
+    return RAction("forward", min(APPROACH_STEP_MAX_IN, d - FORWARD_LEAVES_IN), f"puck lost where it should lie {d:.1f} in out: walk toward it on its last bearing, not back away")
+
+
 def _next_retrieval_action(puck, basket, st: RState, v1: bool = False) -> RAction:
-    """The next step toward the puck from a fresh look (a PuckReading or None, and the basket reading or None in the same picture).
+    """The next step toward the puck from a fresh look (a PuckReading or None, and the basket reading or None in the same picture): the far-puck rule (`_far_puck_action`), then the version's decision (`_retrieval_step`), every version and every caller
+    (the basket goal and the pick-up drill through `retrieve`, the made-up floor of `retrieval_sim`). `v1=True` (version 2's lost-from-view fallback) is the version 1 decision alone."""
+    if v1:
+        return _retrieval_step(puck, basket, st, v1=True)
+    act = _far_puck_action(puck, st) or _retrieval_step(puck, basket, st)
+    _carry_expected(puck, act, st)
+    return act
+
+
+def _retrieval_step(puck, basket, st: RState, v1: bool = False) -> RAction:
+    """The version's next step toward the puck.
     The tub's nearness never ends the retrieval (owner, 2026-11-27: two runs gave up with the puck a few inches from the claw and the tub 11 inches off; the puck is never dangerously close to it): the basket reading is only logged."""
     if not v1 and approach_version() in ("v2", "v3"):
         return _next_retrieval_action_v2(puck, basket, st)
@@ -1049,7 +1098,7 @@ def retrieve(env, say=print, on_step=None, first=None, announce=None) -> dict:
         if side is not None and st.side_turns < SIDE_TURNS_MAX and approach_version() != "v1":
             st.side_turns += 1                                  # the floor finder lost the puck but the side finder reads it cut off by the picture's edge (5 of 5 lost frames in the 2026-11-29 drill had it beside the claw): pivot toward it, not the 4 inch back-up
             st.steps += 1
-            st.last_seen_in = None
+            st.last_seen_in, st.expect = None, None
             act = RAction("pivot", bl._pivot_for(side.bearing_deg), f"the puck is beside the claw at the {'right' if side.side == 'R' else 'left'} edge ({side.px} px of it in view): pivot toward it")
         else:
             act = next_retrieval_action(puck, basket, st)
