@@ -37,6 +37,7 @@ Project Goals
 - Memory: persistent context across conversations (facts ranked by importance,
   a sleep-time consolidation pass, and a log of which facts shape answers), and a
   sense of place (which room it's in) built up over time.
+- Goals: tasks G2 practises on his own, up to 10 attempts a session. He judges each attempt with his own camera and IMU, then adjusts his own settings for the next one, with no Claude call in the loop. Today: punting a ball, picking up a puck and throwing it into a tub, turning away from walls (always on) and finding new objects. See [`docs/goals/README.md`](docs/goals/README.md); how objects are recognised is in [`docs/vision/how-recognition-works.md`](docs/vision/how-recognition-works.md).
 - Power awareness: low-battery alerts for G2's pack, a measured runtime estimate
   for the Pi's battery, and a Wi-Fi fallback to a phone hotspot.
 - Autonomy: Claude as a slow deliberative layer on top of the reactive

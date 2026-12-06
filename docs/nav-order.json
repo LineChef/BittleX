@@ -45,6 +45,7 @@
     "guides/cheatsheet",
     "guides/exploration-mode",
     "guides/goals",
+    "guides/review-page",
     "guides/punt",
     "guides/operating-lessons"
    ]
@@ -114,6 +115,7 @@
   [
    "Vision system",
    [
+    "vision/how-recognition-works",
     "vision/detection-layer",
     "vision/picture-library",
     "vision/person-recognition"

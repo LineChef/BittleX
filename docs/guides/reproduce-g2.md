@@ -58,7 +58,7 @@ This page is the single ordered path for building G2 and bringing up its softwar
 8\. Voice, memory and the camera
 -------------------------------
 
-- Steps: Install the service with `bash pi_pipeline/install_voice_service.sh`, and read its log with `journalctl -u g2-voice -f`. The camera attaches to the Pi's USB port, as in [Vision](../vision/README.md).
+- Steps: Install the service with `bash pi_pipeline/install_voice_service.sh`, and read its log with `journalctl -u g2-voice -f`. The camera attaches to the Pi's USB port, as in [Vision](../vision/README.md). Naming objects so the gallery can learn them needs the dev-machine [review page](review-page.md); the rest of this stage works without it.
 - Check: G2 says "G2 online", answers to "gee two", and replies to a spoken question. `python -m pi_pipeline.memory` shows the exchange afterwards.
 
 9\. Training a walking policy
