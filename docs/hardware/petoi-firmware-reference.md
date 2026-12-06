@@ -307,6 +307,17 @@ sim. Real-robot recovery = detect flip → scripted `rc` → repeat. To reproduc
 sim: raise/remove the tilt cutoff for a recovery window, and expose `rc_ref.npy`
 (below) as a scripted action or imitation target.
 
+### Moves while G2 lies flipped (read from the firmware source at the pinned commit, used by the claw flip)
+
+- Balance comes back on by itself: after the rest token `d` (or a calibration or follow token), the NEXT token of any kind turns `gyroBalanceQ` on again (`reaction.h`, "the default state for this Q boolean") and prints `G`. If G2 is flipped at that moment, the board loads `rc`, and keeps loading it while he stays flipped. A `d` sent to the board must be followed at once by `gb`.
+- Behaviors are broken off: `perform()` turns balance on for every behavior (period below 0, including an uploaded `K` skill, which is always named `tmp`) except a few named tricks (`bf`, `ff`, `flip*`, `pd`, `hds`, `bx`, names with `rl`). Before each frame it stops the behavior while the IMU reads flipped (unless the skill is `rc`), then loads `up`. So no eased `K` move plays while G2 lies on his side, and `rc` cannot be cut short without the board's own `up`.
+- Gaits are not broken off: a `K` gait (period above 1, 8 leg joints per frame) has no flip check, and each frame is written straight to the servos (no easing), so it runs at full servo speed. After an uploaded gait every new token stops it where it is (`o`, `I`, `L`, and also `i` and `j`, which a built-in gait keeps running through, because the last token is `K`, not `k`).
+- `rc` mirrors at random: loading it by name mirrors the move on what is nearly a coin flip, so about half its tries kick toward the wrong side.
+- Direct moves are eased at a fixed pace: `i`, `I` and `L` all step at the global speed 2 (2 degrees per 8 ms step); no token changes it.
+- The arm after a skill: after any skill, an `i` command is filed under that skill, and an arm-only `i` (joints 0 to 3) is not moved at once but left to the skill loop.
+- Queued lines merge: lines sent while the board is busy with a move are read as one command and the later one is lost; wait for each move's echo.
+- `o` with amplitude 0 is a pose command: `o RES SPEED  joint mid 0 1 0 ...` sets each listed joint to `mid`, a jump at speed 0 or eased at a speed above 0, and moves the arm reliably.
+
 How OpenCat gaits are structured
 --------------------------------
 

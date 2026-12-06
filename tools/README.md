@@ -19,7 +19,7 @@ Running G2 from the Mac
 
 - [`g2_aliases.sh`](g2_aliases.sh): What it does: The `g2*` shell helpers (`g2`, `g2rl`, `g2pics`, `g2wifi`, …). `g2help` lists them.; Guide: [`shell-helpers.md`](../docs/guides/shell-helpers.md)
 - [`g2_deploy_when_online.sh`](g2_deploy_when_online.sh): What it does: Waits for the Pi to answer, then `rsync`s `pi_pipeline/` and the deployed policy and restarts the voice service. Refuses during an exploration or a walk.; Guide: [`pi-bring-up.md`](../docs/guides/pi-bring-up.md)
-- [`g2_preflight.sh`](g2_preflight.sh): What it does: Read-only check before a hardware session: what runs on the Pi, deployed commit against HEAD, the Pi's clock, the last pack reading and the floor label. Moves nothing.
+- [`g2_preflight.sh`](g2_preflight.sh): What it does: Read-only check before a hardware session, one compact screen: whether the Pi answers (checked once, about 5 s when it is off), what runs on it, whether a deploy is needed (robot code changed) or not (docs, tests or tools only), the Pi's clock, the last pack reading, the floor label, the focus lock, and only the problems from the data sync and the calibration sets. Moves nothing.
 - [`pi_read.sh`](pi_read.sh): What it does: Fixed read-only questions to the Pi (`status`, `battery`, `journal`, `falls`, `goal-log`, `goal-running`); nothing else can be run through it.
 - [`g2_run_summary.py`](g2_run_summary.py): What it does: Summarizes the goal runs from the Pi's journal: sessions, attempts, pack percent, the active look's numbers and per-picture log, and the newest fall with its tilt trace. Read-only.
 - [`g2_wait_goal_end.sh`](g2_wait_goal_end.sh): What it does: Waits until no goal session runs on the Pi (the `goal_running` file gone for two checks); says "could not verify" when the Pi does not answer.
@@ -34,6 +34,7 @@ Running G2 from the Mac
 - [`g2_wifi.sh`](g2_wifi.sh): What it does: Manages the Wi-Fi networks the Pi joins.; Guide: [`pi-bring-up.md`](../docs/guides/pi-bring-up.md)
 - [`walk_log_summary.py`](walk_log_summary.py): What it does: Summarizes walk logs from `run_gait.py` and the firmware-skill logger.; Guide: [`cheatsheet.md`](../docs/guides/cheatsheet.md)
 - [`servo_static_test.py`](servo_static_test.py), [`servo_response_test.py`](servo_response_test.py), [`servo_step_test.py`](servo_step_test.py): What it does: Bench servo tests over the BiBoard's USB serial, using the firmware's position feedback.; Guide: [`servo-thermal.md`](../docs/hardware/servo-thermal.md)
+- [`g2_claw_flip_try.py`](g2_claw_flip_try.py): What it does: Experimental self-righting from the right side (the claw flip): the firmware recovery's kick played as a gait, then a full-speed claw push; fed to the Pi through ssh with G2 on his side. Guide: [`docs/hardware/self-righting.md`](../docs/hardware/self-righting.md)
 - [`g2_cleanup.py`](g2_cleanup.py): What it does: Lists (and with `--apply` deletes) the scratch files that pile up on the Mac and the Pi.; Guide: [`docs/README.md`](../docs/README.md)
 
 Real-data pipeline

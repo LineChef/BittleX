@@ -1,6 +1,6 @@
 # Self-righting after a fall
 
-Status: G2 can flip himself back over from fully on his back. This was confirmed on G2, untethered and on his own battery, using the firmware's recovery keyframes. The earlier belief that Bittle cannot do this came from a simulation result and from another project's unit, and it was wrong for the hardware.
+Status: before the pod and the claw arm were fitted, G2 flipped himself back over from fully on his back with the firmware's recovery keyframes, untethered and on his own battery. With the pod and the claw he lands on his side and the firmware move alone does not right him; the claw flip below has rolled him onto his belly once. The earlier belief that Bittle cannot do this came from a simulation result and from another project's unit, and it was wrong for the hardware.
 
 How it works (firmware)
 -----------------------
@@ -14,6 +14,34 @@ Read from the OpenCat source (`PetoiCamp/OpenCat` `InstinctBittle.h`, `OpenCatEs
 - A scripted **push reflex** (`IMU_EXCEPTION_PUSHED`) sidesteps or steps back after a shove, and `IMU_EXCEPTION_OFFDIRECTION` turns in place to correct heading drift.
 
 More detail on the firmware path: [`petoi-firmware-reference.md`](petoi-firmware-reference.md).
+
+The claw flip (in progress)
+---------------------------
+
+With the pod on his back, G2 lands on his side after a fall and the firmware's `rc` alone does not roll him over. The claw flip adds the arm: the kick of `rc` throws the top legs, then the claw pushes against the floor to finish the roll. It is built for the right side (lying on his right side, tilt about -110 degrees of roll) and is run with `tools/g2_claw_flip_try.py`.
+
+**Result so far:** one roll onto the belly in about 14 tries on hardwood. The misses are mostly the claw meeting the front right leg (the bottom leg on that side), which stops the push.
+
+**The move:**
+
+1. The board's balance off (`gb`), so its own flip recovery cannot start.
+2. The start pose: the rest legs with the arm at 0 (pan, lift and jaw).
+3. The legs as one data *gait* (`K`, period 127, angle ratio 2): from rest to the first frame of `rc` (the kick: shoulders -176, -86, 134, 200 and knees 84, -70, 84, 84 in the order FL, FR, BR, BL), then to its second frame (both front legs up: -166, -176, 200, 120 and 84, 84, 84, 100), held, then eased back.
+4. The claw push: about 0.69 s after the board accepts the gait, one `o` command with amplitude 0 jumps the pan to -90 and the lift to 120 at full servo speed. The same command stops the gait, so the legs stay up.
+5. The rest pose about a second later.
+
+**What the attempts showed:**
+
+- Slow moves have no strength: an eased claw sweep (about 0.4 s for 90 degrees) or a sine sweep (about 0.2 s) did not roll him; the push has to be a single full-speed jump.
+- The legs must also move at full speed. Direct joint moves (`i`, `L`) ease at a fixed pace, about half the speed of `rc`'s kick.
+- The claw has to start the moment the front right leg is out of its path. Earlier, it hits the leg; later, the kick's roll has died. Holding that leg short (-86) or folding its knee (64) did not clear it.
+- The first success started with the arm at whatever angle it had sagged to; the gait snaps the arm to 0 at its start, so a sagged arm adds a variable jolt. Starting the arm at 0 is in the tool but not yet run with the `o` start pose.
+
+**Next:**
+
+- Run the tool as committed (arm at 0 before the kick) several times and count the rolls.
+- Film each try in slow motion and time the claw to the frame where the front right leg clears it.
+- When the right side is reliable, mirror the move for the left side, then wire it in as one shared recovery for every mode, with the fall-recovery and claw-down exceptions registered in [`../specification/mode-exceptions.md`](../specification/mode-exceptions.md).
 
 Limits
 ------
