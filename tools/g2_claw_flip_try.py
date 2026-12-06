@@ -1,6 +1,6 @@
-"""Experimental self-righting from the right side: the claw flip (docs/hardware/self-righting.md, "The claw flip").
+"""Experimental self-righting from either side: the claw flip (docs/hardware/self-righting.md, "The claw flip").
 
-Runs ON THE PI, fed through ssh, with the voice service stopped and G2 lying on his right side, hands near:
+Runs ON THE PI, fed through ssh, with the voice service stopped and G2 lying on his right or left side, hands near:
     ssh "$G2_PI" 'cd ~/bittleX && PYTHONPATH=. pi_pipeline/.venv/bin/python -u - CLAW_S REST_AFTER FRS FRK [JAW]' < tools/g2_claw_flip_try.py
 The one success used CLAW_S 0.69 (FRS -176, FRK 84, the defaults below are the try in progress).
 
@@ -9,11 +9,12 @@ The one success used CLAW_S 0.69 (FRS -176, FRK 84, the defaults below are the t
 3. The legs as one K *gait* (period 127, angle ratio 2): rest -> the firmware recovery's first frame (the kick) -> its second
    frame (both front legs up) -> hold -> ease back. A gait is written straight to the servos frame by frame (full speed) and,
    unlike a behavior, is not broken off while the board reads G2 as flipped.
-4. At CLAW_S seconds after the board's echo: `o` with amplitude 0 jumps pan to -90 and lift to 120 at full servo speed. Any
+4. At CLAW_S seconds after the board's echo: `o` with amplitude 0 jumps pan to -90 (left side: +90) and lift to 120 at full servo speed. Any
    token other than the few the board keeps as a skill stops a running gait where it is, so this also freezes the legs up.
 5. REST_AFTER seconds later the rest pose (the same `o` move), then the tilt and the verdict (ROLLED within 45 degrees of
    level, else STAYED), added to ~/g2_runs/claw_flip/tally.tsv. It refuses, moving nothing, unless G2 lies on his right side
-   (roll -80 to -130). Every try saves the board's IMU lines from the
+   (roll -80 to -130) or his left side (roll +80 to +130: the legs mirrored left for right, the pan +90; built 2026-12-06,
+   untested). FRS and FRK set the BOTTOM front leg (front right on the right side, front left on the left). Every try saves the board's IMU lines from the
    gait's start to the end as ~/g2_runs/claw_flip/<time>.tsv (time, accelerations, yaw, pitch, roll).
 Moves nothing until run; never run it with G2 on his back."""
 import math
@@ -34,17 +35,30 @@ F1[1] = int(sys.argv[3]) if len(sys.argv) > 3 else -176   # the front right (bot
 F1[5] = int(sys.argv[4]) if len(sys.argv) > 4 else 84    # the front right knee in the held pose (84 = rc's; smaller folds it toward rest's -50)
 A, B, C, D = 35, 22, 50, 20                       # frames: rest->kick, kick->legs up, hold, back to rest (only if the stop is late)
 
+BOTTOM_S, BOTTOM_K = F1[1], F1[5]                 # the bottom front leg's held shoulder and knee (FRS, FRK: named for the right side)
+# The left side (2026-12-06): the same move mirrored. The leg columns are front left, front right, back right, back left, then the
+# knees in the same order; the rest pose is the same on both sides, so mirroring swaps each left/right pair (as the firmware
+# does for a skill ending in L or R), and the claw jumps to pan +90 instead of -90 (the firmware's mirror negates the pan too).
+SWAP = [1, 0, 3, 2, 5, 4, 7, 6]
+
+
+def mirror(p):
+    return [p[i] for i in SWAP]
+
 
 def ease(a, b, n):
     return [[a[j] + (b[j] - a[j]) * (1 - math.cos(math.pi * k / n)) / 2 for j in range(8)] for k in range(1, n + 1)]
 
 
-frames = [REST] + ease(REST, F0, A - 1) + ease(F0, F1, B) + [F1] * C + (ease(F1, REST, D) if D else [])
-frames = frames[:127]
+def gait(f0, f1):
+    frames = [REST] + ease(REST, f0, A - 1) + ease(f0, f1, B) + [f1] * C + (ease(f1, REST, D) if D else [])
+    frames = frames[:127]
+    payload = [len(frames), 0, 0, 2] + [int(round(v / 2)) for f in frames for v in f]   # angle ratio 2: stored halved, like rc
+    assert all(-125 <= v <= 125 for v in payload[4:])
+    return frames, b"K" + bytes(v & 0xFF for v in payload) + b"~"
+
+
 legs_up_at = A + B
-payload = [len(frames), 0, 0, 2] + [int(round(v / 2)) for f in frames for v in f]   # angle ratio 2: stored halved, like rc
-assert all(-125 <= v <= 125 for v in payload[4:])
-msg = b"K" + bytes(v & 0xFF for v in payload) + b"~"
 
 link, chase = pe._connect()
 robot = chase.SerialRobot(link)
@@ -59,11 +73,21 @@ def o_pose(angles, speed=2):
     return ("o90 %d " % speed + " ".join(f"{j} {int(angles[j])} 0 1 0" for j in joints) + "\n").encode()
 
 
-t_pre = robot._tilt(0.3)                            # refuse unless he lies on his right side: nothing has moved yet
-if not t_pre or not -130 <= t_pre[1] <= -80:
-    print("refused, nothing moved: the try needs G2 lying on his right side (roll -80 to -130); read: "
-          + (f"pitch {t_pre[0]:+.0f} roll {t_pre[1]:+.0f}" if t_pre else "no IMU frames"), flush=True)
+t_pre = robot._tilt(0.3)                            # refuse unless he lies on a side: nothing has moved yet
+side = None
+if t_pre and -130 <= t_pre[1] <= -80:
+    side = "right"
+elif t_pre and 80 <= t_pre[1] <= 130:
+    side = "left"
+if not side:
+    print("refused, nothing moved: the try needs G2 lying on his right side (roll -80 to -130) or his left side (roll +80 to "
+          "+130); read: " + (f"pitch {t_pre[0]:+.0f} roll {t_pre[1]:+.0f}" if t_pre else "no IMU frames"), flush=True)
     sys.exit(2)
+PAN = -90 if side == "right" else 90
+if len(sys.argv) > 6:                                # PAN (6th argument): the claw jump's pan, to test the left side's sign (2026-12-06)
+    PAN = max(-90, min(90, int(float(sys.argv[6]))))
+frames, msg = gait(F0, F1) if side == "right" else gait(mirror(F0), mirror(F1))
+print(f"side: {side} (roll {t_pre[1]:+.0f}); the claw jumps to pan {PAN:+d}", flush=True)
 
 START = [0, 120, 0] + REST_ALL[3:]   # rest legs, the arm centred and fully extended (pan 0, lift 120, jaw 0): how the arm stood in the
                                      # one roll (the try before it ended there); every miss started with the pan still at -90
@@ -111,7 +135,7 @@ pump(t0 + claw_s)
 # meets the floor first, a longer prop for more roll (owner, 2026-12-06: the camera was knocked out of its holder; the jaw
 # does not hold the camera). 60 is the widest the jaw has been driven (behavior/drop.py).
 jaw = int(float(sys.argv[5])) if len(sys.argv) > 5 else 0
-ser.write(("o90 0 0 -90 0 1 0 1 120 0 1 0" + (f" 2 {jaw} 0 1 0" if jaw else "") + "\n").encode())
+ser.write((f"o90 0 0 {PAN} 0 1 0 1 120 0 1 0" + (f" 2 {jaw} 0 1 0" if jaw else "") + "\n").encode())
 ser.flush()
 tc = time.time()
 rest_after = float(sys.argv[2]) if len(sys.argv) > 2 else 1.0   # seconds after the claw jump: let him roll over first
@@ -154,7 +178,7 @@ out_dir = os.path.expanduser("~/g2_runs/claw_flip")
 os.makedirs(out_dir, exist_ok=True)
 stamp = time.strftime("%Y%m%d_%H%M%S")
 path = os.path.join(out_dir, stamp + ".tsv")
-settings = f"claw_s {claw_s} rest_after {rest_after} frs {F1[1]} frk {F1[5]} jaw {jaw} start_arm {START[:3]}"
+settings = f"side {side} pan {PAN} claw_s {claw_s} rest_after {rest_after} frs {BOTTOM_S} frk {BOTTOM_K} jaw {jaw} start_arm {START[:3]}"
 start_s = f"{t_start[0]:+.0f}/{t_start[1]:+.0f}" if t_start else "none"
 end_s = f"{t[0]:+.0f}/{t[1]:+.0f}" if t else "none"
 with open(path, "w") as f:

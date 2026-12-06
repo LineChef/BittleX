@@ -1,6 +1,6 @@
 """g2flip: the claw-flip tries from the Mac (docs/hardware/self-righting.md, "The claw flip"). Needs G2_PI.
 
-    g2flip run [CLAW_S] [REST_AFTER] [FRS] [FRK]   one try of tools/g2_claw_flip_try.py on the Pi (defaults: the tool's own).
+    g2flip run [CLAW_S] [REST_AFTER] [FRS] [FRK]   one try of tools/g2_claw_flip_try.py on the Pi (defaults: the tool's own; right or left side, read from the IMU).
                                                   Refuses while the voice service runs (it holds the board's serial port):
                                                   stop it with `g2stop voice` while G2 is still on his feet, BEFORE he is
                                                   laid on his side (the service's rest is an eased move the board turns into
