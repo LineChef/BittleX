@@ -224,3 +224,13 @@ def test_a_step_run_on_his_side_on_purpose_does_not_stop_for_the_tilt():
     assert pe.step_should_stop((5, 95), ["pan at its range"], lying=True) == "range"
     assert pe.step_should_stop((2, 3), [], lying=False) is None
     assert pe.step_should_stop(None, [], lying=False) is None
+
+
+def test_a_direct_move_sends_only_the_joints_that_change_and_long_moves_are_split():
+    old = [0] * 16
+    new = list(old); new[0] = -30; new[1] = 90
+    assert pe.direct_command(old, new) == "i0 -30 1 90"
+    assert pe.direct_command(old, old) is None
+    assert pe.direct_wait_s(old, new) > pe.direct_wait_s(old, [0] * 16)
+    path = pe.direct_path(old, [0, 135] + [0] * 14)
+    assert len(path) == 2 and path[-1][1] == 135 and all(abs(b[1] - a[1]) <= pe.STEP_MAX_DEG for a, b in zip([old] + path, path))

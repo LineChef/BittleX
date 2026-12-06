@@ -13,6 +13,10 @@ Each command is one short process, because the board keeps the pose between comm
     g2poseedit list                      the saved poses
     g2poseedit diff A B                  the joints that differ between two saved poses (no hardware)
     g2poseedit end                       lay him in rest (the alias then starts the voice service)
+    g2poseedit seq A B C [--pause S] --direct   play saved poses in order as direct joint commands (the claw self-righting test, owner 2026-12-06)
+    --direct (set, load, step, seq): send the move as one direct `i` command instead of an eased data skill. Needed while he lies on his side: the
+             firmware forces its gyro balance on for every data skill and breaks it off into `up` while it reads him as flipped (skill.h perform()).
+             A direct move runs at the board's own slow transition speed and cannot be broken off.
 
 Joint names (servo order): pan lift jaw (arm), then the legs fls frs brs bls (shoulders: front left, front right, back right, back left) and flk frk brk blk (the knees). Groups: fsh rsh (front and rear shoulders),
 fkn rkn (front and rear knees), sh (all shoulders), kn (all knees), legs, arm (pan lift jaw). Every angle is clipped to the joint's range and one command changes a joint by `STEP_MAX_DEG` degrees at most. The legs go to
@@ -21,6 +25,7 @@ the pose at `--speed` (default 12, the ratio 1.5: a stand-up-like pace; 0 is an 
 from __future__ import annotations
 
 import json
+import math
 import os
 import re
 import time
@@ -162,6 +167,34 @@ def _move(link, chase, robot, angles: list, speed: int) -> list | None:
     return _read(link, chase)
 
 
+def direct_command(old: list, new: list) -> str | None:
+    """The one `i` command that moves the joints that differ between `old` and `new` (None when nothing changes): `i0 -30 1 90`."""
+    pairs = [f"{i} {int(round(new[i]))}" for i in range(16) if int(round(new[i])) != int(round(old[i]))]
+    return "i" + " ".join(pairs) if pairs else None
+
+
+def direct_wait_s(old: list, new: list) -> float:
+    """How long to wait for a direct move: the board steps it at its own transition speed (about 1 degree per step, a few ms each, plus the write)."""
+    biggest = max((abs(new[i] - old[i]) for i in range(16)), default=0.0)
+    return 0.4 + 0.02 * biggest
+
+
+def direct_path(old: list, new: list, step_max: float = STEP_MAX_DEG) -> list:
+    """`new` reached from `old` in direct moves of at most `step_max` degrees per joint: the list of intermediate targets, ending at `new`."""
+    biggest = max((abs(new[i] - old[i]) for i in range(16)), default=0.0)
+    n = max(1, math.ceil(biggest / step_max))
+    return [[int(round(old[i] + (new[i] - old[i]) * k / n)) for i in range(16)] for k in range(1, n + 1)]
+
+
+def _move_direct(link, chase, old: list, new: list) -> list | None:
+    """Move `old` -> `new` with one direct `i` command, wait for the board to step it, then read the pose back."""
+    cmd = direct_command(old, new)
+    if cmd:
+        link.send(cmd, read_reply=False, settle=0.0)
+        time.sleep(direct_wait_s(old, new))
+    return _read(link, chase)
+
+
 def state_path(store: str = STORE) -> str:
     return os.path.join(os.path.expanduser(store), "state.json")
 
@@ -202,7 +235,7 @@ def step_edits(name: str, delta: float) -> list:
 def main() -> None:
     import argparse
     ap = argparse.ArgumentParser(description="Pose editor: one command per run; the voice service stopped for the session (g2poseedit start).")
-    ap.add_argument("command", choices=("start", "set", "step", "show", "save", "load", "list", "diff", "end"))
+    ap.add_argument("command", choices=("start", "set", "step", "show", "save", "load", "seq", "list", "diff", "end"))
     ap.add_argument("args", nargs="*")
     ap.add_argument("--attention", action="store_true")
     ap.add_argument("--from-rest", action="store_true", help="start: lay him in the rest pose and build the poses from there instead of standing him up first")
@@ -211,6 +244,7 @@ def main() -> None:
     ap.add_argument("--note", default=None)
     ap.add_argument("--count", type=int, default=12, help="step: the most ticks (the person says stop, or the joint reaches its range)")
     ap.add_argument("--pause", type=float, default=0.6, help="step: seconds between ticks")
+    ap.add_argument("--direct", action="store_true", help="set, load, step, seq: send each move as a direct `i` command (needed while he lies on his side: the board breaks data skills off into `up`)")
     ap.add_argument("--lying", action="store_true", help="step: G2 lies on his side on purpose (claw self-righting authoring): a tilt past 45 degrees does not stop the ticks")
     ap.add_argument("--gyro-on", action="store_true", help="leave the firmware gyro balance on (by default it is off for the session: with it on the board moves the legs to level the body and the angles read are not the angles sent)")
     a = ap.parse_args()
@@ -298,7 +332,7 @@ def main() -> None:
             except ValueError as e:
                 print("refused:", e)
                 return
-            got = _move(link, chase, robot, new, a.speed) or new
+            got = (_move_direct(link, chase, j, new) if a.direct else _move(link, chase, robot, new, a.speed)) or new
             write_state(got)
             t = robot._tilt(0.4)
             changed = ", ".join(f"{NAMES[i]} {got[i]}" for i in sorted({e[0] for e in edits}))
@@ -324,6 +358,29 @@ def main() -> None:
         print("saved", save_pose(a.args[0], j, a.note))
         print(table(j))
         return
+    if a.command == "seq":
+        if not a.direct:
+            print("refused: seq plays poses as direct joint commands only: add --direct")
+            return
+        try:
+            targets = [load_pose(n) for n in a.args]
+        except (ValueError, OSError) as e:
+            print("refused:", e)
+            return
+        if not targets or any(t is None for t in targets):
+            print("refused: seq needs saved pose names (g2poseedit list)")
+            return
+        cur = list(j)
+        for name, target in zip(a.args, targets):
+            goal = [min(joint_range(i)[1], max(joint_range(i)[0], float(target[i]))) for i in range(16)]
+            for part in direct_path(cur, goal):
+                cur = _move_direct(link, chase, cur, part) or part
+            write_state(cur)
+            t = robot._tilt(0.4)
+            print(f"{name}: " + (f"tilt {t[0]:+.0f}/{t[1]:+.0f}" if t else "tilt: no IMU frames"), flush=True)
+            time.sleep(a.pause)
+        print(table(cur))
+        return
     try:
         if a.command == "load":
             target = load_pose(a.args[0]) if a.args else None
@@ -338,7 +395,7 @@ def main() -> None:
         return
     for n in notes:
         print("note:", n)
-    got = _move(link, chase, robot, new, a.speed)
+    got = _move_direct(link, chase, j, new) if a.direct else _move(link, chase, robot, new, a.speed)
     write_state(got or new)
     t = robot._tilt(0.5)
     print(table(got or new))
