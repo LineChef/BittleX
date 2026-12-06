@@ -46,7 +46,7 @@ Each page is also written as `pages/<route>.html`: a single `<article>` that car
 - `pre[data-lang] > code`: A fenced code block
 - `code`, `a[href]`, `img[src][alt]`, `em`, `strong` and `hr`: Inline code, links, images, emphasis and rules
 
-**Sections** are a closed set: `overview`, `specification`, `guides`, `hardware`, `vision`, `rl`, `goals`, `blueprints`, `code`, `legal`, `about`. The build refuses any other value (so a new folder under `docs/` needs its section added to `SECTIONS` in the builder, the schema and this list). **Asset `kind`** is the lower-case file extension and is one of `png`, `jpg`, `jpeg`, `gif`, `svg`, `pdf`, `html`; only `html` and `pdf` occur today, and no other value ever appears.
+**Sections** are a closed set: `overview`, `specification`, `guides`, `hardware`, `vision`, `rl`, `goals`, `blueprints`, `code`, `legal`. The build refuses any other value (so a new folder under `docs/` needs its section added to `SECTIONS` in the builder, the schema and this list). **Asset `kind`** is the lower-case file extension and is one of `png`, `jpg`, `jpeg`, `gif`, `svg`, `pdf`, `html`; only `html` and `pdf` occur today, and no other value ever appears.
 
 **Audience and kind.** `audience` is who a page is for (`visitor`, `builder` or `contributor`) and `kind` is what it is (`overview`, `guide`, `reference` or `concept`). A page sets them in optional front matter (a `---` block at the top with `audience:` and `kind:` lines, removed from the published Markdown); without it the section's default applies. A site can use them for badges and filters.
 
@@ -70,7 +70,7 @@ The order is in `docs/nav-order.json`: a list of `[group label, [routes in order
 
 **Left out of the bundle.** Working notes stay in the repo but are not published: `docs/plan-detail/`, `docs/planned/`, `docs/archive/`, `docs/research/`, the dated run logs in `docs/rl/`, `docs/backlog.md` and `docs/maintaining-docs.md`. The list is `EXCLUDED_DIRS` and `EXCLUDED_FILES` in the builder. The build fails if a published page links to one of them.
 
-**Top-level groups.** The top-level nav nodes carry a `group`: `Start here`, `Build and operate`, `Under the hood` or `About` (`TOP_LAYOUT` in the builder), so a sidebar can show them as headed groups.
+**Top-level groups.** The top-level nav nodes carry a `group`: `Start here`, `The robot`, `How it works` or `Use and reference` (`TOP_LAYOUT` in the builder), so a sidebar can show them as headed groups.
 
 **Navigation nodes** (`nav`) have `route`, `title`, `section` and `order` always, and `children` (never an empty array) and `group` only when they apply. `order` is the node's position among its siblings, from 0, and the siblings are already listed in that order (it equals the page entry's `order`).
 

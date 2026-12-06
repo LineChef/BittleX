@@ -4,32 +4,31 @@
    "Start here",
    [
     "how-it-works",
-    "capabilities",
-    "specification"
+    "capabilities"
    ]
   ],
   [
-   "Build and operate",
+   "The robot",
    [
-    "guides",
-    "goals",
     "hardware",
     "blueprints",
     "vision"
    ]
   ],
   [
-   "Under the hood",
+   "How it works",
    [
     "architecture",
-    "rl",
-    "code"
+    "specification",
+    "rl"
    ]
   ],
   [
-   "About",
+   "Use and reference",
    [
-    "about",
+    "goals",
+    "guides",
+    "code",
     "legal"
    ]
   ]
