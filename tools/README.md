@@ -35,6 +35,8 @@ Running G2 from the Mac
 - [`walk_log_summary.py`](walk_log_summary.py): What it does: Summarizes walk logs from `run_gait.py` and the firmware-skill logger.; Guide: [`cheatsheet.md`](../docs/guides/cheatsheet.md)
 - [`servo_static_test.py`](servo_static_test.py), [`servo_response_test.py`](servo_response_test.py), [`servo_step_test.py`](servo_step_test.py): What it does: Bench servo tests over the BiBoard's USB serial, using the firmware's position feedback.; Guide: [`servo-thermal.md`](../docs/hardware/servo-thermal.md)
 - [`g2_claw_flip_try.py`](g2_claw_flip_try.py): What it does: Experimental self-righting from the right side (the claw flip): the firmware recovery's kick played as a gait, then a full-speed claw push; fed to the Pi through ssh with G2 on his side. Guide: [`docs/hardware/self-righting.md`](../docs/hardware/self-righting.md)
+- [`g2_flip.py`](g2_flip.py): What it does: `g2flip`: runs one claw-flip try on the Pi from the Mac (refuses while the voice service or a goal runs), shows the tally of every try with its notes, adds a note to the newest try, and copies the IMU traces to `~/g2_data/self_righting/claw_flip/`.; Guide: [`docs/hardware/self-righting.md`](../docs/hardware/self-righting.md)
+- [`video_tool/`](video_tool): What it does: `g2video`: contact sheets and loud moments of a clip on the Mac with macOS's own video framework; `flip` lines a claw-flip clip up with its IMU trace.
 - [`g2_cleanup.py`](g2_cleanup.py): What it does: Lists (and with `--apply` deletes) the scratch files that pile up on the Mac and the Pi.; Guide: [`docs/README.md`](../docs/README.md)
 
 Real-data pipeline

@@ -20,6 +20,12 @@ The claw flip (in progress)
 
 With the pod on his back, G2 lands on his side after a fall and the firmware's `rc` alone does not roll him over. The claw flip adds the arm: the kick of `rc` throws the top legs, then the claw pushes against the floor to finish the roll. It is built for the right side (lying on his right side, tilt about -110 degrees of roll) and is run with `tools/g2_claw_flip_try.py`.
 
+**Running it:**
+
+- `g2flip run` plays one try from the Mac. The voice service is stopped first, while G2 is still on his feet, before he is laid on his side.
+- `g2flip tally` lists every try with the notes added by `g2flip note`.
+- `g2video flip CLIP` lines a filmed try up with its IMU trace, frame by frame, with the frame where the claw command went out marked.
+
 **Result so far:** one roll onto the belly in 17 tries on hardwood (counting the tries of this version, with the gait kick and the `o` claw command). The misses are mostly the claw meeting the front right leg (the bottom leg on that side), which stops the push.
 
 **The move:**
@@ -41,7 +47,7 @@ With the pod on his back, G2 lands on his side after a fall and the firmware's `
 **Next:**
 
 - Run the tool as committed (the arm centred and raised before the kick, set with `o`, which moves the arm) several times and count the rolls. Each try now saves the board's IMU lines (`~/g2_runs/claw_flip/`, about 5 per second) so the roll can be compared across tries, and ends with a verdict from the final tilt (rolled: within 45 degrees of level; stayed: still on the side), added to a running tally (`~/g2_runs/claw_flip/tally.tsv`). The tool refuses, moving nothing, unless G2 lies on his right side (roll -80 to -130 degrees).
-- Film each try in slow motion and time the claw to the frame where the front right leg clears it.
+- Film each try in slow motion and time the claw to the frame where the front right leg clears it (`g2video flip`).
 - When the right side is reliable, mirror the move for the left side, then wire it in as one shared recovery for every mode, with the fall-recovery and claw-down exceptions registered in [`../specification/mode-exceptions.md`](../specification/mode-exceptions.md).
 
 Limits

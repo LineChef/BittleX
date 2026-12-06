@@ -42,6 +42,9 @@ Most used
 - `g2basketrun --step-cal --back-only`: which back-up gait goes straight back, the puck 15 in ahead
 - `g2lastrun`: what the newest run did, and whether the board took a script
 - `g2video sheet CLIP`: contact sheet of a clip's frames (Mac only, no download)
+- `g2video flip CLIP`: a claw-flip clip lined up with its IMU trace, frame by frame
+- `g2flip run`: one claw-flip try, G2 on his right side, voice off (hands near)
+- `g2flip tally`: every claw-flip try, rolled or stayed, with your notes
 - `g2poseedit start`: begin a pose-editing session (then `set`, `save`, `end`)
 - `g2script NAME --dry-run`: a scripted movement's frames, no move
 - `g2jawrange --to 40`: step the jaw by eye to find its angles (hands near)
@@ -371,6 +374,7 @@ Every command on this page (generated; `python tools/gen_cheatsheet_index.py` re
 - `g2eta`: [Training and policies](#training-and-policies)
 - `g2explore`: [Most used](#most-used), [Stop and safety](#stop-and-safety), [Explore](#explore)
 - `g2feat`: [Bring-up and hardware](#bring-up-and-hardware)
+- `g2flip`: [Most used](#most-used)
 - `g2floor`: [Most used](#most-used), [Walk tests](#walk-tests)
 - `g2focus`: [Most used](#most-used)
 - `g2followcal`: [Most used](#most-used)

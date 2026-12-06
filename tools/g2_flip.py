@@ -1,0 +1,153 @@
+"""g2flip: the claw-flip tries from the Mac (docs/hardware/self-righting.md, "The claw flip"). Needs G2_PI.
+
+    g2flip run [CLAW_S] [REST_AFTER] [FRS] [FRK]   one try of tools/g2_claw_flip_try.py on the Pi (defaults: the tool's own).
+                                                  Refuses while the voice service runs (it holds the board's serial port):
+                                                  stop it with `g2stop voice` while G2 is still on his feet, BEFORE he is
+                                                  laid on his side (the service's rest is an eased move the board turns into
+                                                  its own stand-up while he lies flipped).
+    g2flip tally                                  the Pi's tally of every try (ROLLED or STAYED), with the notes added here.
+    g2flip note TEXT                              a note on the newest try (what the owner saw), kept on the Mac.
+    g2flip last                                   the newest try's IMU trace, copied to the Mac; prints its path and header.
+    g2flip pull                                   copies every try's trace and the tally to the Mac (no deletes on either side).
+
+The Mac copy lives in ~/g2_data/self_righting/claw_flip/ (notes.tsv holds the notes: time of the try, note).
+Reads the Pi and writes nothing on it, apart from what the try itself writes."""
+import os
+import subprocess
+import sys
+
+ROOT = os.path.dirname(os.path.dirname(os.path.abspath(__file__)))
+TRY = os.path.join(ROOT, "tools", "g2_claw_flip_try.py")
+LOCAL = os.path.expanduser("~/g2_data/self_righting/claw_flip")
+NOTES = os.path.join(LOCAL, "notes.tsv")
+SSH = ["ssh", "-o", "ConnectTimeout=8", "-o", "BatchMode=yes"]
+
+
+def _pi() -> str:
+    pi = os.environ.get("G2_PI", "")
+    if not pi:
+        sys.exit("set G2_PI to user@host of the Pi")
+    return pi
+
+
+def _ssh(cmd: str, **kw) -> subprocess.CompletedProcess:
+    return subprocess.run(SSH + [_pi(), cmd], capture_output=True, text=True, timeout=30, **kw)
+
+
+def pull() -> bool:
+    os.makedirs(LOCAL, exist_ok=True)
+    r = subprocess.run(["rsync", "-a", "-e", " ".join(SSH), f"{_pi()}:g2_runs/claw_flip/", LOCAL + "/"],
+                       capture_output=True, text=True, timeout=120)
+    if r.returncode != 0:
+        print("could not verify: the Pi's tries were not copied (" + (r.stderr.strip().splitlines() or ["no answer"])[-1] + ")")
+        return False
+    return True
+
+
+def _rows() -> list[list[str]]:
+    path = os.path.join(LOCAL, "tally.tsv")
+    if not os.path.exists(path):
+        return []
+    with open(path) as f:
+        return [ln.split("\t") for ln in f.read().splitlines()[1:] if ln.strip()]
+
+
+def _notes() -> dict[str, list[str]]:
+    out: dict[str, list[str]] = {}
+    if os.path.exists(NOTES):
+        with open(NOTES) as f:
+            for ln in f.read().splitlines():
+                stamp, _, text = ln.partition("\t")
+                out.setdefault(stamp, []).append(text)
+    return out
+
+
+def run(args: list[str]) -> int:
+    for a in args:
+        float(a)                                   # numbers only: they go into a remote command line
+    state = _ssh("systemctl is-active g2-explore g2-punt g2-baseline g2-voice; test -e ~/.local/share/g2/goal_running && echo GOAL; true")
+    lines = state.stdout.split()
+    if state.returncode != 0 or len(lines) < 4:
+        print("could not verify: the Pi did not answer; nothing was sent")
+        return 1
+    if "GOAL" in lines or "active" in lines[:3]:
+        print("refused, nothing moved: a goal, exploration or walk runs on the Pi")
+        return 2
+    if lines[3] == "active":
+        print("refused, nothing moved: the voice service runs and holds the serial port. Stop it with `g2stop voice` while\n"
+              "G2 is on his feet, before he is laid on his side (its rest is an eased move the board turns into its own\n"
+              "stand-up while he lies flipped). Bring it back with `g2reset` when the series ends, G2 back on his feet.")
+        return 2
+    cmd = "cd ~/bittleX && PYTHONPATH=. pi_pipeline/.venv/bin/python -u - " + " ".join(args)
+    with open(TRY, "rb") as f:
+        rc = subprocess.run(SSH + [_pi(), cmd], stdin=f, timeout=120).returncode
+    if rc == 0:
+        pull()
+    return rc
+
+
+def tally() -> int:
+    ok = pull()
+    rows = _rows()
+    if not rows:
+        print("no tries recorded yet" + ("" if ok else " (on the Mac copy)"))
+        return 0 if ok else 1
+    notes = _notes()
+    for r in rows:
+        stamp, verdict, start, end, claw_at, settings = r[:6]
+        print(f"{stamp}  {verdict:<7} start {start:>9}  end {end:>9}  claw {claw_at}s  {settings}")
+        for n in notes.get(stamp, []):
+            print(f"    owner: {n}")
+    verdicts = [r[1] for r in rows]
+    print(f"{verdicts.count('ROLLED')} rolled of {len(verdicts)} tries")
+    return 0
+
+
+def note(text: str) -> int:
+    pull()
+    rows = _rows()
+    if not rows:
+        print("no try to attach the note to")
+        return 1
+    stamp = rows[-1][0]
+    os.makedirs(LOCAL, exist_ok=True)
+    with open(NOTES, "a") as f:
+        f.write(f"{stamp}\t{text}\n")
+    print(f"note added to the try of {stamp} ({rows[-1][1]})")
+    return 0
+
+
+def last() -> int:
+    pull()
+    rows = _rows()
+    if not rows:
+        print("no tries recorded yet")
+        return 1
+    path = os.path.join(LOCAL, rows[-1][6])
+    if not os.path.exists(path):
+        print(f"the newest try's trace is not on the Mac: {path}")
+        return 1
+    with open(path) as f:
+        print(f.readline().rstrip())
+    print(path)
+    return 0
+
+
+def main(argv: list[str]) -> int:
+    cmd = argv[0] if argv else ""
+    if cmd == "run":
+        return run(argv[1:])
+    if cmd == "tally":
+        return tally()
+    if cmd == "note" and len(argv) > 1:
+        return note(" ".join(argv[1:]))
+    if cmd == "last":
+        return last()
+    if cmd == "pull":
+        return 0 if pull() else 1
+    print(__doc__.split("\n\n")[1])
+    return 2
+
+
+if __name__ == "__main__":
+    sys.exit(main(sys.argv[1:]))
