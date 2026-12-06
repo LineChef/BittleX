@@ -1,6 +1,6 @@
-# Robotics Project with Bittle X
+# G2 BittleX Robotics Project with Raspberry Pi, AI vision, RL-trained walking policy and Claude voice chat integration (open source, documented)
 
-Documentation: [linechef.github.io/react-bittlex](https://linechef.github.io/react-bittlex/)
+Documentation Site: [linechef.github.io/react-bittlex](https://linechef.github.io/react-bittlex/)
 
 A robotics project that teaches a Petoi Bittle X quadruped (called G2) to:
 
