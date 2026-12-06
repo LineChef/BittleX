@@ -54,7 +54,7 @@ The current state — what is deployed, what has been tested on the robot, open 
 Voice commands
 --------------
 
-Say the wake word, "gee two" (or "hey buddy"), then the command. A short beep means he is listening, a lower boop means he has your words. The full list, with what each one does, is in
+Say the wake word, "gee two", then the command. A short beep means he is listening, a lower boop means he has your words. The full list, with what each one does, is in
 **[`docs/guides/voice-commands.md`](docs/guides/voice-commands.md)**; the ones you will use most:
 
 - "G2, explore" / "go ahead and look around": exploration mode ([how it works](docs/guides/exploration-mode.md))
