@@ -501,3 +501,38 @@ def test_the_stop_file_that_ended_a_run_is_named_once(tmp_path, monkeypatch, cap
     assert len(lines) == 1 and "goal_stop" in lines[0]
     f.unlink()
     assert bl.stop_requested() is False
+
+
+def test_an_unconfirmed_first_sighting_is_turned_back_toward_once():
+    """Owner 2026-12-07 (round 2 read a tub 37 degrees left once, then pivoted right and never saw it again): the search turns back toward an unconfirmed far sighting once, then looks again."""
+    class M:
+        def __init__(self):
+            self.moves = []
+
+        def set_distance(self, d):
+            pass
+
+        def scan(self, v):
+            self.moves.append(("scan", v))
+            return "ok"
+
+        def __getattr__(self, name):
+            def go(v):
+                self.moves.append((name, v))
+                return "ok"
+            return go
+
+    reads = iter([_R(17.0, -37.0), None] + [None] * 10)
+    m = M()
+    out = bl.lineup(lambda: next(reads), m, say=lambda s: None, max_steps=3)
+    assert out["first_sights"][0]["confirmed"] is False
+    assert m.moves[0][0] == "scan" and m.moves[0][1] == -27.0, m.moves             # one pivot cycle toward the left sighting
+    assert m.moves[1][1] > 0, m.moves                                              # then the normal search to the right: the turn back happens once
+    near = iter([_R(17.0, -8.0), None] + [None] * 10)                              # a sighting under 20 degrees off to a side is not turned toward
+    m = M()
+    bl.lineup(lambda: next(near), m, say=lambda s: None, max_steps=2)
+    assert m.moves[0][1] > 0, m.moves
+    st = bl.LineupState()
+    st.hint_b = 30.0
+    a = bl.next_action(None, st)
+    assert a.kind == "scan" and a.value > 0 and "unconfirmed" in a.why and st.scan_steps == 1 and st.hint_b is None
