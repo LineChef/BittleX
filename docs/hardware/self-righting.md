@@ -25,7 +25,7 @@ With the pod on his back, G2 lands on his side after a fall and the firmware's `
 - It waits about 2 seconds, then reads the side from the accelerometer: lying on a side reads about 100 degrees from upright, and the sideways acceleration says which side.
 - It plays the claw flip with the settings below. Every other command to the board is held while it plays, since any byte stops the move.
 - After the flip it reads the accelerometer again. Within 45 degrees of upright, he is on his belly and it stops.
-- Otherwise the side is read again, so a miss that carried him over onto his other side gets that side's flip, and the flip plays once more. Neither a side nor his belly (his back): no second try.
+- Otherwise the side is read again, so a miss that carried him over onto his other side gets that side's flip, and the flip plays once more. A miss that leaves him on his back still gets the second try, from the side he leans toward (else the same side as the first). Half-way onto his belly: no second try.
 - After two misses he is left where he lies and every rest command is refused until the next session, since a rest command makes the board stand him up by itself while he lies flipped.
 - The outcome is logged as a `self_right` motion event. `G2_SELF_RIGHT=0` switches it off.
 

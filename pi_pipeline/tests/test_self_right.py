@@ -169,10 +169,20 @@ def test_the_side_is_read_again_before_the_second_try():
     assert [t["side"] for t in out["tries"]] == ["right", "left"] and out["result"] == "failed" and link.lying_on_side == "left"
 
 
-def test_a_miss_that_leaves_him_neither_on_a_side_nor_his_belly_is_not_tried_again():
-    out, link = run([RIGHT, BACK])
-    assert len(link.claw_jumps()) == 1 and len(out["tries"]) == 1 and out["result"] == "failed"
-    assert link.lying_on_side == "unknown"                                 # no side to name: the rest commands are still refused
+def test_a_miss_that_leaves_him_on_his_back_still_gets_the_second_try_from_the_same_side():
+    out, link = run([RIGHT, BACK, BACK])                                   # owner, 2026-12-07: the first try left him on his back and no second came
+    assert link.claw_jumps() == [SR.claw_jump("right")] * 2 and out["result"] == "failed"
+    assert out["tries"][0]["end_side"] is None and out["tries"][1]["side"] == "right"
+
+
+def test_on_his_back_the_second_try_goes_from_the_side_he_leans_toward():
+    out, link = run([RIGHT, (0.0, 3.0, -9.5), BELLY])                     # leaning left on his back: the left side's flip, which rolls him
+    assert link.claw_jumps() == [SR.claw_jump("right"), SR.claw_jump("left")] and out["result"] == "righted"
+
+
+def test_a_miss_half_way_onto_his_belly_is_not_tried_again():
+    out, link = run([RIGHT, (0.0, -8.0, 6.0)])                             # about 53 degrees: neither a side nor his back
+    assert len(link.claw_jumps()) == 1 and out["result"] == "failed" and link.lying_on_side == "unknown"
 
 
 def test_every_write_is_held_for_the_flip_and_the_hold_ends_after_it():

@@ -3,7 +3,7 @@
 Called by the one fall guard every mode installs (gait/body_guards.install), on its own thread, after the guard's own response to the fall. It waits for him to settle, reads from the accelerometer
 whether he lies on his right or left side, and plays the claw flip: the start from the whole rest position, the firmware recovery's kick as a `K` gait (mirrored for the left side), then the claw jump (pan
 -90 on the right, +90 on the left, the jaw open) at CLAW_S, and the rest pose as an `o` command. If he did not roll onto his belly the side is read again and the flip is played once more; after
-MAX_TRIES misses he is left where he lies and every rest command is refused (link.set_lying_on_side) until a session clears the fall: a rest command makes the board stand him up by itself while he lies
+MAX_TRIES misses he is left where he lies (a miss that leaves him on his back still gets the second try, from the side he leans toward) and every rest command is refused (link.set_lying_on_side) until a session clears the fall: a rest command makes the board stand him up by itself while he lies
 flipped (owner, 2026-12-06 and 2026-12-07: "try to recover twice and if neither succeeded, end the round"; "if it fails the second time end the session").
 
 While a flip plays, every other command to the board is held (link.hold_writes): any byte stops the running gait. Owner exceptions for this move (registered in docs/specification/mode-exceptions.md):
@@ -31,6 +31,7 @@ SETTLE_S = 2.0           # after the fall, before the side is read
 READ_S = 0.4             # IMU read for the side and the verdict
 ROLLED_DEG = 45.0        # gravity tilt at or under this after a try: on his belly
 SIDE_TILT = (60.0, 140.0)  # gravity tilt of a side lie (about 100 to 110 measured)
+BACK_LEAN_AY = 1.0      # on his back, the sideways acceleration that says which side he leans toward
 SIDE_AY = 6.0            # |ay| of a side lie (about 9.4 to 9.9 measured): + left side, - right side
 
 REST_ALL = [-1, 59, 0, 0, 0, 0, 0, 0, 64, 64, 74, 74, -50, -50, -56, -56]
@@ -146,6 +147,21 @@ def flip_once(link, imu, side: str, *, claw_s: float = CLAW_S, rest_after_s: flo
     return {"side": side, "echo": t_echo is not None, "claw_at": round(tc - t0, 3), "rest_at": round(tr - t0, 3)}
 
 
+def _settle(sleep) -> bool:
+    sleep(1.5)                                         # a miss that carried him onto his back may still be rocking: read again once he is still
+    return True
+
+
+def _side_from_back(lie: dict, last_side: str) -> dict:
+    """He lies on his back (or past a side) after a miss: the second try still runs (owner, 2026-12-07: "he executed the recovery move once which failed but then he didn't try again. lets fix that"),
+    from the side he leans toward (the sideways acceleration, at least BACK_LEAN_AY), else from the side of the try that put him there."""
+    if lie.get("side") or lie.get("tilt") is None or lie["tilt"] <= SIDE_TILT[1]:
+        return lie
+    ay = lie.get("ay") or 0.0
+    side = ("left" if ay > 0 else "right") if abs(ay) >= BACK_LEAN_AY else last_side
+    return dict(lie, side=side, from_back=True)
+
+
 def recover(link, imu, *, settle_s: float = SETTLE_S, clock=time.monotonic, sleep=time.sleep) -> dict:
     """After a fall: up to MAX_TRIES claw flips while he lies on a side. Returns {"result": "righted" | "failed" | "not_on_side" | "no_imu", "tries": [...], "lie": the first read}. Never raises."""
     out = {"result": "no_imu", "tries": [], "lie": None}
@@ -169,13 +185,15 @@ def recover(link, imu, *, settle_s: float = SETTLE_S, clock=time.monotonic, slee
                 t = flip_once(link, imu, lie["side"], clock=clock, sleep=sleep)
                 sleep(1.5)
                 end = read_lie(imu, clock=clock, sleep=sleep)
-                t.update(try_n=n, start_tilt=lie["tilt"], end_tilt=end["tilt"], end_side=end["side"])
+                t.update(try_n=n, start_tilt=lie["tilt"], end_tilt=end["tilt"], end_side=end["side"], end_ay=end["ay"])
                 out["tries"].append(t)
                 if end["tilt"] is not None and end["tilt"] <= ROLLED_DEG:
                     out["result"] = "righted"
                     return out
                 lie = end
-                if lie["side"] is None:                # neither a side nor his belly (his back, or no frames): no second flip
+                if n < MAX_TRIES and lie["tilt"] is not None and lie["side"] is None and lie["tilt"] > SIDE_TILT[1]:
+                    lie = _side_from_back(read_lie(imu, clock=clock, sleep=sleep) if _settle(sleep) else lie, t["side"])
+                if lie["side"] is None:                # half-way onto his belly, or no frames: no second flip
                     break
             out["result"] = "failed"
             link.set_lying_on_side(lie.get("side") or "unknown")
