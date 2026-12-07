@@ -56,7 +56,7 @@ The left side plays the same move with each left and right leg swapped (the rest
 
 - Left side: confirm by eye which way the claw swings at the jump; if it swings up and away from the floor, the pan is reversed (`g2flip run 0.62 1.0 -176 84 60 -90`). Then repeat until it rolls a few times.
 - Right side: make the roll more reliable. The leads are the moment of the claw jump in the kick's rock (a slightly earlier claw, 0.58 s, or a claw triggered from the IMU rather than a fixed time) and where the arm lies at the jump.
-- A miss can be followed by a second try, since a miss leaves him on a side.
+- The recovery rule: after a fall onto a side, up to two tries. If neither rolls him onto his belly, the round ends where he lies (no rest command while he is on his side) and waits for a person. A miss can leave him on the other side, so the side is read again before the second try.
 - Wire it in as one shared recovery for every mode, with the fall-recovery and claw-down exceptions registered in [`../specification/mode-exceptions.md`](../specification/mode-exceptions.md).
 
 Limits
