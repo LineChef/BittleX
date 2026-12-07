@@ -353,6 +353,7 @@ def test_through_the_voice_services_locked_link_the_hold_and_the_side_reach_the_
     """The voice service hands the guard a LockedLink (it forwards reads only): the hold and the side must be set on the SerialLink inside, whose send() reads them."""
     from pi_pipeline.link.locked import LockedLink
     w = LockedLink(lk)
+    lk.pop_other = lambda: ["K"]                                           # the board echoes the kick's token (with no echo the claw jump would be late: aborted)
     lk.note_fall("stand guard: tipped over (105 deg)")
     during = []
 
@@ -420,3 +421,344 @@ def test_a_feed_consumer_closing_hands_its_stream_back_and_leaves_the_port_open(
     keep, done = fan.consumer(), fan.consumer()
     done.close()                                                           # the basket goal's end: it used to close the shared serial port
     assert not port.closed and len(fan._queues) == 1 and keep.poll_imu()
+
+
+# --- 2026-12-07 round 5: a late claw jump is not sent ---------------------------------------------------------------------------
+
+class StallLink(Link):
+    """The process freezes right after the board's echo (`stall_flips`: 15 s, the round 5 stall), or the kick's pieces go out slowly (`slow_flips`), on the listed flips (1 = the first)."""
+    def __init__(self, clock, stall_flips=(), slow_flips=()):
+        super().__init__()
+        self.clock, self.stall_flips, self.slow_flips, self.flip = clock, set(stall_flips), set(slow_flips), 0
+        self._stalled = set()
+
+    def write_raw(self, data):
+        if data == b"gb\n":
+            self.flip += 1
+        if self.flip in self.slow_flips and not data.endswith(b"\n") and not data.startswith(b"L"):
+            self.clock.t += 0.03                                             # each 64-byte piece of the kick takes 30 ms
+        super().write_raw(data)
+
+    def pop_other(self):
+        out = super().pop_other()
+        if out:
+            self.echoed = self.flip
+        return out
+
+
+class StallImu(Imu):
+    """The first IMU read after the board's echo, on a stalled flip, comes back 15 s later (the service froze while the kick played)."""
+    def poll_imu(self):
+        lk = self.link
+        if lk.flip in lk.stall_flips and getattr(lk, "echoed", None) == lk.flip and lk.flip not in lk._stalled:
+            lk._stalled.add(lk.flip)
+            lk.clock.t += 15.0
+        return super().poll_imu()
+
+
+def run_with(link, clock, poses):
+    return SR.recover(link, StallImu(link, poses), clock=clock, sleep=clock.sleep)
+
+
+def test_a_late_claw_jump_is_not_sent_and_the_try_is_retried_once_without_counting():
+    clock = Clock()
+    link = StallLink(clock, stall_flips={1})
+    out = run_with(link, clock, [RIGHT, BELLY])                             # the retry's claw jump rolls him
+    assert out["result"] == "righted" and len(out["tries"]) == 2 and link.claw_jumps() == [SR.claw_jump("right")]
+    late, ok = out["tries"]
+    assert late["aborted_late"] == "claw" and late["late_s"] > SR.LATE_CLAW_S and late["claw_at"] is None and late["counted"] is False
+    assert ok["counted"] is True and "aborted_late" not in ok and abs(ok["claw_at"] - SR.CLAW_S) < 0.05
+    stream = [b for b, _ in link.raw]
+    starts = [i for i, b in enumerate(stream) if b == b"gb\n"]             # each flip begins with `gb`
+    first_flip = stream[starts[0]:starts[1]]
+    assert SR.rest_pose_o() in first_flip and not any(is_claw_jump(b) for b in first_flip)     # the aborted try ends in the rest pose, with no claw jump
+
+
+def test_a_second_late_try_counts_so_a_frozen_process_cannot_loop():
+    clock = Clock()
+    link = StallLink(clock, stall_flips={1, 2})
+    out = run_with(link, clock, [RIGHT, RIGHT, RIGHT])
+    assert out["result"] == "failed" and [t["counted"] for t in out["tries"]] == [False, True, True]
+    assert [bool(t.get("aborted_late")) for t in out["tries"]] == [True, True, False]
+    assert len(link.claw_jumps()) == 1 and link.lying_on_side == "right"
+    clock = Clock()
+    link = StallLink(clock, stall_flips={1, 2, 3})                          # every try late: at most three flips in all, then he is left where he lies
+    out = run_with(link, clock, [RIGHT])
+    assert out["result"] == "failed" and len(out["tries"]) == 3 and link.claw_jumps() == []
+
+
+def test_a_slow_kick_write_sends_the_rest_pose_and_no_claw_jump():
+    clock = Clock()
+    link = StallLink(clock, slow_flips={1})
+    out = run_with(link, clock, [RIGHT, BELLY])
+    late = out["tries"][0]
+    assert late["aborted_late"] == "write" and late["write_s"] > SR.LATE_WRITE_S and late["chunk_max_s"] >= 0.03 and late["counted"] is False
+    assert out["result"] == "righted" and out["tries"][1]["write_s"] < SR.LATE_WRITE_S and len(link.claw_jumps()) == 1
+
+
+# --- the arm's start, per side ------------------------------------------------------------------------------------------------------
+
+def test_the_arm_starts_raised_on_the_right_side_and_folded_on_the_left():
+    assert SR.start_arm("right") == [0, 120, 0] and SR.start_arm("left") == [-1, 59, 0] == SR.REST_ALL[:3]
+    for pose, side, arm in ((RIGHT, "right", b"o90 2 0 0 0 1 0 1 120 0 1 0 2 0 0 1 0\n"), (LEFT, "left", b"o90 2 0 -1 0 1 0 1 59 0 1 0 2 0 0 1 0\n")):
+        out, link = run([pose, BELLY])
+        stream = [b for b, _ in link.raw]
+        k = next(i for i, b in enumerate(stream) if b.startswith(b"K"))
+        assert arm in stream[:k] and stream.index(arm) > next(i for i, b in enumerate(stream) if b.startswith(b"L"))     # the legs' L first, then the arm, then the kick
+        assert out["tries"][0]["start_arm"] == SR.start_arm(side)
+    from pathlib import Path
+    tool = (Path(__file__).resolve().parents[2] / "tools" / "g2_claw_flip_try.py").read_text()
+    assert "START = sr.start_arm(side)" in tool                             # the hand tool starts the arm the same way
+
+
+# --- the log: the command log, the IMU trace, the tally and the per-fall line -----------------------------------------------------------
+
+def test_every_write_goes_to_the_command_log_with_the_source_self_right(monkeypatch, tmp_path):
+    p = tmp_path / "command_log.jsonl"
+    monkeypatch.setenv("G2_COMMAND_LOG", str(p))
+    out, link = run([RIGHT, BELLY])
+    rows = [json.loads(x) for x in p.read_text().splitlines()]
+    assert rows and all(r["source"] == "self_right" and r["dir"] == "pi" for r in rows)
+    cmds = [r["cmd"] for r in rows]
+    assert "gb" in cmds and "L (18 bytes)" in cmds and SR.claw_jump("right").decode().strip() in cmds and SR.rest_pose_o().decode().strip()[:80] in cmds
+    assert any(c.startswith("K self-righting gait right (") and "bytes" in c for c in cmds)
+    assert SR.printable(SR.gait_message("left")) == f"K ({len(SR.gait_message('left'))} bytes)" and SR.printable(b"gP\n") == "gP"
+
+
+def test_each_try_keeps_its_write_timing_and_a_capped_imu_trace(_events):
+    out, link = run([RIGHT, BELLY])
+    t = out["tries"][0]
+    assert 0 < t["write_s"] < SR.LATE_WRITE_S and t["chunk_max_s"] >= 0
+    assert 0 < len(t["trace"]) <= SR.TRACE_ROWS and all(len(r) == 3 for r in t["trace"])
+    assert t["trace"][0][0] < SR.CLAW_S < t["trace"][-1][0]                  # seconds from the echo, across the claw jump
+    assert any(r[1] > 60 for r in t["trace"]) and any(r[1] < 45 for r in t["trace"])     # on his side before the jump, on his belly after it
+    ev = [e for e in _read(_events) if e["event"] == "self_right"][0]
+    assert ev["tries"][0]["trace"] == t["trace"]
+    assert len(SR._trace_rows([(i * 0.01, icm(*RIGHT)) for i in range(500)], 0.0)) == SR.TRACE_ROWS
+
+
+def test_every_try_is_a_tally_row_and_every_fall_a_summary_line(tmp_path):
+    run([RIGHT, BELLY])
+    run([LEFT, LEFT, LEFT])
+    d = tmp_path / "claw_flip"
+    tally = (d / "tally.tsv").read_text().splitlines()
+    assert tally[0] == SR.TALLY_HEADER.strip("\n")
+    rows = [ln.split("\t") for ln in tally[1:]]
+    assert [r[1] for r in rows] == ["ROLLED", "STAYED", "STAYED"] and all(len(r) == 7 and "source service" in r[5] for r in rows)
+    assert "side right start_arm [0, 120, 0]" in rows[0][5] and "side left start_arm [-1, 59, 0]" in rows[1][5] and "goal none" in rows[0][5]
+    falls = [ln.split("\t") for ln in (d / "falls.tsv").read_text().splitlines()[1:]]
+    assert [(f[1], f[2], f[4], f[5]) for f in falls] == [("righted", "1", "right", "raised"), ("failed", "2", "left,left", "folded,folded")]
+
+
+def test_g2flip_tally_prints_the_in_service_rate_apart_from_the_hand_tries(tmp_path):
+    import importlib.util
+    from pathlib import Path
+    spec = importlib.util.spec_from_file_location("g2_flip", Path(__file__).resolve().parents[2] / "tools" / "g2_flip.py")
+    gf = importlib.util.module_from_spec(spec)
+    spec.loader.exec_module(gf)
+    hand = [["20261206_1", "ROLLED", "-", "-", "0.62", "side right pan -90 claw_s 0.62 start_arm [0, 120, 0]", "a.tsv"],
+            ["20261206_2", "STAYED", "-", "-", "0.62", "side left pan 90 claw_s 0.62 start_arm [-1, 59, 0]", "b.tsv"]]
+    svc = lambda v, side, arm: ["t", v, "tilt 104", "tilt 10", "0.62", f"source service goal basket side {side} start_arm {arm} claw_s 0.62", "event"]   # noqa: E731
+    rows = hand + [svc("ROLLED", "right", "[0, 120, 0]"), svc("STAYED", "left", "[-1, 59, 0]"), svc("ABORTED_LATE", "right", "[0, 120, 0]"), svc("STAYED", "right", "[0, 120, 0]")]
+    falls = [["t", "righted", "1"], ["t", "failed", "2"], ["t", "not_on_side", "0"]]
+    lines = gf.rates(rows, falls)
+    assert lines[0] == "hand tries: 1 rolled of 2 tries"
+    assert lines[1] == "in service, per fall: righted 1 of 2 falls on a side (1 more not on a side or with no IMU)"
+    assert lines[2] == ("in service, per try: rolled 1 of 3 tries (by side: left 0 of 1, right 1 of 2; by start arm: folded 0 of 1, raised 1 of 2); "
+                        "1 aborted late (no claw jump, not counted)")
+
+
+# --- 1a: every session end waits for a running recovery ----------------------------------------------------------------------------------
+
+def _blocking_recovery(monkeypatch, seconds=0.3, result="righted"):
+    """SR.start on a fake link, its recover taking `seconds` of real time."""
+    import time as _t
+    monkeypatch.setattr(SR, "recover", lambda link, imu: (_t.sleep(seconds), {"result": result, "tries": []})[1])
+    th = SR.start(Link(), new_consumer=lambda: "imu", release_consumer=lambda c: None)
+    assert th is not None
+    return SR.latest()
+
+
+def test_wait_until_done_waits_for_the_running_recovery_and_returns_its_result(monkeypatch):
+    run_ = _blocking_recovery(monkeypatch)
+    assert not run_.done.is_set()
+    assert SR.wait_until_done(5.0) == {"result": "righted", "tries": []} and run_.done.is_set()
+    assert SR.wait_until_done(5.0) is None                                  # nothing running any more
+    assert SR.wait_until_done(5.0, since=run_.started)["result"] == "righted"     # the recovery of a fall after `since`, finished or not
+
+
+def test_wait_until_done_gives_the_guard_a_moment_to_start_it_and_gives_up_at_the_timeout(monkeypatch):
+    import time as _t
+    since = _t.monotonic()
+    threading.Timer(0.2, lambda: _blocking_recovery(monkeypatch, 0.1)).start()
+    assert SR.wait_until_done(5.0, since=since, start_grace_s=0.0) is None          # no grace: not started yet
+    assert SR.wait_until_done(5.0, since=since, start_grace_s=2.0)["result"] == "righted"
+    slow = _blocking_recovery(monkeypatch, 1.0)
+    assert SR.wait_until_done(0.2) == {"result": "still_running"}
+    assert slow.done.wait(3.0)                                              # (no recovery left running for the next test)
+    monkeypatch.setenv("G2_SELF_RIGHT", "0")
+    assert SR.wait_until_done(5.0, since=_t.monotonic(), start_grace_s=2.0) is None  # switched off: nothing will start, no wait
+
+
+def test_the_goal_runner_waits_for_the_recovery_before_it_closes_the_goal(monkeypatch, tmp_path):
+    from pi_pipeline.goals.approach import AttemptResult, Outcome
+    from pi_pipeline.goals.journal import Journal, State
+    from pi_pipeline.goals.runner import GoalSession
+    from pi_pipeline.goals.spec import Goal, Knob
+    seen = {}
+
+    class Ap:
+        name, diagnosis, stage_of = "fake", {}, {}
+
+        def knobs(self): return [Knob("a", "float", lo=1.0, hi=5.0, step=1.0, label="a")]
+        def base_settings(self): return {"a": 3.0}
+        def conditions(self): return {}
+        def open(self): pass
+        def battery_ok(self, p): return True, "battery ok"
+
+        def run_attempt(self, settings, ctx):
+            seen["run"] = _blocking_recovery(monkeypatch, 0.3)             # a fall's recovery is still running when the attempt ends
+            return AttemptResult("done", 1.0, [])
+
+        def score(self, result, settings): return Outcome("done", 0.5, False, "x")
+
+        def close(self):
+            seen["done_at_close"] = seen["run"].done.is_set()
+    g = Goal("g", "The test goal", "fake", attempts=1, rest_between_s=0)
+    GoalSession(g, Ap(), journal=Journal(str(tmp_path / "j.jsonl")), state=State(str(tmp_path / "s.json")), say=lambda m: None, conditions={}, sleep=lambda s: None, save_memory=False).run()
+    assert seen["done_at_close"] is True
+
+
+def test_the_in_service_session_end_reloads_speech_only_after_the_recovery(monkeypatch, tmp_path):
+    """Coordinator, 2026-12-07: the 14 to 16 s stall after every goal end is the speech engine reloading; it must start only once a running recovery has finished."""
+    from pi_pipeline.explore_session import SharedParts
+    from pi_pipeline.goals import inprocess as ip
+    from pi_pipeline.voice import tts
+    monkeypatch.setenv("G2_GOAL_REQUEST", str(tmp_path / "request.json"))
+    monkeypatch.setenv("G2_GOAL_SESSION_LOG", str(tmp_path / "session.log"))
+    monkeypatch.setenv("G2_GOAL_RUNNING", str(tmp_path / "running"))
+    monkeypatch.setenv("G2_GOALS", str(tmp_path / "goals.json"))
+    monkeypatch.delenv("G2_GOAL_INPROCESS", raising=False)
+    order = []
+
+    class Session:
+        def __init__(self, *a, **k):
+            pass
+
+        def run(self):
+            order.append("session")
+            Session.run_ = _blocking_recovery(monkeypatch, 0.4)            # he fell at the end: the recovery runs on as the session returns
+            return {"session": "s", "goal": "ball_punt", "why": "attempts", "attempts": 1, "successes": 0, "minutes": 0.1, "lessons_saved": 0}
+    monkeypatch.setattr("pi_pipeline.goals.runner.GoalSession", Session)
+    monkeypatch.setattr("pi_pipeline.goals.approach.make", lambda name, **kw: object())
+    monkeypatch.setattr(tts, "release_speech", lambda t: True)
+    monkeypatch.setattr(tts, "warm_speech", lambda t: order.append(("warm_speech", Session.run_.done.is_set())))
+    sh = SharedParts(link=types.SimpleNamespace(send=lambda *a, **k: ""), camera=object(), tts=None)
+    ip.run_goal_inprocess(sh, "ball_punt")
+    assert order == ["session", ("warm_speech", True)]
+
+
+def test_every_session_end_waits_for_the_recovery_and_a_session_end_without_the_wait_is_caught(tmp_path, monkeypatch):
+    import importlib.util
+    from pathlib import Path
+    root = Path(__file__).resolve().parents[2]
+    spec = importlib.util.spec_from_file_location("check_modes", root / "tools" / "check_modes.py")
+    CM = importlib.util.module_from_spec(spec)
+    spec.loader.exec_module(CM)
+    for f in ("goals/runner.py", "goals/inprocess.py", "explore_session.py"):
+        text = (root / "pi_pipeline" / f).read_text()
+        assert "self_right.wait_until_done(" in text, f
+    pkg = tmp_path / "pi_pipeline"
+    (pkg / "goals").mkdir(parents=True)
+    (pkg / "goals" / "ok.py").write_text("def end(shared):\n    self_right.wait_until_done(since=None)\n    warm_speech(shared.tts)\n")
+    (pkg / "goals" / "late.py").write_text("def end(shared):\n    warm_speech(shared.tts)\n    self_right.wait_until_done()\n")
+    (pkg / "goals" / "own.py").write_text("def end(self):\n    r = self_right._latest\n    self.approach.close()\n")
+    (pkg / "body.py").write_text((root / "pi_pipeline" / "body.py").read_text())
+    monkeypatch.setattr(CM, "PKG", pkg)
+    got = sorted((v["file"], v["line"]) for v in CM.violations() if v["rule"] == "R12" and v["blocking"])
+    assert got == [("goals/late.py", 2), ("goals/own.py", 2), ("goals/own.py", 3)]
+
+
+# --- item 6: the basket goal after a fall --------------------------------------------------------------------------------------------------
+
+class _FellEnv:
+    """A made-up basket world whose throw ends in a fall; the link and robot record what follows."""
+    def __init__(self, order):
+        self.order = order
+        self.link = types.SimpleNamespace(clear_fall=lambda by="": order.append(("clear_fall", by)))
+        self.robot = types.SimpleNamespace(rearm_after_righting=lambda: order.append("rearm"), stand_up_from_rest=lambda: (order.append("stand_up_from_rest"), "ok")[1])
+
+    def battery_ok(self):
+        return True
+
+    def throw(self, holding):
+        self.order.append(("throw", holding))
+        return {"ok": False, "fell": True}
+
+
+def _basket_after_fall(monkeypatch, result, retrieved="retrieved", lineup=None, last=False):
+    from pi_pipeline.behavior import basket_run as br
+    from pi_pipeline.goals import basket
+    from pi_pipeline.goals.approach import AttemptContext
+    order = []
+    monkeypatch.setattr(SR, "wait_until_done", lambda timeout=SR.WAIT_S, **kw: (order.append("wait"), {"result": result})[1])
+    monkeypatch.setattr(br, "retrieve", lambda env, **kw: (order.append("retrieve"), {"outcome": retrieved, "steps": []})[1])
+    monkeypatch.setattr(br, "lineup_phase", lambda env, rec, say=print, persist=None, announce=None, on_step=None, where=None, first_shot=False: (order.append("lineup"), lineup)[1])
+    a = basket.BasketGoal(env=_FellEnv(order))
+    r = a.run_attempt(a.base_settings(), AttemptContext(say=lambda m: None, last_attempt=last))
+    return a, r, order
+
+
+def test_a_righted_fall_in_the_basket_goal_stands_him_up_and_goes_to_the_puck_search(monkeypatch):
+    a, r, order = _basket_after_fall(monkeypatch, "righted")
+    assert order == [("throw", False), "wait", ("clear_fall", "self_right"), "rearm", "stand_up_from_rest", "retrieve", "lineup"]
+    assert r.ended == "fell" and r.go_on is True and a.holding is True                       # lined up holding the puck: the next attempt throws it
+    rec = r.extra["rec"]
+    assert rec["righted"] is True and rec["after_fall"]["self_right"] == "righted" and rec["after_fall"]["ended"] == "lined_up"
+    oc = a.score(r, a.base_settings())
+    assert oc.fell and oc.counted and oc.numbers.get("righted") is True and "righted" in oc.text   # still a fall in the record
+
+
+def test_a_failed_recovery_ends_the_basket_session_as_before(monkeypatch):
+    for result in ("failed", "not_on_side", None):
+        a, r, order = _basket_after_fall(monkeypatch, result)
+        assert order == [("throw", False), "wait"] and r.ended == "fell" and r.go_on is False and not r.extra["rec"].get("righted")
+
+
+def test_after_a_righted_fall_a_lost_puck_or_the_last_attempt_still_ends_the_session(monkeypatch):
+    a, r, order = _basket_after_fall(monkeypatch, "righted", retrieved="puck_not_found")
+    assert order[-2:] == ["stand_up_from_rest", "retrieve"] and r.go_on is False and r.extra["rec"]["after_fall"]["ended"] == "puck_not_found"
+    a, r, order = _basket_after_fall(monkeypatch, "righted", last=True)
+    assert order == [("throw", False), "wait"] and r.go_on is False                       # no throw follows: he stays at rest
+
+
+def test_the_runner_goes_on_after_a_fall_only_when_the_attempt_says_so(tmp_path):
+    from pi_pipeline.goals.approach import AttemptResult, Outcome
+    from pi_pipeline.goals.journal import Journal, State
+    from pi_pipeline.goals.runner import GoalSession
+    from pi_pipeline.goals.spec import Goal, Knob
+
+    class Ap:
+        name, diagnosis, stage_of = "fake", {}, {}
+
+        def __init__(self, go_on):
+            self.go_on, self.ran = go_on, 0
+
+        def knobs(self): return [Knob("a", "float", lo=1.0, hi=5.0, step=1.0, label="a")]
+        def base_settings(self): return {"a": 3.0}
+        def conditions(self): return {}
+        def open(self): pass
+        def close(self): pass
+        def battery_ok(self, p): return True, "battery ok"
+
+        def run_attempt(self, settings, ctx):
+            self.ran += 1
+            return AttemptResult("fell", 1.0, [], go_on=self.go_on)
+
+        def score(self, result, settings): return Outcome("fell", 0.0, False, "I fell")
+    g = Goal("g", "The test goal", "fake", attempts=3, rest_between_s=0)
+    for go_on, ran, why in ((False, 1, "fell"), (True, 3, "attempts")):
+        ap = Ap(go_on)
+        out = GoalSession(g, ap, journal=Journal(str(tmp_path / f"j{go_on}.jsonl")), state=State(str(tmp_path / f"s{go_on}.json")), say=lambda m: None, conditions={},
+                          sleep=lambda s: None, save_memory=False).run()
+        assert ap.ran == ran and out["why"] == why

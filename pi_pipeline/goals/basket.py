@@ -229,6 +229,7 @@ class BasketGoal:
         rec: dict = {"attempt": self.attempt_no, "holding": self.holding, "time": time.strftime("%H:%M:%S")}
         if ctx.stop():
             return AttemptResult("stopped", 0.0, [], {"rec": rec})
+        go_on = False
         with applied(settings), env_restored():
             try:
                 prev_forced = self._forced_next
@@ -238,8 +239,68 @@ class BasketGoal:
                 self._forced_next = bool((rec.get("lineup") or {}).get("forced"))
             except br.Fell:
                 why = "fell"
+            if why == "fell":
+                go_on = self._after_fall(rec, ctx, t0)
         self._log_attempt(rec, why, ctx)
-        return AttemptResult(why or "ready", round(time.monotonic() - t0, 1), [], {"rec": rec, "settings": {k: settings.get(k) for k in KNOBS}}, repeat=bool(rec.get("not_released") or rec.get("bad_lob")) and why is None)
+        return AttemptResult(why or "ready", round(time.monotonic() - t0, 1), [], {"rec": rec, "settings": {k: settings.get(k) for k in KNOBS}},
+                             repeat=bool(rec.get("not_released") or rec.get("bad_lob")) and why is None, go_on=go_on)
+
+    # ---------------------------------------------------------------------------------------------------- after a fall
+    def _after_fall(self, rec: dict, ctx: AttemptContext, since: float) -> bool:
+        """A fall in this attempt: wait for the self-righting (behavior/self_right.py, the same wait every session end uses). Righted: the fall is cleared, the eased stand-up, then the puck search and
+        retrieval and the line-up, as after a missed throw (owner, 2026-12-07: "if g2 falls and recovers from the fall, the first thing he will need to do is search from the puck"). True when he is
+        lined up holding the puck: the session goes on with the next throw (the attempt is still scored as the fall). Anything else: False, the session ends "fell" as before."""
+        from ..behavior import basket_run as br
+        from ..behavior import self_right
+        res = self_right.wait_until_done(since=since, start_grace_s=self_right.START_GRACE_S)
+        result = (res or {}).get("result")
+        after: dict = {"self_right": result}
+        rec["after_fall"] = after
+        if result != "righted":
+            return False
+        rec["righted"] = True
+        ctx.say("fell, and the self-righting rolled him back onto his belly")
+        if getattr(ctx, "last_attempt", False) or ctx.stop() or self.env is None:
+            after["ended"] = "last_attempt" if getattr(ctx, "last_attempt", False) else "stopped"
+            return False                                                        # no throw follows: he stays at rest where the flip left him
+        # MODE-SPECIFIC(goals/basket.py, 2026-12-07): the one stand-up after a fall, in the basket goal only, after the self-righting rolled him onto his belly (docs/specification/mode-exceptions.md)
+        stood = self._stand_after_righting()
+        after["stand_up"] = stood
+        if stood != "ok":
+            after["ended"] = "fell"
+            return False
+        self.holding = False
+
+        def on_step(log, after=after):
+            after["retrieval"] = {"outcome": "running", "steps": list(log)}
+        r = br.retrieve(self.env, say=ctx.say, on_step=on_step, announce=ctx.announce)
+        after["retrieval"] = r
+        if r.get("outcome") != "retrieved":
+            after["ended"] = r.get("outcome")
+            return False
+        why = br.lineup_phase(self.env, rec, ctx.say, announce=ctx.announce, where=after)
+        after["ended"] = why or "lined_up"
+        if why is not None:
+            return False
+        self.holding = True
+        return True
+
+    def _stand_after_righting(self) -> str:
+        """The fall latch cleared and the eased stand-up from rest (the link's K-skill stand-up, `SerialRobot.stand_up_from_rest`; never any other). "ok" or "fell"."""
+        link = getattr(self.env, "link", None) or self._link
+        try:
+            clear = getattr(link, "clear_fall", None)
+            if callable(clear):
+                clear(by="self_right")
+        except Exception:  # noqa: BLE001
+            return "fell"
+        robot = getattr(self.env, "robot", None)
+        if robot is None:
+            return "fell"
+        rearm = getattr(robot, "rearm_after_righting", None)
+        if callable(rearm):
+            rearm()
+        return robot.stand_up_from_rest()
 
     def _log_attempt(self, rec: dict, why, ctx) -> None:
         """Every attempt goes to ~/g2_runs/basket_run/ as `g2basket`'s own runs do (the look's picture timing and readings, the retrieval and line-up steps, the quick-picture readings), and the look's picture timing is said once (owner, 2026-11-23: watch how late the left picture is taken)."""
@@ -317,6 +378,8 @@ class BasketGoal:
         if ended in ("no_picture", "throw_failed"):
             return Outcome("aborted", None, False, "the throw or its picture did not happen, so I cannot say how it went: not counted", nums)
         if ended == "fell":
+            if rec.get("righted"):                                               # still a fall (owner, 2026-12-07); the self-righting rolled him back and what followed is in rec["after_fall"]
+                return Outcome("fell", 0.0, False, f"I fell, righted myself ({(rec.get('after_fall') or {}).get('ended') or 'righted'})", {**nums, "righted": True})
             return Outcome("fell", 0.0, False, "I fell", nums)
         start = rec.get("start") or {}
         start_stages = self._start_stages(rec)

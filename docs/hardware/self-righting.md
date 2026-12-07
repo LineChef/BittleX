@@ -27,24 +27,27 @@ With the pod on his back, G2 lands on his side after a fall and the firmware's `
 - After the flip it reads the accelerometer again. Within 45 degrees of upright, he is on his belly and it stops.
 - Otherwise the side is read again, so a miss that carried him over onto his other side gets that side's flip, and the flip plays once more. A miss that leaves him on his back still gets the second try, from the side he leans toward (else the same side as the first). Half-way onto his belly: no second try.
 - After two misses he is left where he lies and every rest command is refused until the next session, since a rest command makes the board stand him up by itself while he lies flipped.
-- The outcome is logged as a `self_right` motion event. `G2_SELF_RIGHT=0` switches it off.
+- A try whose kick went out slowly (the gait's write took more than 0.25 s) or whose claw jump would go out more than 0.2 s late is stopped before the claw jump: the rest pose goes out instead and the try is marked `aborted_late`. It does not count as one of the two tries; one such retry per fall. (A claw jump with no kick, sent 14.8 s late while the service stalled, put him on his back.)
+- A session that ends while the self-righting runs waits for it first, up to 60 seconds, before it closes anything or reloads the speech engine. This applies to every goal and exploration.
+- In the basket goal only, a fall that ends righted does not end the session: he gets the eased stand-up, searches for the puck, picks it up, lines up and throws again. The attempt still counts as a fall. This is a registered exception ([`../specification/mode-exceptions.md`](../specification/mode-exceptions.md)).
+- The outcome is logged as a `self_right` motion event, with each try's start arm, write timing and IMU trace (up to 100 rows of time, tilt and sideways acceleration). Each try is also a row of the hand tool's tally (marked `source service`) and each fall a line of `falls.tsv` beside it, so `g2flip tally` shows the in-service rate per fall and per try. Every command it sends is in the command log (`g2cmds`, source `self_right`). `G2_SELF_RIGHT=0` switches it off.
 
 **Running a single try by hand:**
 
 - `g2flip run 0.62 1.0 -176 84 60` plays one try from the Mac with the best settings so far (claw time, rest delay, the bottom front leg's shoulder and knee, jaw opening; an optional sixth number sets the claw's pan). The voice service is stopped first, while G2 is still on his feet, before he is laid on his side.
-- `g2flip tally` lists every try with the notes added by `g2flip note`.
+- `g2flip tally` lists every try with the notes added by `g2flip note`, then the hand tries' rate and, on their own lines, the in-service rate after real falls.
 - `g2video flip CLIP` lines a filmed try up with its IMU trace, frame by frame, with the frame where the claw command went out marked.
 
 **Result so far:**
 
 - Right side: 4 rolls onto the belly in 7 tries on hardwood with the settings above (claw at 0.62 s, the jaw opening to 60 in the same jump). Every miss rolled back toward his back; one went over his back onto the other side.
 - Left side: 1 roll in 5 tries with the mirrored move and the same settings. The four misses began with the arm raised (lift 120); the feet caught on the claw, and two of them went over his back onto his right side. The roll was the first try that began from the whole rest position, the arm folded (lift 59). The pan direction (+90) is confirmed by that roll.
-- The right side's 4 of 7 began with the arm raised; it has not been tried from the folded arm yet.
+- The right side's 4 of 7 began with the arm raised; from the folded arm it rolled him 0 times in 4. So each side now starts from its own arm: raised on the right, folded on the left.
 
 **The move:**
 
 1. The board's balance off (`gb`), so its own flip recovery cannot start.
-2. The start pose: the whole rest position, the last move before the kick. The legs as a binary `L` pose, then the arm alone folded at its rest angles (pan -1, lift 59, jaw 0) with an `o` command, since `L` does not move the arm. A raised arm (lift 120) left the feet catching on the claw.
+2. The start pose, the last move before the kick: the legs in the rest position as a binary `L` pose, then the arm alone with an `o` command, since `L` does not move the arm. The arm's start depends on the side. On the right side it is raised (pan 0, lift 120, jaw 0). On the left side it is folded at its rest angles (pan -1, lift 59, jaw 0), because a raised arm there left the feet catching on the claw.
 3. The legs as one data *gait* (`K`, period 127, angle ratio 2): from rest to the first frame of `rc` (the kick: shoulders -176, -86, 134, 200 and knees 84, -70, 84, 84 in the order FL, FR, BR, BL), then to its second frame (both front legs up: -166, -176, 200, 120 and 84, 84, 84, 100), held, then eased back.
 4. The claw push: about 0.62 s after the board accepts the gait, one `o` command with amplitude 0 jumps the pan to -90 (left side: +90), the lift to 120 and the jaw open to 60 at full servo speed. The same command stops the gait, so the legs stay up.
 

@@ -25,6 +25,7 @@ class AttemptResult:
     trace: list = field(default_factory=list)
     extra: dict = field(default_factory=dict)
     repeat: bool = False              # the attempt does not use up one of the session's attempts (the basket goal: the puck stayed in the claw, so he lines up and throws again as the same attempt)
+    go_on: bool = False               # a fall that does not end the session: the attempt is scored as the fall, the next one follows (the basket goal after a righted self-righting, owner 2026-12-07)
 
 
 @dataclass

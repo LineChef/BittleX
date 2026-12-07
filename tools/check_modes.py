@@ -14,6 +14,8 @@ only call it. This script fails when a mode builds its own.
     R9  a turn skill picked outside link/opencat.turn_tokens(): `opencat.WALK_LEFT` / `WALK_RIGHT` in a mode file (every turn G2 makes uses the one choice, arc or pivot; steering while walking says `steering` on its line)
     R10 a second stand hold: `hold_stand(` called anywhere but gait/stand_guard.py (the hold every mode gets through the one guard) and behavior/ball_chase.py (the rolled sag's first answer); the link defines it
     R11 a second claw flip: a `claw_jump(` definition or the claw jump's literal `o90 0 0 ` anywhere but behavior/self_right.py (every mode's self-righting after a fall is that module's, through gait/body_guards.install)
+    R12 a session end that does not wait for a running self-righting: a mode file that tears a session down (`warm_speech(`, the speech reload, or `approach.close()`) without calling
+        `self_right.wait_until_done(` on an earlier line (2026-12-07: a goal's end closed the port and froze the service in the middle of a recovery), or a second wait (a mode reading `self_right._latest` / `self_right.latest()` itself)
     R7  a `MODE-SPECIFIC(...)` exception in the code that docs/specification/mode-exceptions.md does not list (the owner's explicit request, with the date)
   RATCHET (known today, listed in tools/mode_check_baseline.json; a NEW one is an error, fixing one means removing it from the baseline)
     R4  a mode file sends a stand / rest / attention command itself (send("kup" | "kbalance" | "kcalib" | "krest" | "d")) instead of calling the standard move
@@ -45,6 +47,9 @@ HOLD_HOMES = {"gait/stand_guard.py", "behavior/ball_chase.py", "link/serial_link
 HOLD_CALL = re.compile(r"\bhold_stand\(")
 FLIP_HOME = "behavior/self_right.py"                                              # the claw flip (owner, 2026-12-07): the one self-righting every mode runs after a fall
 FLIP_COPY = re.compile(r"^\s*def\s+claw_jump\b|o90 0 0 ")
+SESSION_TEARDOWN = re.compile(r"\bwarm_speech\(|\bapproach\.close\(\)")             # a session's end: the speech engine reloads, the goal's parts are closed
+RECOVERY_WAIT = "self_right.wait_until_done("                                       # the one wait for a running self-righting (owner, 2026-12-07)
+RECOVERY_WAIT_COPY = re.compile(r"\bself_right\.(_latest\b|latest\(\))")                 # a mode that reads the running recovery's handle itself (its own wait loop)
 TURN_SKILL = re.compile(r"\bopencat\.WALK_(LEFT|RIGHT)\b")
 LOOK_NAMES = re.compile(r"^\s*def\s+(run_claw_look|claw_scan|claw_look_sequence)\b", re.M)
 SEND_BODY = re.compile(r"""\b(?:send|_tx|_write_pose)\(\s*["'](kup|kbalance|kcalib|krest|d)["']""")
@@ -107,6 +112,10 @@ def violations() -> list[dict]:
                 add("R10", n, "a second stand hold: every mode gets it from the one stand guard (gait/body_guards.install) and the sag recovery", True)
             if rel != FLIP_HOME and FLIP_COPY.search(line) and not line.lstrip().startswith("#"):
                 add("R11", n, "a second claw flip: the claw jump and the recovery gait are behavior/self_right.py's (claw_jump, gait_message), run after every fall by the one guard", True)
+            if is_mode(rel) and not line.lstrip().startswith(("#", "def ")) and SESSION_TEARDOWN.search(line) and RECOVERY_WAIT not in "\n".join(lines[:n - 1]):
+                add("R12", n, "a session end with no wait for a running self-righting before it: call self_right.wait_until_done(...) first (every session end, behavior/self_right.py)", True)
+            if rel != FLIP_HOME and RECOVERY_WAIT_COPY.search(line) and not line.lstrip().startswith("#"):
+                add("R12", n, "a second wait for the self-righting: call self_right.wait_until_done(...) (the one wait every session end uses)", True)
             if rel not in LOOK_HOME and LOOK_NAMES.match(line):
                 add("R1", n, "a second claw look: every mode calls claw_survey.run_claw_look (the ball chase's sequence)", True)
             for m in FALL_NUM.finditer(line):

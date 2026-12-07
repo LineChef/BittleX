@@ -223,9 +223,13 @@ def run_inprocess(shared: SharedParts, roam_s: float) -> str:
     clear_fall_latch(getattr(shared, "link", None))      # the owner started a new exploration: a fall latched on the link earlier is cleared
     from .vision import room_light
     room_light.begin("explore", time.strftime("%H%M%S", time.localtime(t_start)))        # the room's light over this roam (owner, 2026-12-01)
+    t_mono = time.monotonic()
     try:
         ended = run_session(args, shared)
     finally:
+        from .behavior import self_right
+        fell = ended == "fell"
+        self_right.wait_until_done(since=t_mono if fell else None, start_grace_s=self_right.START_GRACE_S if fell else 0.0)    # a running self-righting finishes before the speech engine reloads (every session end, behavior/self_right.py)
         room_light.end()
         memlog.fast(False)
         try:

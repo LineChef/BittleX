@@ -22,3 +22,7 @@ Registered exceptions:
   - The request: "lets stick with those for the recovery moves for now ... make sure to hook up the recovery moves first. if it fails to flip him the first time run it again and if it fails the second time end the session", and, before it, the approval of the claw self-righting with fall recovery allowed and the pan and claw moving with the arm down for this move.
   - The code: `behavior/self_right.py`, started by the one fall guard (`gait/body_guards.install`).
   - The scope: after a fall that leaves him on a side, up to two claw flips run although the fall latch refuses other moves, and the pan and the claw move with the arm down. The board's own fall recovery stays off (each flip starts with `gb`).
+  - The basket goal after a righted fall (2026-12-07, this mode only):
+    - The request: "if g2 falls and recovers from the fall, the first thing he will need to do is search from the puck".
+    - The code: `goals/basket.py` (`BasketGoal._after_fall`).
+    - The scope: in the basket goal, when the self-righting rolls him onto his belly, the fall is cleared and he gets the eased stand-up (the only stand-up after a fall), then the puck search, the pick-up and the line-up, and the session goes on; the attempt still counts as a fall. Every other goal still ends on a fall, and the basket goal ends as before when the self-righting fails.

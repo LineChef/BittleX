@@ -5,7 +5,9 @@
                                                   stop it with `g2stop voice` while G2 is still on his feet, BEFORE he is
                                                   laid on his side (the service's rest is an eased move the board turns into
                                                   its own stand-up while he lies flipped).
-    g2flip tally                                  the Pi's tally of every try (ROLLED or STAYED), with the notes added here.
+    g2flip tally                                  the Pi's tally of every try (ROLLED or STAYED), with the notes added here; then the hand
+                                                  tries' rate and, on their own lines, the service's self-righting after
+                                                  real falls: per fall (falls.tsv) and per try, by side and by start arm.
     g2flip note TEXT                              a note on the newest try (what the owner saw), kept on the Mac.
     g2flip last                                   the newest try's IMU trace, copied to the Mac; prints its path and header.
     g2flip pull                                   copies every try's trace and the tally to the Mac (no deletes on either side).
@@ -13,6 +15,7 @@
 The Mac copy lives in ~/g2_data/self_righting/claw_flip/ (notes.tsv holds the notes: time of the try, note).
 Reads the Pi and writes nothing on it, apart from what the try itself writes."""
 import os
+import re
 import subprocess
 import sys
 
@@ -98,9 +101,56 @@ def tally() -> int:
         print(f"{stamp}  {verdict:<7} start {start:>9}  end {end:>9}  claw {claw_at}s  {settings}")
         for n in notes.get(stamp, []):
             print(f"    owner: {n}")
-    verdicts = [r[1] for r in rows]
-    print(f"{verdicts.count('ROLLED')} rolled of {len(verdicts)} tries")
+    for line in rates(rows, _falls()):
+        print(line)
     return 0
+
+
+def _is_service(row: list[str]) -> bool:
+    return len(row) > 5 and "source service" in row[5]
+
+
+def _field(settings: str, name: str) -> str:
+    m = re.search(rf"\b{name} (\[[^\]]*\]|\S+)", settings)
+    return m.group(1) if m else "?"
+
+
+def _arm(text: str) -> str:
+    return {"[0, 120, 0]": "raised", "[-1, 59, 0]": "folded"}.get(text, text)
+
+
+def _falls() -> list[list[str]]:
+    path = os.path.join(LOCAL, "falls.tsv")
+    if not os.path.exists(path):
+        return []
+    with open(path) as f:
+        return [ln.split("\t") for ln in f.read().splitlines()[1:] if ln.strip()]
+
+
+def rates(rows: list[list[str]], falls: list[list[str]]) -> list[str]:
+    """The summary lines: the hand tries, then the in-service self-righting on its own lines (per fall from falls.tsv; per try by side and by start arm, late aborts left out of the count)."""
+    hand = [r for r in rows if not _is_service(r)]
+    service = [r for r in rows if _is_service(r)]
+    out = [f"hand tries: {sum(r[1] == 'ROLLED' for r in hand)} rolled of {len(hand)} tries"]
+    tried = [f for f in falls if len(f) > 1 and f[1] in ("righted", "failed", "error")]
+    other = len(falls) - len(tried)
+    out.append(f"in service, per fall: righted {sum(f[1] == 'righted' for f in tried)} of {len(tried)} falls on a side"
+               + (f" ({other} more not on a side or with no IMU)" if other else ""))
+    played = [r for r in service if r[1] in ("ROLLED", "STAYED", "UNKNOWN")]
+    late = len(service) - len(played)
+
+    def part(key, label):
+        groups: dict[str, list[list[str]]] = {}
+        for r in played:
+            groups.setdefault(key(r), []).append(r)
+        return ", ".join(f"{label(k)} {sum(x[1] == 'ROLLED' for x in v)} of {len(v)}" for k, v in sorted(groups.items()))
+    line = f"in service, per try: rolled {sum(r[1] == 'ROLLED' for r in played)} of {len(played)} tries"
+    if played:
+        line += f" (by side: {part(lambda r: _field(r[5], 'side'), str)}; by start arm: {part(lambda r: _field(r[5], 'start_arm'), _arm)})"
+    if late:
+        line += f"; {late} aborted late (no claw jump, not counted)"
+    out.append(line)
+    return out
 
 
 def note(text: str) -> int:
@@ -119,7 +169,7 @@ def note(text: str) -> int:
 
 def last() -> int:
     pull()
-    rows = _rows()
+    rows = [r for r in _rows() if len(r) > 6 and r[6].endswith(".tsv")]      # the hand tries (an in-service try keeps its trace in the self_right event)
     if not rows:
         print("no tries recorded yet")
         return 1

@@ -1006,6 +1006,13 @@ class SerialRobot:
             pass
         return False
 
+    def rearm_after_righting(self) -> None:
+        """The self-righting rolled him onto his belly and the caller cleared the link's fall (the basket goal only, owner 2026-12-07): the falls seen so far no longer end this robot's moves. He lies in rest."""
+        self._fall_base = getattr(self._lk, "fall_count", None)
+        self._link_fall_said = False
+        self.last_fall = None
+        self.posture = "rest"
+
     def _fell(self) -> bool:
         try:
             from ..gait.imu_parse import parse_imu_line

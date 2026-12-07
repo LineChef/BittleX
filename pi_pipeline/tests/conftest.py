@@ -56,6 +56,9 @@ def _isolate_diag_logs(tmp_path, monkeypatch):
     monkeypatch.setenv("G2_SAG_LOG", str(tmp_path / "sag_events.jsonl"))          # the sag and idle-stand logs (gait/sag_log.py) never reach the developer's real files
     monkeypatch.setenv("G2_STAND_EPISODE_LOG", str(tmp_path / "stand_episodes.jsonl"))
     monkeypatch.setenv("G2_FALL_DIR", str(tmp_path / "falls"))                 # a test that makes a fall record (the stand guard's, the throw's, the stand-up's) never writes into the real falls folder
+    monkeypatch.setenv("G2_CLAW_FLIP_DIR", str(tmp_path / "claw_flip"))        # the self-righting's tally and per-fall lines (behavior/self_right.py) never reach the real ~/g2_runs/claw_flip
+    from pi_pipeline.behavior import self_right
+    monkeypatch.setattr(self_right, "START_GRACE_S", 0.0)                       # a goal that ends on a made-up fall does not wait 3 real seconds for a recovery no guard starts (its own tests set it)
 
 
 @pytest.fixture

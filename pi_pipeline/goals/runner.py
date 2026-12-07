@@ -125,6 +125,7 @@ class GoalSession:
         repeating = False                                      # the last attempt did not count (a repeat): the next one takes its place
         decisions_all: list[dict] = []
         ctx = AttemptContext(stop=self.stop, say=self.say, announce=self.announce)
+        attempt_mono = time.monotonic()                        # when the last attempt began: a self-righting started after it belongs to this session
         try:
             self.approach.open()
             i = 0
@@ -157,6 +158,7 @@ class GoalSession:
                 except Exception:  # noqa: BLE001
                     pass
                 wall0 = time.time()
+                attempt_mono = time.monotonic()
                 ctx.last_attempt = i >= g.attempts
                 result = self.approach.run_attempt(settings, ctx)
                 outcome = self.approach.score(result, settings)
@@ -186,8 +188,8 @@ class GoalSession:
                 if outcome.counted:
                     if not (outcome.success and getattr(self.approach, "got_it_announced", False)):      # (the active look already said "Got it." right after the punt)
                         self._speak("Got it." if outcome.success else "Missed.")
-                if outcome.fell or result.ended == "fell":          # (a fall after a successful punt is scored as the punt, but the session still ends)
-                    why = "fell"
+                if (outcome.fell or result.ended == "fell") and not getattr(result, "go_on", False):          # (a fall after a successful punt is scored as the punt, but the session still ends; `go_on`: the approach
+                    why = "fell"                                                                             # recovered from it, the basket goal after a righted self-righting)
                     break
                 if result.ended == "battery":
                     why = "battery"
@@ -209,6 +211,9 @@ class GoalSession:
                 if i < g.attempts or repeating:
                     self.sleep(g.rest_between_s)
         finally:
+            from ..behavior import self_right
+            fell = why == "fell"
+            self_right.wait_until_done(since=attempt_mono if fell else None, start_grace_s=self_right.START_GRACE_S if fell else 0.0)    # a running self-righting finishes before the goal tears down (2026-12-07 round 4 and 5); every goal's end, through this one function
             try:
                 self.approach.close()
             except Exception:  # noqa: BLE001

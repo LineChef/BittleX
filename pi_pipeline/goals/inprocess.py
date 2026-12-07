@@ -220,6 +220,7 @@ def run_goal_inprocess(shared, goal_id: str) -> dict:
     mem_since = memlog.now_str()
     memlog.fast(True)                         # a reading every 10 s while the session runs, with the swapping beside it
     summary: dict = {"goal": goal_id, "why": "error"}
+    session_mono = time.monotonic()
     try:
         clear_fall_latch(shared.link)            # the owner started a new session: a fall latched on the link earlier is cleared
         approach = make(g.approach, shared=shared)
@@ -235,8 +236,11 @@ def run_goal_inprocess(shared, goal_id: str) -> dict:
         except Exception:  # noqa: BLE001
             pass
     finally:
-        shared.exploring.clear()
-        memlog.fast(False)
+        from ..behavior import self_right
+        fell = summary.get("why") == "fell"
+        self_right.wait_until_done(since=session_mono if fell else None, start_grace_s=self_right.START_GRACE_S if fell else 0.0)    # a running self-righting finishes first: the guard
+        shared.exploring.clear()                                                                                                      # stands back in and the speech engine reloads (the
+        memlog.fast(False)                                                                                                            # 14 s stall after every session end) only after it
         try:
             line = memlog.window_summary(mem_since)
             if line:
