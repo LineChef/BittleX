@@ -147,6 +147,18 @@ def flip_once(link, imu, side: str, *, claw_s: float = CLAW_S, rest_after_s: flo
     return {"side": side, "echo": t_echo is not None, "claw_at": round(tc - t0, 3), "rest_at": round(tr - t0, 3)}
 
 
+def _ensure_connected(link, sleep, tries: int = 8) -> None:
+    """The port open before a flip: reconnect it if something closed it (a reader's close once closed the shared port between the two flips, 2026-12-07)."""
+    for _ in range(tries):
+        if getattr(link, "is_connected", True):
+            return
+        try:
+            link.connect()
+        except Exception:  # noqa: BLE001
+            pass
+        sleep(1.0)
+
+
 def _settle(sleep) -> bool:
     sleep(1.5)                                         # a miss that carried him onto his back may still be rocking: read again once he is still
     return True
@@ -182,6 +194,7 @@ def recover(link, imu, *, settle_s: float = SETTLE_S, clock=time.monotonic, slee
                 out["result"] = "not_on_side"
                 return out
             for n in range(1, MAX_TRIES + 1):
+                _ensure_connected(link, sleep)
                 t = flip_once(link, imu, lie["side"], clock=clock, sleep=sleep)
                 sleep(1.5)
                 end = read_lie(imu, clock=clock, sleep=sleep)
@@ -202,8 +215,14 @@ def recover(link, imu, *, settle_s: float = SETTLE_S, clock=time.monotonic, slee
             link.hold_writes(None)
     except Exception as e:  # noqa: BLE001
         log.warning("self-righting failed with an error: %s", e)
-        out["result"] = out["result"] if out["tries"] else "error"
+        out["result"] = "failed" if out["tries"] else "error"
         out["error"] = str(e)[:120]
+        if out["tries"]:                                # he was moved and did not roll: he lies flipped, rest commands stay refused
+            try:
+                last = out["tries"][-1]
+                link.set_lying_on_side(last.get("end_side") or last.get("side") or "unknown")
+            except Exception:  # noqa: BLE001
+                pass
         return out
     finally:
         _report(out)

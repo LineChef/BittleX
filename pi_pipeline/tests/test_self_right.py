@@ -373,3 +373,50 @@ def test_through_the_voice_services_locked_link_the_hold_and_the_side_reach_the_
     assert w.send("krest", read_reply=False, settle=0.0) == "" and w.send("d", read_reply=False, settle=0.0) == "" and lk._ser.out == before
     lk.clear_fall(by="voice")
     assert lk.lying_on_side is None and w.lying_on_side is None
+
+
+# --- 2026-12-07 round 4: the port closed between the two flips -------------------------------------------------------------------
+
+def test_an_error_after_a_try_is_a_failure_with_the_rest_commands_refused():
+    flips = {"n": 0}
+
+    def second_flip_fails(b):
+        if b == b"gb\n":
+            flips["n"] += 1
+        return flips["n"] >= 2                                             # the second flip's first write: the port is not open
+    link = Link(raise_on=second_flip_fails)
+    out, _ = run([RIGHT, RIGHT, RIGHT], link=link)
+    assert out["result"] == "failed" and len(out["tries"]) == 1 and "error" in out
+    assert link.lying_on_side == "right" and link.writes_held_by is None
+
+
+def test_a_closed_port_is_reconnected_before_a_flip():
+    class Closed(Link):
+        is_connected = False
+        connects = 0
+
+        def connect(self):
+            self.connects += 1
+            self.is_connected = self.connects >= 2
+            return self.is_connected
+    link = Closed()
+    out, _ = run([RIGHT, BELLY], link=link)
+    assert link.connects == 2 and out["result"] == "righted"
+
+
+def test_a_feed_consumer_closing_hands_its_stream_back_and_leaves_the_port_open():
+    from pi_pipeline.link.fanout import ImuFanout
+
+    class Port:
+        closed = False
+
+        def poll_imu(self):
+            return ["ICM: 0.00 0.00 10.00 0.0 0.0 0.0"]
+
+        def close(self):
+            self.closed = True
+    port = Port()
+    fan = ImuFanout(port)
+    keep, done = fan.consumer(), fan.consumer()
+    done.close()                                                           # the basket goal's end: it used to close the shared serial port
+    assert not port.closed and len(fan._queues) == 1 and keep.poll_imu()

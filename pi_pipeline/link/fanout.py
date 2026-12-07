@@ -46,5 +46,10 @@ class _Consumer:
             self._q.clear()
         return out
 
+    def close(self) -> None:
+        """A reader that is done hands its stream back. Never the link's own close: that closed the shared serial port at the end of every in-service basket goal (2026-12-07: between the two
+        self-righting flips, so the second could not be sent; the port came back 10 to 15 s later)."""
+        self._fan.release(self)
+
     def __getattr__(self, name):
         return getattr(self._fan._link, name)
