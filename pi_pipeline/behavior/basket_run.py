@@ -1482,39 +1482,48 @@ def _attempt_once(env, rec: dict, holding: bool, say=print, persist=lambda state
     return why, True if why is None else holding
 
 
+START_PICK_TRIES = 2   # round-start pick-up tries (owner 2026-12-07: a bad first pick-up gets one more try; only a second bad one ends the round)
+
+
 def full_round_on() -> bool:
     """G2_BASKET_FULL_ROUND=0 puts the round back to the canned first throw (pick up and throw from where he stands, the tub 16 inches out). On is the default: the owner's rule of 2026-11-29 (the canned throw was far too easy)."""
     return os.environ.get("G2_BASKET_FULL_ROUND", "1") != "0"
 
 
 def start_round(env, rec: dict, say=print, persist=lambda state="running": None) -> str | None:
-    """The first step of a round (owner, 2026-11-29): the puck is right in front of him, so he picks it up, ONE try. None when he holds it (the jaw pictures show it, or nothing contradicts it), else why the round ends: "pick_failed" or "fell". Everything goes in `rec["start"]`
-    and the pick ledger."""
+    """The first step of a round (owner, 2026-11-29): the puck is right in front of him, so he picks it up. A bad pick-up is tried once more (owner, 2026-12-07: only a second bad pick-up ends the round; `START_PICK_TRIES`).
+    None when he holds it (the jaw pictures show it, or nothing contradicts it), else why the round ends: "pick_failed" or "fell". Everything goes in `rec["start"]` and the pick ledger (one row per try)."""
     start = rec.setdefault("start", {})
-    say("round start: picking up the puck in front of him (one try)")
-    pre = pick_before(env, RAction("pick", 0.0, "round start: the puck at the claw tip"), RState())
-    if env.pick() == "fell":
-        log_pick(env, pre, "fell")
-        start["pick"] = {"outcome": "fell"}
-        return "fell"
-    held, source, detail = "held", "unchecked", None
-    try:
-        if hasattr(env, "look"):
-            env.look()
-    except Fell:
-        log_pick(env, pre, "fell")
-        start["pick"] = {"outcome": "fell"}
-        return "fell"
-    if close_align_on() and hasattr(env, "close_reading"):
-        held, source, detail = held_verdict(env)
-    after = basket_ledger.snapshot(env)
-    log_pick(env, pre, "fell" if held == "fell" else basket_ledger.pick_outcome(held != "not_held", held, None), after, None, source, detail)
-    start["pick"] = {"outcome": held, "source": source}
-    persist()
+    held = "held"
+    for attempt in range(1, START_PICK_TRIES + 1):
+        say(f"round start: picking up the puck in front of him (try {attempt} of {START_PICK_TRIES})")
+        pre = pick_before(env, RAction("pick", 0.0, "round start: the puck at the claw tip"), RState())
+        if env.pick() == "fell":
+            log_pick(env, pre, "fell")
+            start["pick"] = {"outcome": "fell"}
+            return "fell"
+        held, source, detail = "held", "unchecked", None
+        try:
+            if hasattr(env, "look"):
+                env.look()
+        except Fell:
+            log_pick(env, pre, "fell")
+            start["pick"] = {"outcome": "fell"}
+            return "fell"
+        if close_align_on() and hasattr(env, "close_reading"):
+            held, source, detail = held_verdict(env)
+        after = basket_ledger.snapshot(env)
+        log_pick(env, pre, "fell" if held == "fell" else basket_ledger.pick_outcome(held != "not_held", held, None), after, None, source, detail)
+        start["pick"] = {"outcome": held, "source": source, "tries": attempt}
+        persist()
+        if held != "not_held":
+            break
+        if attempt < START_PICK_TRIES:
+            say("round start: the puck is not in the claw after the pick: trying once more")
     if held == "fell":
         return "fell"
     if held == "not_held":
-        say("round start: the puck is not in the claw after the pick: the round ends (one try)")
+        say(f"round start: the puck is not in the claw after {START_PICK_TRIES} tries: the round ends")
         return "pick_failed"
     return None
 

@@ -1011,7 +1011,7 @@ def test_a_full_round_picks_up_the_puck_in_front_lines_up_on_the_tub_and_then_th
     assert a["holding"] is False                                                                           # still the round's first shot (a half point), not a follow-up
 
 
-def test_the_round_ends_when_the_one_pick_up_try_leaves_the_puck_on_the_floor(monkeypatch):
+def test_the_round_ends_when_both_pick_up_tries_leave_the_puck_on_the_floor(monkeypatch):
     monkeypatch.setenv("G2_BASKET_FULL_ROUND", "1")
 
     class Miss(Env):
@@ -1023,8 +1023,18 @@ def test_the_round_ends_when_the_one_pick_up_try_leaves_the_puck_on_the_floor(mo
             return b, (P(2.0, 0.0) if self.picks and self.w.moves else None)
     env = Miss([ok()])
     r = br.run_sequence(env, say=lambda s: None)
-    assert r["outcome"] == "pick_failed" and env.picks == 1 and env.thrown == []                         # one try, no throw
+    assert r["outcome"] == "pick_failed" and env.picks == 2 and env.thrown == []                         # two tries, no throw
     assert r["attempts"][0]["start"]["pick"]["outcome"] == "not_held"
+
+
+def test_a_bad_first_pick_up_gets_one_more_try_and_a_good_second_goes_on(monkeypatch):
+    monkeypatch.setenv("G2_BASKET_FULL_ROUND", "1")
+    verdicts = iter(["not_held", "held"])
+    monkeypatch.setattr(br, "held_verdict", lambda env: (next(verdicts), "floor", None))
+    env = Env([ok()], puck_after=["in"], basket_start=(bl.TARGET_IN + 1.0, 0.0))
+    env.close_reading = lambda: None
+    r = br.run_sequence(env, say=lambda s: None)
+    assert env.picks == 2 and r["attempts"][0]["start"]["pick"]["outcome"] == "held" and r["attempts"][0]["start"]["pick"]["tries"] == 2
 
 
 def test_a_tub_that_cannot_be_reached_in_four_attempts_still_gets_the_shot_with_the_switch_on(monkeypatch):
