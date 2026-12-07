@@ -607,7 +607,7 @@ g2verdict() {
   local rest; rest="$(printf ' %q' "$@")"
   ssh "$G2_PI" "cd ~/bittleX && PYTHONPATH=. pi_pipeline/.venv/bin/python -m pi_pipeline.behavior.basket_verdicts$rest"
 }
-# g2ledger [--since "YYYY-MM-DD HH:MM"]  -- the basket run's ledgers on the Pi, read-only: every move (forward, back-up, turn) with what it really did by the puck or the tub in the pictures before and after it, grouped by kind and ask, and every pick-up with the close reading before it, the body tilt, the outcome and your verdict (g2verdict). Files: ~/g2_runs/basket_run/move_effects.jsonl and picks.jsonl.
+# g2ledger [--since "YYYY-MM-DD HH:MM"]  -- the basket run's ledgers on the Pi, read-only: every move (forward, back-up, turn) with what it really did by the puck or the tub in the pictures before and after it, grouped by kind and ask, and every pick-up with the close reading before it, the body tilt, the outcome and your verdict (g2verdict), then the make/miss agreement: each of your make or miss verdicts joined to the throw it follows (the latest one sent in the 5 minutes before it, from the goal or a standalone g2basketrun), agree/disagree counts against G2's own call for your makes and your misses, every disagreement (attempt, throw time, G2's call, yours) and the verdicts that never joined. Files: ~/g2_runs/basket_run/move_effects.jsonl, picks.jsonl and the run logs (*_basket_run.json, *_basket_goal.json).
 g2ledger() {
   : "${G2_PI:?set G2_PI to user@host of the Pi}"
   local rest; rest="$(printf ' %q' "$@")"

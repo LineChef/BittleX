@@ -4,6 +4,8 @@
   the body's pitch and roll range during the move, and the puck, close and tub readings in the picture before and the picture after. `effect()` turns a line into forward inches, sideways inches and bearing change (the step calibration's own measure).
 - `picks.jsonl`: one line per pick-up: the close and floor readings before it, the last walk asked, the body tilt when the pick was sent, and the outcome (held in the jaw, beside him, still in front, or fell), with the readings after.
 - The owner's verdicts (`basket_verdicts.py`) are joined to the pick or attempt they follow by `summary`.
+- The make/miss agreement (`agreement_lines`): every make or miss verdict joined to the throw it follows (`join_throw_verdicts`, the goal learner's own rule) and set against G2's own call after that throw. The throws come from the goal
+  journal AND the basket run logs (`all_throws`): the learner's join (`throw_lines`) only knows the verdicts it applied, so the standalone runs (the shot-distance series, `g2basketrun`) never joined there.
 
 Never raises: a full disk or a bad reading must not stop a run. `G2_BASKET_LEDGER_DIR` moves the files (the tests point it at a temp folder); "off" writes nothing.
 
@@ -191,6 +193,116 @@ def basket_verdicts_throw() -> tuple:
     return basket_verdicts.THROW_VERDICTS
 
 
+def g2_call(code) -> str | None:
+    """G2's own make/miss call from an after-throw code (`goals/basket_outcome`): "make", "miss" (missed and its long/short/left/right forms), or None (no look, not seen, no basket, a fall)."""
+    code = str(code or "")
+    return "make" if code == "made" else "miss" if code.startswith("missed") else None
+
+
+def _rec_throw(rec: dict, ident: str, source: str) -> dict | None:
+    from ..goals.owner_verdict import throw_time
+    if not isinstance(rec, dict) or not rec.get("throw"):
+        return None
+    t = throw_time({"rec": rec})
+    if t is None:
+        return None
+    code = (rec.get("after") or {}).get("code")
+    return {"t": float(t), "id": ident, "time": time.strftime("%Y-%m-%d %H:%M:%S", time.localtime(t)), "code": code, "call": g2_call(code), "source": source}
+
+
+def all_throws(journal_rows: list, run_logs: list) -> list:
+    """Every throw G2 sent, oldest first: the goal's attempts in the journal (id "#number") and the attempts in the basket run logs (`*_basket_run.json`, `*_basket_goal.json`: the standalone runs and the
+    shot-distance series, which never reach the journal), each once. `run_logs`: (file name, parsed log) pairs."""
+    out: list = []
+    for r in journal_rows:
+        if r.get("kind") != "attempt" or r.get("goal") != "basket":
+            continue
+        num = r.get("number")
+        got = _rec_throw((r.get("extra") or {}).get("rec") or {}, f"#{num}" if num is not None else f"{r.get('session')}/{r.get('index')} (not counted)", "goal")
+        if got is not None:
+            out.append(got)
+    seen = [x["t"] for x in out]
+    for name, log in run_logs:
+        stem = os.path.basename(name).split("_basket_")[0]
+        for rec in (log or {}).get("attempts") or []:
+            got = _rec_throw(rec, f"{stem} attempt {rec.get('attempt')}", "run")
+            if got is not None and not any(abs(got["t"] - s) <= 2.0 for s in seen):
+                out.append(got)
+                seen.append(got["t"])
+    return sorted(out, key=lambda x: x["t"])
+
+
+def join_throw_verdicts(throws: list, verdicts: list) -> tuple:
+    """(joined, unjoined, superseded): each make/miss verdict goes to the latest throw sent before it, within the learner's own window (`goals/owner_verdict.GRACE_S`, the same rule), and a later verdict for the same
+    throw replaces the earlier one (`superseded` counts those). `joined`: [(throw, verdict)] oldest first; `unjoined`: the verdicts with no throw in the window before them."""
+    from ..goals.owner_verdict import GRACE_S
+    by_throw: dict = {}
+    unjoined, superseded = [], 0
+    for v in sorted((v for v in verdicts if v.get("verdict") in basket_verdicts_throw()), key=lambda v: float(v.get("t", 0.0))):
+        vt = float(v.get("t", 0.0))
+        before = [th for th in throws if th["t"] - 1.0 <= vt <= th["t"] + GRACE_S]
+        if not before:
+            unjoined.append(v)
+            continue
+        th = max(before, key=lambda x: x["t"])
+        superseded += 1 if id(th) in by_throw else 0
+        by_throw[id(th)] = (th, v)
+    return sorted(by_throw.values(), key=lambda p: p[0]["t"]), unjoined, superseded
+
+
+def agreement(joined: list) -> dict:
+    """Per owner verdict ("make", "miss"): how often G2's own call agreed, disagreed, or there was none; plus the disagreements as (throw, verdict)."""
+    out = {k: {"agree": 0, "disagree": 0, "no_call": 0} for k in basket_verdicts_throw()}
+    wrong = []
+    for th, v in joined:
+        c = out[v["verdict"]]
+        if th["call"] is None:
+            c["no_call"] += 1
+        elif th["call"] == v["verdict"]:
+            c["agree"] += 1
+        else:
+            c["disagree"] += 1
+            wrong.append((th, v))
+    return {"counts": out, "disagreements": wrong}
+
+
+def agreement_lines(throws: list, verdicts: list) -> list:
+    """The make/miss agreement summary as printed lines."""
+    joined, unjoined, superseded = join_throw_verdicts(throws, verdicts)
+    a = agreement(joined)
+    n = sum(1 for v in verdicts if v.get("verdict") in basket_verdicts_throw())
+    out = [f"make/miss agreement (your verdicts against G2's own call after the throw): {n} verdicts, {len(joined)} joined to a throw, {len(unjoined)} never joined" + (f", {superseded} replaced by a later verdict for the same throw" if superseded else "")]
+    for k, word in (("make", "makes"), ("miss", "misses")):
+        c = a["counts"][k]
+        out.append(f"  your {word}: {c['agree'] + c['disagree'] + c['no_call']}: G2 agreed {c['agree']}, disagreed {c['disagree']}, made no call {c['no_call']}")
+    if a["disagreements"]:
+        out.append("  disagreements:")
+        out += [f"    {th['id']} thrown {th['time']}: G2 {th['call']} ({th['code']}), you {v['verdict']}" for th, v in a["disagreements"]]
+    if unjoined:
+        out.append("  never joined (no throw sent in the 5 minutes before the verdict):")
+        out += [f"    {v.get('time')} {v.get('verdict')}" + (f" ({v['note']})" if v.get("note") else "") for v in unjoined]
+    return out
+
+
+def read_run_logs(since: str | None = None) -> list:
+    """(file name, parsed log) of every basket run and basket goal log in the ledger folder, optionally from `since` ("YYYY-MM-DD HH:MM") on by the file name's stamp."""
+    import glob
+    d = ledger_dir()
+    if d is None:
+        return []
+    out = []
+    stamp = None if since is None else since.replace("-", "").replace(" ", "_").replace(":", "")
+    for p in sorted(glob.glob(os.path.join(d, "*_basket_run.json")) + glob.glob(os.path.join(d, "*_basket_goal.json"))):
+        if stamp is not None and os.path.basename(p)[:len(stamp)] < stamp:
+            continue
+        try:
+            with open(p) as f:
+                out.append((p, json.load(f)))
+        except (OSError, ValueError):
+            continue
+    return out
+
+
 def main(argv: list | None = None) -> None:
     import argparse
     from . import basket_verdicts
@@ -216,12 +328,15 @@ def main(argv: list | None = None) -> None:
 
     try:
         from ..goals.journal import Journal
-        lines = throw_lines(Journal().read(), verdicts)
+        rows = Journal().read()
     except Exception:  # noqa: BLE001
-        lines = []
+        rows = []
+    lines = throw_lines(rows, verdicts)
     if lines:
-        print("throws (your make/miss verdicts):")
+        print("throws (your make/miss verdicts, as the goal learner took them):")
         print("\n".join(lines))
+    if any(v.get("verdict") in basket_verdicts_throw() for v in verdicts):
+        print("\n".join(agreement_lines(all_throws(rows, read_run_logs(a.since)), verdicts)))
 
 
 if __name__ == "__main__":

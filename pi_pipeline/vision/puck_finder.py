@@ -386,10 +386,10 @@ def find_puck_in_tub_array(rgb: np.ndarray, basket) -> PuckInTub | None:
         cx, cy = float(xs.mean()), float(ys.mean())
         if not in_footprint(basket, cx, cy):
             continue
-        if (cy - float(basket.rim_row)) / max(float(basket.base_row) - float(basket.rim_row), 1.0) < INSIDE_MIN_DEPTH:
-            continue                                                       # right under the rim: the far wall and the baseboard through the clear plastic (2026-11-29 run 2: a 3 by 6 px speck 22 percent of the way down was read as a puck inside the empty tub twice, the same place both times, and called a make)
         bw, bh = int(xs.max() - xs.min() + 1), int(ys.max() - ys.min() + 1)
         tape = float(getattr(basket, "width_px", 0) or 0)
+        if not deep_enough((cy - float(basket.rim_row)) / max(float(basket.base_row) - float(basket.rim_row), 1.0), tape, bw):
+            continue                                                       # right under the rim: the far wall and the baseboard through the clear plastic (2026-11-29 run 2: a 3 by 6 px speck 22 percent of the way down was read as a puck inside the empty tub twice, the same place both times, and called a make)
         if min(bw, bh) < INSIDE_MIN_SIDE_PX or not INSIDE_ASPECT[0] <= bw / bh <= INSIDE_ASPECT[1]:
             continue                                                       # a sliver: not a puck
         if tape > 0 and not INSIDE_WIDTH_RATIO[0] <= bw / tape <= INSIDE_WIDTH_RATIO[1]:
@@ -415,6 +415,18 @@ INSIDE_GREEN_SAT, INSIDE_GREEN_MIN_PX = 0.10, 20     # the green pass inside the
 # 183 px and 52 to 82 percent of the way down. So a blob needs INSIDE_GREEN_AREA_K times the tape's width squared in pixels (about 80 at 8 inches) and its centre INSIDE_GREEN_MIN_DEPTH of the way down.
 INSIDE_GREEN_AREA_K, INSIDE_GREEN_MIN_DEPTH = 0.02, 0.35
 INSIDE_MIN_DEPTH = 0.35      # every blob read as a puck inside the tub is at least this far (of the way from the rim to the base) down: the 11 real ones in the 2026-11-26 and 2026-11-29 calibration pictures sit at 0.52 to 0.87, the 5 false ones of the 2026-11-29 runs at 0.22 to 0.27
+# Close up (2026-12-07 round 3): with the tub within about 5 inches (its band INSIDE_NEAR_BAND_PX wide or wider) the camera looks down into it, so a puck lying at the back of the tub's floor sits higher, nearer the rim: the real puck read 0.33 to 0.34 of the
+# way down in three pictures at 4.6 inches (the band 99 to 100 px, the rim row read right at the band's lower edge) and the make was called a miss. There a blob INSIDE_MIN_DEPTH_NEAR down counts when it is puck-sized, at least
+# INSIDE_NEAR_MIN_WIDTH_RATIO of the band's width (that puck 0.23). Checked on every saved run picture: the other blobs this deep in a band this wide were glare in an empty tub, 0.05 to 0.06 of the width (0.27 and 0.33 down), or a
+# misread tub at 0.26 down and 0.14 wide; in narrower bands (the tub 6 to 18 inches) blobs 0.29 to 0.33 down and 0.2 wide were all clutter behind an empty tub, so the gate stays there.
+INSIDE_NEAR_BAND_PX, INSIDE_MIN_DEPTH_NEAR, INSIDE_NEAR_MIN_WIDTH_RATIO = 90, 0.30, 0.15
+
+
+def deep_enough(depth: float, tape: float, bw: int) -> bool:
+    """Is a blob `depth` of the way from the rim to the base far enough down to be a puck inside the tub (INSIDE_MIN_DEPTH; close up INSIDE_MIN_DEPTH_NEAR for a puck-sized blob)?"""
+    if depth >= INSIDE_MIN_DEPTH:
+        return True
+    return tape >= INSIDE_NEAR_BAND_PX and depth >= INSIDE_MIN_DEPTH_NEAR and bw >= INSIDE_NEAR_MIN_WIDTH_RATIO * tape
 
 
 def _green_in_tub(rgb: np.ndarray, basket, win: np.ndarray):

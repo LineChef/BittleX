@@ -36,7 +36,7 @@ Most used
 - `g2basketrun --look-only`: one claw look, what each picture read (test tool)
 - `g2throws summary`: the throw tally on the Mac, per script and grip
 - `g2verdict held`: your verdict on the last pick-up or throw (beside, pushed, make, miss)
-- `g2ledger`: what each basket move and pick-up really did, with your verdicts
+- `g2ledger`: basket moves, pick-ups, verdicts and G2's make/miss agreement
 - `g2basketrun --pick-test --placed 1`: one pick-up reach trial, the puck placed by hand
 - `g2basketrun --step-cal --turns-only`: measure the small turns, the puck 15 in ahead
 - `g2basketrun --step-cal --back-only`: which back-up gait goes straight back, the puck 15 in ahead

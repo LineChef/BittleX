@@ -1201,6 +1201,7 @@ def search_sign_from_hint(env) -> int:
 
 
 AGREE_X, AGREE_Y = 0.15, 0.25          # two pictures agree on a puck inside the tub when it sits within this fraction of the tape's width of the same spot (sideways, up and down)
+QUICK_READS_KEEP = 40                  # quick pictures' readings kept for the confirm (a walk-up takes 3 to 15)
 
 
 def tub_puck_agrees(a, b) -> bool:
@@ -1216,6 +1217,17 @@ def tub_puck_agrees(a, b) -> bool:
         return (tp.x - (bk.left + bk.right) / 2.0) / w, (tp.y - bk.rim_row) / w
     ra, rb = rel(a), rel(b)
     return ra is not None and rb is not None and abs(ra[0] - rb[0]) <= AGREE_X and abs(ra[1] - rb[1]) <= AGREE_Y
+
+
+def walkup_make(reads: list):
+    """The confirm walk-up's pictures (oldest first, each (tub, floor puck, puck inside)): the latest two that both read a puck inside the tub in the same place (`tub_puck_agrees`), as (earlier, later), or None. ANY two pictures of the
+    walk-up count, not only its last two (2026-12-07 round 3: quick09, 10 and 12 read the puck inside on the way in, the last picture at 4.6 inches did not, and the make was called a miss); one picture alone is still not a make (owner, 2026-11-25)."""
+    ins = [r for r in reads if r is not None and r[0] is not None and r[2] is not None]
+    for j in range(len(ins) - 1, 0, -1):
+        for i in range(j - 1, -1, -1):
+            if tub_puck_agrees(ins[i], ins[j]):
+                return ins[i], ins[j]
+    return None
 
 
 def _say_searching(announce, text: str) -> None:
@@ -1292,6 +1304,9 @@ def confirm_throw(env, rec: dict, say=print, persist=lambda state="running": Non
         return reading
     try:
         n0 = getattr(env, "quick_count", 0)
+        env.confirm_source = None
+        if quick:
+            env.walkup_from = n0                                                 # every picture of the walk-up counts toward the make (`walkup_make`)
         lu = bl.lineup(walk_look, env.mover, say=say, target_in=bl.CONFIRM_READING_IN, dist_tol=bl.CONFIRM_TOL_IN, align_tol=bl.CONFIRM_ALIGN_TOL_DEG, first=first, announce=announce, attempt_cap=None)      # the walk-up before the look into the tub has no cap: the 4 attempts are the shot's line-up (owner, 2026-11-29)
         if lu["outcome"] == "aligned" and quick and getattr(env, "quick_count", 0) == n0:
             walk_look()                                                          # he was already in place on the first reading: the confirm picture is taken now
@@ -1324,7 +1339,8 @@ def confirm_throw(env, rec: dict, say=print, persist=lambda state="running": Non
     code, words = classify_after(basket, floor, tub, confirm=True)
     rec["confirm"]["look"] = {"mode": look_mode, "code": code, "words": words, "tub": None if basket is None else (round(basket.claw_in, 1), round(basket.bearing_deg, 1), basket.width_px),
                               "floor_puck": None if floor is None else (round(floor.claw_in, 1), round(floor.bearing_deg, 1)),
-                              "tub_puck": None if tub is None else (round(tub.x), round(tub.y), tub.count), "floor_dropped": getattr(env, "confirm_floor_dropped", None)}   # both reads together; a floor read dropped for want of a second picture is kept here
+                              "tub_puck": None if tub is None else (round(tub.x), round(tub.y), tub.count), "floor_dropped": getattr(env, "confirm_floor_dropped", None),
+                              "source": getattr(env, "confirm_source", None)}   # both reads together; a floor read dropped for want of a second picture is kept here; source "walk-up pictures" when two earlier walk-up pictures made it
     rec["after"]["first_look"] = {k: rec["after"].get(k) for k in ("code", "words", "puck", "basket")}
     rec["after"].update({"code": code, "words": words, "puck": rec["confirm"]["look"]["floor_puck"], "basket": None if basket is None else (round(basket.claw_in, 1), round(basket.bearing_deg, 1))})
     say(f"confirm: {code}: {words}" + ("" if basket is None else f" (the tub read {basket.claw_in:.1f} in away; the walk-up aims for {bl.CONFIRM_READING_IN:.0f} in, 7 to 13 accepted)"))
@@ -1641,6 +1657,8 @@ class RealEnv:
         self.last_walkup = None
         self.last_quick, self.last_quick_failed = None, False
         self.quick_hist: list = []                                       # the last few quick pictures' readings: the confirm needs two that agree
+        self.quick_reads: list = []                                      # (picture number, reading) of the last QUICK_READS_KEEP quick pictures
+        self.walkup_from = None                                          # the picture count when the confirm walk-up began (`confirm_throw`)
         try:
             looker._cam._timeout_s = QUICK_PICTURE_TIMEOUT_S              # a stalled camera ends a look in a few seconds, not eight a request
         except Exception:  # noqa: BLE001
@@ -1854,6 +1872,7 @@ class RealEnv:
         self.last_quick = (basket, puck, tub_puck)                       # what the confirm step reads when this was its picture (`quick_confirm`)
         self.quick_hist = (getattr(self, "quick_hist", []) + [self.last_quick])[-3:]
         n = len(self.quick_log) + 1
+        self.quick_reads = (getattr(self, "quick_reads", []) + [(n, self.last_quick)])[-QUICK_READS_KEEP:]     # numbered: the confirm reads the walk-up's pictures (`walkup_reads`)
         # (the second copy of every quick picture under quick/<run>/qNN.jpg is no longer written: save_picture below keeps the same picture with its readings, 2026-12-05, 31 MB of duplicates on the Pi)
         self.last_walkup = None if basket is None else (round(basket.claw_in, 1), round(basket.width_px))
         save_picture(getattr(self, "run_stamp", "run"), getattr(self, "attempt", 0), f"quick{n:02d}", jpeg, basket, puck, tub_puck, {"by": by, "look_s": self.last_look_s, "circle": getattr(self, "circle_note", None), **diag})
@@ -1874,11 +1893,25 @@ class RealEnv:
         self.confirm_floor_dropped = None if read[1] is None or out[1] is not None else (round(read[1].claw_in, 1), round(read[1].bearing_deg, 1))
         return out
 
+    def walkup_reads(self) -> list:
+        """The readings of the quick pictures taken since the confirm walk-up began (`walkup_from`, set by `confirm_throw`), oldest first; [] when no walk-up was marked."""
+        start = getattr(self, "walkup_from", None)
+        if start is None:
+            return []
+        return [r for n, r in getattr(self, "quick_reads", []) if n > start]
+
     def quick_confirm(self):
-        """The confirm step's reading from the last quick picture (claw down, taken at the end of the walk-up): (tub, puck on the floor, puck inside the tub), read when the picture was taken, so nothing waits."""
+        """The confirm step's reading from the last quick picture (claw down, taken at the end of the walk-up): (tub, puck on the floor, puck inside the tub), read when the picture was taken, so nothing waits. Two pictures of the walk-up
+        that read the puck inside in the same place are a make even when the last picture does not see it (`walkup_make`), unless the last picture reads a puck on the floor that counts (`basket_outcome.floor_counts`)."""
         cur = self.last_quick if self.last_quick is not None else (None, None, None)
+        walk = self.walkup_reads()
+        self.confirm_source = None
         if cur[2] is None:
-            earlier = any(v.get("inside") for v in (getattr(self, "look_readings", None) or {}).values())     # the after-throw looks of this attempt read a puck inside the tub (2026-12-05, run 11: 56 and 60 px, then the confirm picture at 12.1 in read none and the throw was called a miss)
+            pair = walkup_make(walk)
+            if pair is not None and cur[0] is not None and not bo.floor_counts(cur[1]):
+                self.confirm_source = "walk-up pictures"
+                return self._note_floor(pair[1], floor_read_needs_two(*pair))
+            earlier = any(v.get("inside") for v in (getattr(self, "look_readings", None) or {}).values()) or any(r is not None and r[2] is not None for r in walk)    # the after-throw looks of this attempt, or one walk-up picture, read a puck inside the tub (2026-12-05, run 11: 56 and 60 px, then the confirm picture at 12.1 in read none and the throw was called a miss)
             if earlier and cur[0] is not None:
                 self._quick("width")                                      # one more close picture before "missed"
                 again = self.last_quick
@@ -1888,6 +1921,10 @@ class RealEnv:
         hist = getattr(self, "quick_hist", [])
         if len(hist) >= 2 and tub_puck_agrees(hist[-2], cur):            # the walk-up's last two pictures both show it in the same place
             return self._note_floor(cur, floor_read_needs_two(hist[-2], cur))
+        pair = walkup_make(walk)
+        if pair is not None:                                              # two pictures earlier in the walk-up agree: no extra picture
+            self.confirm_source = "walk-up pictures"
+            return self._note_floor(pair[1], floor_read_needs_two(*pair))
         self._quick("width")                                              # one more picture: a puck in the tub stays put, a glint or a stale frame does not
         again = self.last_quick
         if again is not None and tub_puck_agrees(cur, again):

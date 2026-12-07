@@ -183,7 +183,7 @@ def next_action(reading, st: LineupState, target_in: float | None = None, dist_t
         return Action("pivot", _pivot_for(b), "re-align after the back-up before walking forward") if abs(b) >= PIVOT_MIN_DEG else Action("nudge", b, "re-align after the back-up before walking forward")
     if d - target_in > dist_tol:
         cap = FAR_STEP_MAX_IN if d > FAR_IN else FWD_STEP_MAX_IN
-        step = min(cap, d - target_in, d - BUFFER_IN - CLOSE_MARGIN_IN)                   # never ends inside the buffer
+        step = min(cap, d - target_in if abs(b) > align_tol else max(d - target_in, MIN_STEP_IN), d - BUFFER_IN - CLOSE_MARGIN_IN)   # never ends inside the buffer. Facing the tub, a reading past the far side by less than MIN_STEP_IN still gets the shortest walk (MIN_STEP_IN, about 0.4 s): it used to count as aligned, so with the pinned 0.5 inch tolerance 20 of 41 shots since 2026-12-02 were thrown from 17.5 to 17.7, outside the owner's 16.0 to 17.0 window (2026-12-07). Not facing it, the small turn below comes first, as before: a timed turn creeps him 1 to 2 inches nearer (median 1.2 over 98 logged turns), about what that excess needs
         if step >= MIN_STEP_IN:
             st.bump()
             st.backed = False

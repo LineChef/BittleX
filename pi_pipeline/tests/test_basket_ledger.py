@@ -243,3 +243,40 @@ def test_a_saturated_speck_right_under_the_rim_is_not_a_puck_inside_but_the_same
     assert pf.find_puck_in_tub_array(speck, tub) is None
     low = _tub_picture((120, 108), size=(8, 6), puck_rgb=(200, 90, 60))                     # 68 percent of the way down
     assert pf.find_puck_in_tub_array(low, tub) is not None
+
+
+def test_the_make_miss_agreement_joins_every_throw_verdict_to_g2s_own_call():
+    """g2ledger's agreement summary: each make/miss verdict goes to the latest throw sent before it (within the learner's 5 minutes), from the goal journal or a standalone run log (the learner never sees those), and is set against G2's own call after that throw."""
+    def rec(t, code):
+        return {"attempt": 1, "throw": {"sent_at": t}, "after": {"code": code} if code else {}}
+    journal = [{"kind": "attempt", "goal": "basket", "number": 117, "extra": {"rec": rec(1000.0, "missed_right")}},
+               {"kind": "attempt", "goal": "basket", "number": 118, "extra": {"rec": rec(2000.0, "made")}},
+               {"kind": "attempt", "goal": "basket", "number": 119, "extra": {"rec": rec(3000.0, "missed")}},
+               {"kind": "attempt", "goal": "basket", "number": 120, "extra": {"rec": {"attempt": 1}}},           # no throw: not a throw
+               {"kind": "attempt", "goal": "walls", "number": 5, "extra": {"rec": rec(3500.0, "made")}}]
+    logs = [("/x/20261202_150000_basket_run.json", {"attempts": [rec(4000.0, None)]}),                         # the shot-distance series: no look, no call
+            ("/x/20261205_101136_basket_goal.json", {"attempts": [rec(1000.5, "missed_right")]})]              # the goal's own log of #117: counted once
+    throws = led.all_throws(journal, logs)
+    assert [t["id"] for t in throws] == ["#117", "#118", "#119", "20261202_150000 attempt 1"]
+    verdicts = [{"t": 1060.0, "time": "a", "verdict": "miss"}, {"t": 1090.0, "time": "b", "verdict": "make"},   # a second verdict for #117 replaces the first
+                {"t": 2050.0, "time": "c", "verdict": "make"}, {"t": 3100.0, "time": "d", "verdict": "miss"},
+                {"t": 4030.0, "time": "e", "verdict": "make"}, {"t": 9000.0, "time": "f", "verdict": "miss"},      # no throw in the 5 minutes before f
+                {"t": 2060.0, "time": "g", "verdict": "held"}]                                                      # a pick verdict: not a throw verdict
+    joined, unjoined, superseded = led.join_throw_verdicts(throws, verdicts)
+    assert len(joined) == 4 and [v["time"] for v in unjoined] == ["f"] and superseded == 1
+    a = led.agreement(joined)
+    assert a["counts"]["make"] == {"agree": 1, "disagree": 1, "no_call": 1} and a["counts"]["miss"] == {"agree": 1, "disagree": 0, "no_call": 0}
+    assert [(t["id"], v["verdict"]) for t, v in a["disagreements"]] == [("#117", "make")]
+    out = "\n".join(led.agreement_lines(throws, verdicts))
+    assert "6 verdicts, 4 joined to a throw, 1 never joined, 1 replaced" in out and "#117 thrown" in out and "G2 miss (missed_right), you make" in out
+    assert led.g2_call("missed_long") == "miss" and led.g2_call("made") == "make" and led.g2_call("not_seen") is None and led.g2_call(None) is None
+
+
+def test_the_run_logs_are_read_from_the_ledger_folder():
+    d = led.ledger_dir()
+    os.makedirs(d, exist_ok=True)
+    for name in ("20261202_150000_basket_run.json", "20261207_090000_basket_goal.json", "20261207_090000_other.json"):
+        with open(os.path.join(d, name), "w") as f:
+            json.dump({"attempts": []}, f)
+    assert sorted(os.path.basename(p) for p, _ in led.read_run_logs()) == ["20261202_150000_basket_run.json", "20261207_090000_basket_goal.json"]
+    assert [os.path.basename(p) for p, _ in led.read_run_logs("2026-12-05 00:00")] == ["20261207_090000_basket_goal.json"]

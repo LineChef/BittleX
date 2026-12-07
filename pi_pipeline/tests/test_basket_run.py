@@ -1296,6 +1296,59 @@ def test_a_confirm_picture_with_no_puck_inside_takes_one_more_when_the_after_thr
     assert env.quick_confirm() is cur and not taken                                                    # the earlier looks read none: no extra picture
 
 
+def test_any_two_walk_up_pictures_that_agree_on_a_puck_inside_are_a_make():
+    """2026-12-07 round 3: quick09, 10 and 12 of the confirm walk-up read the puck inside, the last picture (4.6 in) did not, and the make was called a miss. Any two walk-up pictures that agree are a make; one alone is not."""
+    from types import SimpleNamespace as NS
+    inside = (_bk(), None, _tp(120.0, 116.0))
+    same = (_bk(), None, _tp(122.0, 117.0))
+    empty = (_bk(), None, None)
+    elsewhere = (_bk(), None, _tp(160.0, 116.0))
+    assert br.walkup_make([inside, empty, same, empty]) == (inside, same)
+    assert br.walkup_make([inside, empty, elsewhere, empty]) is None and br.walkup_make([inside]) is None and br.walkup_make([]) is None
+
+    env = br.RealEnv.__new__(br.RealEnv)
+    env.quick_reads = [(1, inside), (2, inside), (3, same), (4, empty), (5, empty)]
+    env.walkup_from = 2                                                                                 # pictures 3 to 5 are the walk-up's: picture 2 is not
+    env.last_quick, env.quick_hist, env.look_readings = empty, [empty, empty], {}
+    taken = []
+    env._quick = lambda by: (taken.append(by), setattr(env, "last_quick", empty))[0]
+    b, f, t = env.quick_confirm()
+    assert t is None and taken == ["width"]                                                             # one walk-up picture read it: one more picture, which reads nothing: a miss
+    env.quick_reads.append((6, inside))
+    env.last_quick, taken[:] = empty, []
+    b, f, t = env.quick_confirm()
+    assert t is not None and not taken and env.confirm_source == "walk-up pictures"                     # pictures 3 and 6 agree: a make, no extra picture
+    assert br.classify_after(b, f, t, confirm=True)[0] == "made"
+    env.last_quick = (_bk(), NS(claw_in=11.0, bearing_deg=5.0, width_px=12, height_px=10), None)          # the last picture reads a real puck on the floor: not a make
+    assert env.quick_confirm()[2] is None
+    env.last_quick = (_bk(), NS(claw_in=11.8, bearing_deg=20.0, width_px=5, height_px=2), None)           # a 5 by 2 speck does not stop it
+    assert env.quick_confirm()[2] is not None
+    env.walkup_from = None                                                                               # no walk-up marked (the claw-up look, older envs): as before
+    env.last_quick, env.look_readings = empty, {}
+    assert env.quick_confirm() is empty
+
+
+def test_a_tiny_floor_read_never_outranks_a_puck_inside_in_the_confirm_picture():
+    from types import SimpleNamespace as NS
+    from pi_pipeline.goals import basket_outcome as bo
+    tub, inside = _bk(), _tp(120.0, 116.0)
+    speck, puck = NS(claw_in=11.8, bearing_deg=20.3, width_px=5, height_px=2), NS(claw_in=11.0, bearing_deg=-6.0, width_px=18, height_px=10)
+    assert bo.classify_throw(tub, speck, inside, confirm=True)[0] == bo.MADE                            # 2026-12-05 #117, quick27
+    assert bo.classify_throw(tub, puck, inside, confirm=True)[0] == bo.MISSED                           # a real puck on the floor beside it: outside, seen through the wall
+    assert bo.classify_throw(tub, speck, None, confirm=True)[0] == bo.MISSED                            # nothing inside: the floor read stands
+    assert bo.classify_throw(tub, speck, inside)[0] == bo.MISSED                                        # the far look after the throw keeps the old rule
+    assert not bo.floor_counts(None) and not bo.floor_counts(speck) and bo.floor_counts(puck)
+
+
+def test_close_up_a_puck_sized_blob_a_third_of_the_way_down_is_inside():
+    """2026-12-07 round 3: at 4.6 inches (band 99 px) the real puck sat 0.33 of the way from the rim to the base; INSIDE_MIN_DEPTH (0.35) refused it."""
+    from pi_pipeline.vision import puck_finder as pf
+    assert pf.deep_enough(0.36, 60, 5) and not pf.deep_enough(0.33, 60, 14)                           # the tub 6 to 18 inches out: the gate stands (clutter behind an empty tub read 0.29 to 0.33)
+    assert pf.deep_enough(0.33, 99, 23)                                                                  # close up, puck-sized: inside
+    assert not pf.deep_enough(0.33, 128, 6)                                                              # close up, a glint 0.05 of the band: not
+    assert not pf.deep_enough(0.27, 99, 23)                                                              # close up but right under the rim: not
+
+
 def test_the_throw_record_lists_the_stand_holds_of_the_stand_before_it():
     """Owner approved 2026-12-06 (STATUS 23): the time of every stand hold sent in the stand before a throw is logged, to compare with the throw falls. An env whose link cannot say gives None."""
     class Lk:
