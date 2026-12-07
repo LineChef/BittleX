@@ -261,6 +261,9 @@ class SerialLink:
             except Exception:  # noqa: BLE001
                 pass
             return ""
+        if self.writes_held_by:
+            log.info("not sent while %s runs: %r", self.writes_held_by, command.strip()[:30])     # any byte stops the running flip (behavior/self_right.py)
+            return ""
         if self._refused_after_fall(command):
             return ""
         if not self.is_connected and not (self._auto_reconnect and self.connect()):
@@ -364,6 +367,9 @@ class SerialLink:
         if self.fall_latched_at is None:
             return False
         c = command.strip()
+        if self.lying_on_side and c in ("d", "krest"):
+            log.warning("refusing %r: G2 lies on his %s side after the self-righting failed; a rest command makes the board stand him up by itself", c, self.lying_on_side)
+            return True
         if c in _AFTER_FALL_OK or c[:1] in ("b", "X") or (c[:1] == "g" and c != "gB"):
             return False
         since = round(time.monotonic() - self.fall_latched_at, 1)
@@ -382,6 +388,8 @@ class SerialLink:
     _query_t: float | None = None                 # when the last `?` went out (its banner names the board, like the start-up does)
     _boot_gb_pending = False                      # a start-up was seen while nothing could be written: the `gb` goes out when the eased move ends
     _eased_playing = False                        # an eased K skill is playing: nothing may be written (see _play_eased)
+    writes_held_by: str | None = None             # the self-righting flip plays (behavior/self_right.py): send() writes nothing, any byte would stop it
+    lying_on_side: str | None = None              # the self-righting failed and he lies on this side: rest commands are refused until clear_fall
     boot_count = 0                                # start-ups seen on an open port
 
     def note_fall(self, why: str) -> None:
@@ -395,6 +403,14 @@ class SerialLink:
             except Exception:  # noqa: BLE001
                 pass
 
+    def hold_writes(self, by: str | None) -> None:
+        """While `by` is set, send() writes nothing (the self-righting flip plays: any byte stops it). None releases. A method, not an attribute, so it reaches this link through LockedLink."""
+        self.writes_held_by = by
+
+    def set_lying_on_side(self, side: str | None) -> None:
+        """The self-righting failed and he lies on `side`: rest commands are refused until clear_fall (a rest command makes the board stand him up by itself while he lies flipped)."""
+        self.lying_on_side = side
+
     def clear_fall(self, by: str = "session") -> bool:
         """The owner has set him back up: a new goal session or exploration starts, or he said so (voice). True when a fall was latched. Never raises."""
         was = self.fall_latched_at is not None
@@ -405,6 +421,7 @@ class SerialLink:
             except Exception:  # noqa: BLE001
                 pass
         self.fall_latched_at, self.fall_latched_why, self._fall_horn_t = None, "", None
+        self.lying_on_side = None
         return was
 
     def _note_board_line(self, line: str) -> None:

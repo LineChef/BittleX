@@ -20,7 +20,16 @@ The claw flip (in progress)
 
 With the pod on his back, G2 lands on his side after a fall and the firmware's `rc` alone does not roll him over. The claw flip adds the arm: the kick of `rc` throws the top legs, then the claw pushes against the floor to finish the roll. It works from the right side (lying on his right side, about -110 degrees of roll); a mirrored version for the left side (about +100 degrees of roll) is built and has not rolled him yet. It is run with `tools/g2_claw_flip_try.py`, which reads the side from the IMU before anything moves.
 
-**Running it:**
+**After a fall, in every mode:** the fall guard every mode installs starts the self-righting (`pi_pipeline/behavior/self_right.py`) after its own response to the fall.
+
+- It waits about 2 seconds, then reads the side from the accelerometer: lying on a side reads about 100 degrees from upright, and the sideways acceleration says which side.
+- It plays the claw flip with the settings below. Every other command to the board is held while it plays, since any byte stops the move.
+- After the flip it reads the accelerometer again. Within 45 degrees of upright, he is on his belly and it stops.
+- Otherwise the side is read again, so a miss that carried him over onto his other side gets that side's flip, and the flip plays once more. Neither a side nor his belly (his back): no second try.
+- After two misses he is left where he lies and every rest command is refused until the next session, since a rest command makes the board stand him up by itself while he lies flipped.
+- The outcome is logged as a `self_right` motion event. `G2_SELF_RIGHT=0` switches it off.
+
+**Running a single try by hand:**
 
 - `g2flip run 0.62 1.0 -176 84 60` plays one try from the Mac with the best settings so far (claw time, rest delay, the bottom front leg's shoulder and knee, jaw opening; an optional sixth number sets the claw's pan). The voice service is stopped first, while G2 is still on his feet, before he is laid on his side.
 - `g2flip tally` lists every try with the notes added by `g2flip note`.
@@ -29,12 +38,13 @@ With the pod on his back, G2 lands on his side after a fall and the firmware's `
 **Result so far:**
 
 - Right side: 4 rolls onto the belly in 7 tries on hardwood with the settings above (claw at 0.62 s, the jaw opening to 60 in the same jump). Every miss rolled back toward his back; one went over his back onto the other side.
-- Left side: 0 rolls in 3 tries with the mirrored move and the same settings. Two went over his back onto his right side, one stayed on the left. Whether the claw's pan direction (+90) is right for the left side is not yet confirmed.
+- Left side: 1 roll in 5 tries with the mirrored move and the same settings. The four misses began with the arm raised (lift 120); the feet caught on the claw, and two of them went over his back onto his right side. The roll was the first try that began from the whole rest position, the arm folded (lift 59). The pan direction (+90) is confirmed by that roll.
+- The right side's 4 of 7 began with the arm raised; it has not been tried from the folded arm yet.
 
 **The move:**
 
 1. The board's balance off (`gb`), so its own flip recovery cannot start.
-2. The start pose: the rest legs as a binary `L` pose, then the arm alone centred and raised (pan 0, lift 120, jaw 0) with an `o` command, since `L` does not move the arm.
+2. The start pose: the whole rest position, the last move before the kick. The legs as a binary `L` pose, then the arm alone folded at its rest angles (pan -1, lift 59, jaw 0) with an `o` command, since `L` does not move the arm. A raised arm (lift 120) left the feet catching on the claw.
 3. The legs as one data *gait* (`K`, period 127, angle ratio 2): from rest to the first frame of `rc` (the kick: shoulders -176, -86, 134, 200 and knees 84, -70, 84, 84 in the order FL, FR, BR, BL), then to its second frame (both front legs up: -166, -176, 200, 120 and 84, 84, 84, 100), held, then eased back.
 4. The claw push: about 0.62 s after the board accepts the gait, one `o` command with amplitude 0 jumps the pan to -90 (left side: +90), the lift to 120 and the jaw open to 60 at full servo speed. The same command stops the gait, so the legs stay up.
 
@@ -54,10 +64,9 @@ The left side plays the same move with each left and right leg swapped (the rest
 
 **Next:**
 
-- Left side: confirm by eye which way the claw swings at the jump; if it swings up and away from the floor, the pan is reversed (`g2flip run 0.62 1.0 -176 84 60 -90`). Then repeat until it rolls a few times.
+- Both sides from the folded-arm start: count the rolls.
 - Right side: make the roll more reliable. The leads are the moment of the claw jump in the kick's rock (a slightly earlier claw, 0.58 s, or a claw triggered from the IMU rather than a fixed time) and where the arm lies at the jump.
-- The recovery rule: after a fall onto a side, up to two tries. If neither rolls him onto his belly, the round ends where he lies (no rest command while he is on his side) and waits for a person. A miss can leave him on the other side, so the side is read again before the second try.
-- Wire it in as one shared recovery for every mode, with the fall-recovery and claw-down exceptions registered in [`../specification/mode-exceptions.md`](../specification/mode-exceptions.md).
+- The recovery after a real fall has not run on G2 yet: watch the first ones.
 
 Limits
 ------

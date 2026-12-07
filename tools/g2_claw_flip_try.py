@@ -17,7 +17,6 @@ The one success used CLAW_S 0.69 (FRS -176, FRK 84, the defaults below are the t
    untested). FRS and FRK set the BOTTOM front leg (front right on the right side, front left on the left). Every try saves the board's IMU lines from the
    gait's start to the end as ~/g2_runs/claw_flip/<time>.tsv (time, accelerations, yaw, pitch, roll).
 Moves nothing until run; never run it with G2 on his back."""
-import math
 import os
 import struct
 import sys
@@ -25,40 +24,16 @@ import time
 
 os.environ["G2_GYRO_BALANCE"] = "0"
 from pi_pipeline.behavior import pose_edit as pe
+from pi_pipeline.behavior import self_right as sr   # the move itself (the rest pose, the K gait, the claw jump, the rest `o`) is the one every mode's self-righting plays
 
 claw_s = float(sys.argv[1]) if len(sys.argv) > 1 else 0.69     # seconds after the gait starts
-REST_ALL = [-1, 59, 0, 0, 0, 0, 0, 0, 64, 64, 74, 74, -50, -50, -56, -56]
-REST = REST_ALL[8:]
-F0 = [-176, -86, 134, 200, 84, -70, 84, 84]      # rc frame 1 (x2): the kick
-F1 = [-166, -176, 200, 120, 84, 84, 84, 100]     # rc frame 2 (x2): both front legs up
-F1[1] = int(sys.argv[3]) if len(sys.argv) > 3 else -176   # the front right (bottom) leg in the held pose (rc: -176; it can block the claw: tried -86, collided too)
-F1[5] = int(sys.argv[4]) if len(sys.argv) > 4 else 84    # the front right knee in the held pose (84 = rc's; smaller folds it toward rest's -50)
-A, B, C, D = 35, 22, 50, 20                       # frames: rest->kick, kick->legs up, hold, back to rest (only if the stop is late)
-
-BOTTOM_S, BOTTOM_K = F1[1], F1[5]                 # the bottom front leg's held shoulder and knee (FRS, FRK: named for the right side)
-# The left side (2026-12-06): the same move mirrored. The leg columns are front left, front right, back right, back left, then the
-# knees in the same order; the rest pose is the same on both sides, so mirroring swaps each left/right pair (as the firmware
-# does for a skill ending in L or R), and the claw jumps to pan +90 instead of -90 (the firmware's mirror negates the pan too).
-SWAP = [1, 0, 3, 2, 5, 4, 7, 6]
-
-
-def mirror(p):
-    return [p[i] for i in SWAP]
-
-
-def ease(a, b, n):
-    return [[a[j] + (b[j] - a[j]) * (1 - math.cos(math.pi * k / n)) / 2 for j in range(8)] for k in range(1, n + 1)]
-
-
-def gait(f0, f1):
-    frames = [REST] + ease(REST, f0, A - 1) + ease(f0, f1, B) + [f1] * C + (ease(f1, REST, D) if D else [])
-    frames = frames[:127]
-    payload = [len(frames), 0, 0, 2] + [int(round(v / 2)) for f in frames for v in f]   # angle ratio 2: stored halved, like rc
-    assert all(-125 <= v <= 125 for v in payload[4:])
-    return frames, b"K" + bytes(v & 0xFF for v in payload) + b"~"
-
-
-legs_up_at = A + B
+REST_ALL = sr.REST_ALL
+# FRS, FRK: the bottom front leg's shoulder and knee in the held pose (named for the right side; rc: -176 and 84; the shoulder can
+# block the claw: tried -86, collided too; a smaller knee folds it toward rest's -50). The left side is the same move mirrored
+# (sr.gait_message swaps each left/right leg column, as the firmware does for a skill ending in L or R; the claw pans +90 instead of -90).
+BOTTOM_S = int(sys.argv[3]) if len(sys.argv) > 3 else sr.BOTTOM_SHOULDER
+BOTTOM_K = int(sys.argv[4]) if len(sys.argv) > 4 else sr.BOTTOM_KNEE
+legs_up_at = sr.FRAMES[0] + sr.FRAMES[1]          # frames: rest->kick, kick->legs up, hold, back to rest (only if the stop is late)
 
 link, chase = pe._connect()
 robot = chase.SerialRobot(link)
@@ -66,11 +41,6 @@ ser = link._ser
 ser.write(b"gb\n")                                  # balance and the board's own flip recovery off
 ser.flush()
 time.sleep(0.3)
-def o_pose(angles, speed=2):
-    """A whole pose as one `o` (signal generator) command with amplitude 0: the board eases every listed joint to its angle at
-    `speed` (0 = jump). Used instead of `L`, which (owner, 2026-12-06) left the arm panned where the last run put it."""
-    joints = [0, 1, 2] + list(range(8, 16))
-    return ("o90 %d " % speed + " ".join(f"{j} {int(angles[j])} 0 1 0" for j in joints) + "\n").encode()
 
 
 t_pre = robot._tilt(0.3)                            # refuse unless he lies on a side: nothing has moved yet
@@ -86,7 +56,7 @@ if not side:
 PAN = -90 if side == "right" else 90
 if len(sys.argv) > 6:                                # PAN (6th argument): the claw jump's pan, to test the left side's sign (2026-12-06)
     PAN = max(-90, min(90, int(float(sys.argv[6]))))
-frames, msg = gait(F0, F1) if side == "right" else gait(mirror(F0), mirror(F1))
+msg = sr.gait_message(side, bottom_shoulder=BOTTOM_S, bottom_knee=BOTTOM_K)
 print(f"side: {side} (roll {t_pre[1]:+.0f}); the claw jumps to pan {PAN:+d}", flush=True)
 
 START = list(REST_ALL)   # the whole rest position, the arm included (pan -1, lift 59, jaw 0), as the last move before the kick
@@ -136,16 +106,17 @@ pump(t0 + claw_s)
 # meets the floor first, a longer prop for more roll (owner, 2026-12-06: the camera was knocked out of its holder; the jaw
 # does not hold the camera). 60 is the widest the jaw has been driven (behavior/drop.py).
 jaw = int(float(sys.argv[5])) if len(sys.argv) > 5 else 0
-ser.write((f"o90 0 0 {PAN} 0 1 0 1 120 0 1 0" + (f" 2 {jaw} 0 1 0" if jaw else "") + "\n").encode())
+jump = sr.claw_jump(side, jaw) if PAN == (-90 if side == "right" else 90) else sr._o([(0, PAN), (1, 120)] + ([(2, jaw)] if jaw else []), 0)
+ser.write(jump)
 ser.flush()
 tc = time.time()
 rest_after = float(sys.argv[2]) if len(sys.argv) > 2 else 1.0   # seconds after the claw jump: let him roll over first
 pump(tc + rest_after)
-ser.write(o_pose(REST_ALL))                        # end in the rest pose (a direct move: safe whether he flipped or not)
+ser.write(sr.rest_pose_o())                        # end in the rest pose (a direct move: safe whether he flipped or not)
 ser.flush()
 tr = time.time()
 pump(tr + 2.0)
-print(f"frames {len(frames)}, legs up at frame {legs_up_at}; echo {'seen' if t_echo else 'NOT seen'} "
+print(f"frames {msg[1]}, legs up at frame {legs_up_at}; echo {'seen' if t_echo else 'NOT seen'} "
       f"{(t0 - t_sent):.2f} s after the send; claw jump sent at +{tc - t0:.2f} s, rest at +{tr - t0:.2f} s", flush=True)
 
 # The IMU trace: "ICM: ax ay az yaw pitch roll" lines, timed from the gait's start; saved for every try. The fields are the

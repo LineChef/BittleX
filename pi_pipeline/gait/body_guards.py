@@ -95,7 +95,14 @@ def install(link, *, settings, new_consumer, release_consumer, is_busy, on_fall,
     `new_consumer()` gives the guard its own copy of the IMU stream. Returns the started StandGuard (its `note_activity` is for the actuator, its `stop` for the mode's end)."""
     def last() -> str:
         return str(getattr(link, "last_motion_command", "") or "")
+
+    def fell():
+        try:
+            on_fall()                                   # the mode's own end (it stops what it was doing, says so)
+        finally:
+            from ..behavior import self_right
+            self_right.start(link, new_consumer=new_consumer, release_consumer=release_consumer)   # then the one self-righting every mode shares: up to two claw flips while he lies on a side
     return StandGuard(new_consumer(), on_sag=make_sag_recover(new_consumer=new_consumer, release_consumer=release_consumer, hold=hold, release=release),
                       is_standing=lambda: last() not in ("", "d", "krest", "ksit", "kcalib"), is_busy=is_busy, guard=settings.stand_guard,
                       is_walking=lambda: last()[:3] in ("kwk", "kbk"), balance_off_idle=settings.balance_off_idle, reassert_s=settings.stand_reassert_s,
-                      reenable_after_s=None if settings.balance_off_idle else 300.0, on_fall=on_fall, on_silent=on_silent).start()
+                      reenable_after_s=None if settings.balance_off_idle else 300.0, on_fall=fell, on_silent=on_silent).start()

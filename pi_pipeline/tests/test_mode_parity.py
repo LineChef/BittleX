@@ -50,3 +50,18 @@ def test_the_stand_hold_is_one_and_a_mode_that_sends_its_own_is_caught(tmp_path,
     (pkg / "body.py").write_text((ROOT / "pi_pipeline" / "body.py").read_text())
     monkeypatch.setattr(CM, "PKG", pkg)
     assert any(v["rule"] == "R10" and v["blocking"] for v in CM.violations())
+
+
+def test_the_claw_flip_is_one_and_a_mode_that_builds_its_own_is_caught(tmp_path, monkeypatch):
+    """Owner, 2026-12-07: the claw-flip self-righting runs after a fall in every mode, from behavior/self_right.py through the one guard (gait/body_guards.install)."""
+    assert "self_right.start(" in (ROOT / "pi_pipeline" / "gait" / "body_guards.py").read_text() and CM.FLIP_HOME == "behavior/self_right.py"
+    pkg = tmp_path / "pi_pipeline"
+    (pkg / "goals").mkdir(parents=True)
+    (pkg / "behavior").mkdir()
+    (pkg / "goals" / "mine.py").write_text("def claw_jump(side):\n    return b'x'\n")
+    (pkg / "goals" / "other.py").write_text("def go(link):\n    link.write_raw(b'o90 0 0 -90 0 1 0 1 120 0 1 0\\n')\n    # o90 0 0 in a comment is fine\n")
+    (pkg / "behavior" / "self_right.py").write_text("def claw_jump(side):\n    return b'o90 0 0 -90'\n")
+    (pkg / "body.py").write_text((ROOT / "pi_pipeline" / "body.py").read_text())
+    monkeypatch.setattr(CM, "PKG", pkg)
+    got = sorted((v["file"], v["line"]) for v in CM.violations() if v["rule"] == "R11" and v["blocking"])
+    assert got == [("goals/mine.py", 1), ("goals/other.py", 2)]
