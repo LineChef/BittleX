@@ -5,7 +5,7 @@ Runs ON THE PI, fed through ssh, with the voice service stopped and G2 lying on 
 The one success used CLAW_S 0.69 (FRS -176, FRK 84, the defaults below are the try in progress).
 
 1. `gb` (the board's balance, and with it its own flip recovery, off).
-2. The start pose (rest legs, the arm centred and fully extended: pan 0, lift 120) as one `o` command with amplitude 0 (an eased whole-pose move that also moves the arm).
+2. The start pose: the whole rest position (legs with `L`, then the arm with an `o`: pan -1, lift 59, jaw 0), the last move before the kick.
 3. The legs as one K *gait* (period 127, angle ratio 2): rest -> the firmware recovery's first frame (the kick) -> its second
    frame (both front legs up) -> hold -> ease back. A gait is written straight to the servos frame by frame (full speed) and,
    unlike a behavior, is not broken off while the board reads G2 as flipped.
@@ -89,12 +89,13 @@ if len(sys.argv) > 6:                                # PAN (6th argument): the c
 frames, msg = gait(F0, F1) if side == "right" else gait(mirror(F0), mirror(F1))
 print(f"side: {side} (roll {t_pre[1]:+.0f}); the claw jumps to pan {PAN:+d}", flush=True)
 
-START = [0, 120, 0] + REST_ALL[3:]   # rest legs, the arm centred and fully extended (pan 0, lift 120, jaw 0): how the arm stood in the
-                                     # one roll (the try before it ended there); every miss started with the pan still at -90
+START = list(REST_ALL)   # the whole rest position, the arm included (pan -1, lift 59, jaw 0), as the last move before the kick
+                         # (owner, 2026-12-07: the rest position stiffens the claw so the legs can move past it; the feet were
+                         # getting hung up on the claw). Until then the arm started extended (pan 0, lift 120).
 # The legs' start as in the one roll: the binary `L` pose (the try-1/2 version set the legs with the `o` signal generator
 # too, and the owner saw the front right (bottom) leg no longer rise to the held pose, 2026-12-06 try 2: the cause is
 # not confirmed, `o` holding the leg joints against the gait is the guess). `L` does not move the arm, so the arm alone
-# (pan 0, lift 120, jaw 0) gets an `o`, as the arm was last moved by an `o` stroke before the one roll.
+# gets its rest angles with an `o`.
 ser.write(b"L" + struct.pack("16b", *REST_ALL) + b"~")
 ser.flush()
 time.sleep(0.6)
