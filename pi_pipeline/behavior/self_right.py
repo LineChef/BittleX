@@ -39,7 +39,7 @@ ROLLED_DEG = 45.0        # gravity tilt at or under this after a try: on his bel
 SIDE_TILT = (60.0, 140.0)  # gravity tilt of a side lie (about 100 to 110 measured)
 BACK_LEAN_AY = 1.0      # on his back, the sideways acceleration that says which side he leans toward
 SIDE_AY = 6.0            # |ay| of a side lie (about 9.4 to 9.9 measured): + left side, - right side
-LATE_WRITE_S = 0.25      # the kick's chunked write took longer than this: the gait may be broken up (2026-12-07 round 5: "Undefined token!" with the hold frames as text), no claw jump
+LATE_WRITE_S = 0.40      # (owner 2026-12-07: a normal write on the Pi measured 0.254 to 0.258 s in round 1, so the first limit of 0.25 skipped every try; dial in from the logged write_s) the kick's chunked write took longer than this: the gait may be broken up (2026-12-07 round 5: "Undefined token!" with the hold frames as text), no claw jump
 LATE_CLAW_S = 0.2        # the claw jump would go out more than this after CLAW_S: the kick's roll is over, no claw jump
 LATE_RETRIES = 1         # aborted_late tries per fall that do not count against MAX_TRIES
 TRACE_ROWS = 100         # IMU rows kept per try in the self_right event
@@ -140,6 +140,18 @@ def _write_chunked(link, data: bytes, sleep, clock=time.monotonic) -> dict:
     return {"write_s": round(clock() - t0, 3), "chunk_max_s": round(worst, 3), "chunks": n}
 
 
+def _mem_available_mb():
+    """The Pi's available memory in MB for the write-timing log line (None where /proc/meminfo is missing)."""
+    try:
+        with open("/proc/meminfo") as f:
+            for line in f:
+                if line.startswith("MemAvailable:"):
+                    return int(line.split()[1]) // 1024
+    except (OSError, ValueError):
+        pass
+    return None
+
+
 def printable(data: bytes) -> str:
     """A short printable form of a raw write for the command log: a binary `K` / `L` message as its token and length, text as it is."""
     if data[:1] in (b"K", b"L") and len(data) > 4:
@@ -209,6 +221,8 @@ def flip_once(link, imu, side: str, *, claw_s: float = CLAW_S, rest_after_s: flo
         sent.append(f"K self-righting gait {side} ({len(msg)} bytes, {timing['chunks']} pieces in {timing['write_s']:.3f} s)")
         t_sent = clock()
         out = {"side": side, "start_arm": arm, "echo": False, "write_s": timing["write_s"], "chunk_max_s": timing["chunk_max_s"]}
+        log.info("self-righting: kick write %.3f s in %d pieces (slowest piece %.3f s), limit %.2f s, margin %.3f s, free memory %s MB",
+                 timing["write_s"], timing["chunks"], timing["chunk_max_s"], LATE_WRITE_S, LATE_WRITE_S - timing["write_s"], _mem_available_mb())
         if timing["write_s"] > LATE_WRITE_S:           # the kick's bytes went out slowly: the board may read the rest of them as text; no claw jump after a broken kick
             w(rest_pose_o())
             log.warning("self-righting: the kick's write took %.2f s (more than %.2f): no claw jump, the rest pose instead", timing["write_s"], LATE_WRITE_S)
