@@ -537,7 +537,10 @@ def test_each_try_keeps_its_write_timing_and_a_capped_imu_trace(_events):
     assert len(SR._trace_rows([(i * 0.01, icm(*RIGHT)) for i in range(500)], 0.0)) == SR.TRACE_ROWS
 
 
-def test_every_try_is_a_tally_row_and_every_fall_a_summary_line(tmp_path):
+def test_every_try_is_a_tally_row_and_every_fall_a_summary_line(tmp_path, monkeypatch):
+    import time
+    from pi_pipeline.power import battery
+    monkeypatch.setattr(battery, "LAST_READ", {"v": 8.11, "t": time.monotonic()})
     run([RIGHT, BELLY])
     run([LEFT, LEFT, LEFT])
     d = tmp_path / "claw_flip"
@@ -546,6 +549,7 @@ def test_every_try_is_a_tally_row_and_every_fall_a_summary_line(tmp_path):
     rows = [ln.split("\t") for ln in tally[1:]]
     assert [r[1] for r in rows] == ["ROLLED", "STAYED", "STAYED"] and all(len(r) == 7 and "source service" in r[5] for r in rows)
     assert "side right start_arm [0, 120, 0]" in rows[0][5] and "side left start_arm [-1, 59, 0]" in rows[1][5] and "goal none" in rows[0][5]
+    assert "pack_v 8.11 pack_pct " in rows[0][5] and "pack_age_s " in rows[0][5] and "start_ay " in rows[0][5] and "end_ay " in rows[0][5]   # pack and start posture are in every row
     falls = [ln.split("\t") for ln in (d / "falls.tsv").read_text().splitlines()[1:]]
     assert [(f[1], f[2], f[4], f[5]) for f in falls] == [("righted", "1", "right", "raised"), ("failed", "2", "left,left", "folded,folded")]
 

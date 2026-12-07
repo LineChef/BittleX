@@ -325,7 +325,7 @@ def recover(link, imu, *, settle_s: float = SETTLE_S, clock=time.monotonic, slee
                     t["counted"] = True
                 sleep(1.5)
                 end = read_lie(imu, clock=clock, sleep=sleep)
-                t.update(try_n=seq, start_tilt=lie["tilt"], end_tilt=end["tilt"], end_side=end["side"], end_ay=end["ay"])
+                t.update(try_n=seq, lie=lie, start_tilt=lie["tilt"], end_tilt=end["tilt"], end_side=end["side"], end_ay=end["ay"])
                 out["tries"].append(t)
                 _tally_try(t)
                 if end["tilt"] is not None and end["tilt"] <= ROLLED_DEG:
@@ -396,12 +396,25 @@ def _verdict(t: dict) -> str:
     return "UNKNOWN" if end is None else ("ROLLED" if end <= ROLLED_DEG else "STAYED")
 
 
+def _pack_and_lie_note(t: dict) -> str:
+    """The pack's newest reading with its age, and how he lay at the start (tilt, side-axis acceleration, side), as tally text (owner 2026-12-07: 0 of 2 rolled at 63 percent, and the hand tries did not log the pack, so pack and start posture could not be ruled in or out). Never raises."""
+    try:
+        from ..power import battery
+        v, ts = battery.LAST_READ.get("v"), battery.LAST_READ.get("t") or 0.0
+        pack = "pack none" if v is None else f"pack_v {v:.2f} pack_pct {battery.pack_percent(v)} pack_age_s {max(0.0, time.monotonic() - ts):.0f}"
+        lie = t.get("lie") or {}
+        return f" {pack} start_ay {lie.get('ay')} end_ay {t.get('end_ay')}"
+    except Exception:  # noqa: BLE001
+        return ""
+
+
 def _tally_try(t: dict) -> None:
     """One in-service try as a row of the hand tool's tally (same columns; the start and end are tilts from upright, the trace is in the self_right event). Never raises."""
     try:
         settings = (f"source service goal {_activity()} side {t.get('side')} start_arm {list(t.get('start_arm') or [])} claw_s {CLAW_S} rest_after {REST_AFTER_S} "
                     f"frs {BOTTOM_SHOULDER} frk {BOTTOM_KNEE} jaw {JAW} try {t.get('try_n')} counted {'yes' if t.get('counted', True) else 'no'} write_s {t.get('write_s')}"
-                    + (f" late {t.get('aborted_late')} {t.get('late_s')}" if t.get("aborted_late") else ""))
+                    + (f" late {t.get('aborted_late')} {t.get('late_s')}" if t.get("aborted_late") else "")
+                    + _pack_and_lie_note(t))
         claw = "-" if t.get("claw_at") is None else f"{t['claw_at']:.3f}"
         tilt = lambda v: "none" if v is None else f"tilt {v:.0f}"    # noqa: E731
         _append("tally.tsv", TALLY_HEADER, f"{time.strftime('%Y%m%d_%H%M%S')}\t{_verdict(t)}\t{tilt(t.get('start_tilt'))}\t{tilt(t.get('end_tilt'))}\t{claw}\t{settings}\tevent\n")
