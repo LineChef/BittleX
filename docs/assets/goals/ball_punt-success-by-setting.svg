@@ -16,9 +16,9 @@
 <text class="sm" x="58" y="56.0" text-anchor="end">100%</text>
 <line class="ax" x1="64" y1="264" x2="620" y2="264"/><line class="ax" x1="64" y1="264" x2="64" y2="52"/>
 <text class="sm" x="16" y="158" transform="rotate(-90 16 158)" text-anchor="middle">attempts that succeeded</text>
-<circle class="b1" fill-opacity=".6" cx="84.0" cy="242.8" r="10.3"/>
+<circle class="b1" fill-opacity=".6" cx="84.0" cy="235.7" r="11.7"/>
 <text class="sm" x="84.0" y="278" text-anchor="middle">3.5</text>
-<text class="sm" x="84.0" y="227.5" text-anchor="middle">10</text>
+<text class="sm" x="84.0" y="219.0" text-anchor="middle">15</text>
 <circle class="b1" fill-opacity=".6" cx="342.0" cy="212.0" r="16.0"/>
 <text class="sm" x="342.0" y="278" text-anchor="middle">3.75</text>
 <text class="sm" x="342.0" y="191.0" text-anchor="middle">102</text>

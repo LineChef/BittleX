@@ -1,6 +1,6 @@
 <svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 640 320" width="640" height="320" role="img" aria-labelledby="t d">
 <title id="t">The ball punt: how attempts ended</title>
-<desc id="d">Horizontal bars: the number of attempts for each outcome code. never_found 53, hit_unseen 49, never_reached 44, fell 40, align_stuck 32, never_punted 27, aborted 21, missed_off_line 16, missed 13, pushed_away 12.</desc>
+<desc id="d">Horizontal bars: the number of attempts for each outcome code. never_found 53, hit_unseen 49, never_reached 44, fell 40, align_stuck 33, never_punted 28, aborted 22, missed_off_line 16, missed 13, pushed_away 13.</desc>
 <style>.bg{fill:#fff}.ax{stroke:#8a8f98;stroke-width:1;fill:none}.gr{stroke:#e3e5e8;stroke-width:1}.tx{fill:#2b2f36;font:12px system-ui,sans-serif}.tt{fill:#2b2f36;font:600 14px system-ui,sans-serif}.sm{fill:#5b616b;font:11px system-ui,sans-serif}.b1{fill:#2f6fdb}.b2{fill:#d9822b}.b3{fill:#8a8f98}.ln{stroke:#d9822b;stroke-width:2;fill:none}.pt{fill:#2f6fdb;fill-opacity:.45}.ep{stroke:#8a8f98;stroke-dasharray:4 3}@media (prefers-color-scheme:dark){.bg{fill:#14171c}.ax{stroke:#7b818c}.gr{stroke:#2a2f37}.tx,.tt{fill:#e6e8eb}.sm{fill:#a2a8b2}.b1{fill:#6aa3ff}.b2{fill:#f0a35a}.pt{fill:#6aa3ff;fill-opacity:.5}.ln{stroke:#f0a35a}}</style>
 <rect class="bg" x="0" y="0" width="640" height="320"/>
 <text class="tt" x="20" y="26">The ball punt: how attempts ended</text>
@@ -17,14 +17,14 @@
 <rect class="b3" x="190" y="127.4" width="309.4" height="17.6"/>
 <text class="sm" x="505.4" y="139.2">40</text>
 <text class="tx" x="182" y="164.4" text-anchor="end">align_stuck</text>
-<rect class="b3" x="190" y="152.6" width="247.5" height="17.6"/>
-<text class="sm" x="443.5" y="164.4">32</text>
+<rect class="b3" x="190" y="152.6" width="255.3" height="17.6"/>
+<text class="sm" x="451.3" y="164.4">33</text>
 <text class="tx" x="182" y="189.6" text-anchor="end">never_punted</text>
-<rect class="b3" x="190" y="177.8" width="208.9" height="17.6"/>
-<text class="sm" x="404.9" y="189.6">27</text>
+<rect class="b3" x="190" y="177.8" width="216.6" height="17.6"/>
+<text class="sm" x="412.6" y="189.6">28</text>
 <text class="tx" x="182" y="214.8" text-anchor="end">aborted</text>
-<rect class="b3" x="190" y="203.0" width="162.5" height="17.6"/>
-<text class="sm" x="358.5" y="214.8">21</text>
+<rect class="b3" x="190" y="203.0" width="170.2" height="17.6"/>
+<text class="sm" x="366.2" y="214.8">22</text>
 <text class="tx" x="182" y="240.0" text-anchor="end">missed_off_line</text>
 <rect class="b3" x="190" y="228.2" width="123.8" height="17.6"/>
 <text class="sm" x="319.8" y="240.0">16</text>
@@ -32,6 +32,6 @@
 <rect class="b3" x="190" y="253.4" width="100.6" height="17.6"/>
 <text class="sm" x="296.6" y="265.2">13</text>
 <text class="tx" x="182" y="290.4" text-anchor="end">pushed_away</text>
-<rect class="b3" x="190" y="278.6" width="92.8" height="17.6"/>
-<text class="sm" x="288.8" y="290.4">12</text>
+<rect class="b3" x="190" y="278.6" width="100.6" height="17.6"/>
+<text class="sm" x="296.6" y="290.4">13</text>
 </svg>
