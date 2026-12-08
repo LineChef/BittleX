@@ -1,4 +1,4 @@
-> This page describes the original frozen base policy, `run20m_ppo` (the first 20 M-step policy; ±22° residual, about 200 M steps across 88 runs). The policies that followed use a ±30° residual and train under the real control path.
+> This page describes the original frozen base policy, `run20m_ppo` (the first 20 M-step policy; ±22° residual, about 200 M steps across 88 runs). The policies that followed use a ±30° residual and train under the real control path. With the claw arm fitted, G2's default walk is Petoi's scripted walk (`wkArmF`); a learned policy plays only when selected.
 
 # Walking policy — what the learned gait does
 

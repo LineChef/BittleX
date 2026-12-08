@@ -28,7 +28,7 @@ What G2 is made of
 - Brain: A Raspberry Pi Zero 2 W in a printed pod on G2's back. It runs the voice, memory, vision and walking software, and talks to the BiBoard over a serial cable. Details in [As built](hardware/as-built.md).
 - Eyes: A Grove Vision AI V2 camera that runs object detection on the camera itself.
 - Ears and voice: A small microphone and speaker on the Pi.
-- Neck attachment: A claw arm is fitted, with its camera on the claw. It replaced the Petoi AI Head that was fitted earlier. Wider shoulders are fitted. G2 now weighs a little over 530 g with all of it. How attachments change the settings: [Attachments](guides/attachments.md).
+- Neck attachment: A claw arm is fitted, with its camera on the claw. It replaced the Petoi AI Head that was fitted earlier. Wide shoulder parts are fitted: each leg servo sits 0.2 inches farther out on each side (the track is 0.4 inches wider in total). G2 now weighs a little over 530 g with all of it. How attachments change the settings: [Attachments](guides/attachments.md).
 - Power: G2 runs on its own battery pack. The Pi runs on a small PiSugar pack that lasts about three hours.
 
 What works
@@ -36,7 +36,7 @@ What works
 
 ### Walking
 
-The deployed walking policy is a small neural network that makes constant corrections on top of Petoi's scripted walk. It was trained in simulation, then calibrated on a hardwood floor. On hardwood it walks about 4 ft in 12 seconds and drifts a few inches to one side, which a fixed foot adjustment trims. The arm fitted today has its own walking policy, which has been deployed but not yet walked on the real robot. See [Walking policy](rl/walking-policy.md) and [Gait deployment](guides/gait-deployment.md).
+With the claw arm fitted, G2 walks with Petoi's scripted walk (`wkArmF`, the arm's own version of `wkF`) on every floor except tile, in every mode. The learned walking policy is used only when it is chosen: on a tile floor and for the spoken "high step" the arm's own policy (ARMW) plays, and `G2_DEFAULT_GAIT=policy` makes the learned walk the default again. The learned policy is a small neural network that makes constant corrections on top of Petoi's scripted walk. It was trained in simulation, then calibrated on a hardwood floor. On hardwood without the arm it walks about 4 ft in 12 seconds and drifts a few inches to one side, which a fixed foot adjustment trims. The arm's own policy has been deployed but not yet walked on the real robot. See [Walking policy](rl/walking-policy.md) and [Gait deployment](guides/gait-deployment.md).
 
 Every stand-up is a slow, eased movement played by the board. G2 never uses the firmware's own quick stand-up. The pose is read before each stand-up, which has run on G2 in every session since it was added. A pose that is readable but is not one of the four stand-up poses (the survey bow, the check lean) is eased from the angles the board reports, and an unreadable pose gets a rest first.
 
@@ -72,7 +72,7 @@ Everything below is on the Pi.
 
 - Walking policy: V7, a policy trained from scratch for 20 million steps on the pod and AI-head payload.
   - It sends a joint command every third control tick and does not use heading. It fell less than the previous policy in simulation and climbed the lowest step far more often. Earlier policies stay on the Pi as fallbacks. Rolling back means pointing `DEFAULT_POLICY` in `pi_pipeline/gait/residual_policy.py` at the earlier file and deploying.
-  - With the arm fitted the walk is chosen by one rule for every mode (`gait_mode.walk_choice`): a floor labelled tile, or the spoken "high step", plays ARMW, the arm's own policy (trained for the arm with wide shoulders and stock feet); any other floor plays Petoi's scripted arm walk (`wkArmF`); turns and the small steps near a ball stay scripted. V7 stays the policy for the head and for no attachment.
+  - With the arm fitted the walk is chosen by one rule for every mode (`gait_mode.walk_choice`): a floor labelled tile, or the spoken "high step", plays ARMW, the arm's own policy (trained for the arm with the wide shoulders, each servo 0.2 inches farther out on each side, and stock feet); any other floor plays Petoi's scripted arm walk (`wkArmF`); turns and the small steps near a ball stay scripted. V7 stays the policy for the head and for no attachment.
   - ARMW on tile is untested on G2; on a tile exploration the V7 version was seen to start its walks, and the wall check's false stops (one column group reading 8 in off a grout line) are fixed but not yet tested.
 - Steering: The heading hold is off by default. Everyday walks use a fixed front-left foot trim per policy, measured on hardwood only.
 - Walk start: After a firmware gait or skill, a walk first settles into a still stand and never starts while G2 is tilted past 30 degrees.

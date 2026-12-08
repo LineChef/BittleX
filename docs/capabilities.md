@@ -16,7 +16,7 @@ This page lists G2's abilities in plain terms, grouped by what a person would no
 Moving
 ------
 
-- Learned walking gait: State: Working on hardwood; Notes: A trained policy adds small corrections to Petoi's scripted walk. See [Walking policy](rl/walking-policy.md).
+- Learned walking gait: State: Working on hardwood; Notes: A trained policy adds small corrections to Petoi's scripted walk. With the claw arm fitted the default walk is Petoi's scripted walk (`wkArmF`) and the policy plays only when selected (tile floor, "high step", or `G2_DEFAULT_GAIT=policy`). See [Walking policy](rl/walking-policy.md).
 - Turning, backing up, sitting, resting: State: Working; Notes: Played by the control board, with eased starts so G2 does not jerk or tip.
 - Built-in tricks: State: Working, with exceptions; Notes: About twenty Petoi skills have friendly names (bow, nod, stretch and more). Wave, scratch, shake paw, high five and hop are refused because they tip G2 over. See [Disabled moves](hardware/disabled-moves.md).
 - Carpet mode: State: Built, not yet proven; Notes: "Carpet mode" switches to Petoi's own carpet gait. No learned gait walks well on carpet.

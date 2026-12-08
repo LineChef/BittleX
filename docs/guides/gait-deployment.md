@@ -14,6 +14,8 @@ Only two things travel to the Pi: `pi_pipeline/` and the exported policy, a `.on
 1\. The exported policy
 ----------------------
 
+With the claw arm fitted, the default walk is Petoi's scripted walk (`wkArmF`) played by the firmware, and the network below plays only when selected (a tile floor, the spoken "high step", or `G2_DEFAULT_GAIT=policy`).
+
 The trained network is a *residual*: its output, bounded to ±30° per joint, is added to the scripted `wkF` walk. Export keeps only the deterministic action path (observation of 278 values in, 8 joint offsets out; the value network and the exploration noise are dropped), so the file runs under `onnxruntime` on the Pi in under a millisecond per step.
 
 The **sidecar** (`<name>.onnx.json`) travels with every policy and is read by both the validator and the Pi:

@@ -1,16 +1,16 @@
 # Paws and wide shoulders: shoulders installed, paws not yet
 
-Two printed changes to G2's legs, both designed from simulator results. The wide shoulder parts are installed on G2; the paws are still printing and not installed. The wide shoulder parts widen the track by 0.2 in per side; the paws are hinged clip-on feet that fit over the stock foot discs. This page records the design, the numbers behind it and what to check at installation (the shoulders are fitted; the checklist still applies to the paws). The simulator results are for the deployed walking policy (V7); they are evidence, not a hardware result.
+Two printed changes to G2's legs, both designed from simulator results. The wide shoulder parts are installed on G2; the paws are still printing and not installed. The wide shoulder parts move each leg servo 0.2 inches (5.08 mm) farther out on each side, so the track grows by 0.4 inches in total, from 2.76 to 3.16 inches; the paws are hinged clip-on feet that fit over the stock foot discs. This page records the design, the numbers behind it and what to check at installation (the shoulders are fitted; the checklist still applies to the paws). The simulator results are for the deployed walking policy (V7); they are evidence, not a hardware result.
 
 Wide shoulder parts
 -------------------
 
 ![The pair of wide shoulder parts seen from above and to the side](images/wide-shoulders-iso.png "The two wide side shoulders, reprinted wider at the servo ends only (model view).")
 
-![One wide shoulder part seen from above](images/wide-shoulders-top.png "The wide shoulders from above: each is cut inside the screw-hole pads and the servo end moves out 0.2 in.")
+![One wide shoulder part seen from above](images/wide-shoulders-top.png "The wide shoulders from above: each is cut inside the screw-hole pads and each servo end moves 0.2 inches farther out.")
 
 - What: The two Petoi side shoulders, reprinted wider at the two servo ends only
-- Added width: 0.2 in (5.08 mm) per side. Track 2.76 in to 3.16 in.
+- Added width: Each leg servo sits 0.2 inches (5.08 mm) farther out on each side, so the track (the distance between the left and right legs) grows by 0.4 inches in total, from 2.76 inches to 3.16 inches.
 - Construction: Each end is cut at |X| = 33.0 mm (inside the screw-hole pads) and |Z| >= 31 mm. The outer part (servo seat and screw holes) moves out by 5.08 mm, and the gap is filled with the shoulder's own cross-section at the cut. Servo height, fore-aft position and shaft angle do not change.
 - Source: `wide_shoulder_ends.scad` (parametric: `collar`, `cut_x`, `z0`), built on Petoi's `Bittle_SideShoulder.stl`. A 0.4 in variant exists and was not chosen.
 - Material and print: Print with infill, not solid: the simulator counted about 16 g of added mass in total and 16 g cost a little (1.2% to 2.5% falls). Weigh the printed pair and record it.
@@ -56,7 +56,7 @@ The wider foot is `wing = 1.82` (extra width on each outer side only; the window
 
 - Seated paws, nominal grip: 1.8%
 - Seated paws, looser / tighter grip: 1.4% / 2.7%
-- Seated paws and 0.2 in wide shoulders: 0.1%
+- Seated paws and the wide shoulders (servos 0.2 inches farther out on each side): 0.1%
 
 These runs used the seated paw before the sole update. The new sole was confirmed on the CLpaw shape (same sole, free pivot), not re-run with the seated grip.
 

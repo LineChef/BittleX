@@ -18,7 +18,7 @@ What it does
 
 Walking, vision, voice and memory are separate systems that run side by side, not one controller. What works today, what is only built and what is parked: [`docs/capabilities.md`](docs/capabilities.md) and `docs/STATUS.md`.
 
-- Walking: a command-following policy trained by reinforcement learning in simulation (PyBullet, Stable-Baselines3) that runs on the Pi as a bounded residual on Petoi's scripted walk, exported as a small ONNX file. It follows speed and heading commands and copes with the weight of the mounted Pi and camera. Turning is deliberately not part of the policy: real turning depends on foot slip and a firmware gyro assist a simulator cannot reproduce, so it uses the scripted firmware gaits.
+- Walking: Petoi's scripted walk is the default gait (with the claw arm fitted, `wkArmF`); the learned walking policy is used only when selected (tile floor, the spoken "high step", or `G2_DEFAULT_GAIT=policy`). The policy is a command-following policy trained by reinforcement learning in simulation (PyBullet, Stable-Baselines3) that runs on the Pi as a bounded residual on Petoi's scripted walk, exported as a small ONNX file. It follows speed and heading commands and copes with the weight of the mounted Pi and camera. Turning is deliberately not part of the policy: real turning depends on foot slip and a firmware gyro assist a simulator cannot reproduce, so it uses the scripted firmware gaits.
 - Vision: a detection model runs on the camera module itself. On the Pi, colour and geometry finders read walls, a ball, a puck and a tub from the claw camera, and a gallery of fingerprints recognises household objects once a person has named them. Vision stays out of the walking policy. How each object is recognised: [`docs/vision/how-recognition-works.md`](docs/vision/how-recognition-works.md).
 - Voice: natural spoken conversation powered by the Claude API (speech-to-text, then Claude, then text-to-speech), with movement as body language. It runs on the Pi with a real microphone and speaker, and local commands (stop, sleep, walk, explore) need no network. "Shut down" lies G2 down and powers the Pi off. It can also take a picture and describe what it sees.
 - Memory: persistent context across conversations (facts ranked by importance, a sleep-time consolidation pass, and a log of which facts shape answers), and a sense of place (which room it is in) built up over time.
@@ -75,7 +75,7 @@ Switches for sounds and behaviours: [`docs/guides/settings-switches.md`](docs/gu
 Walking policy
 --------------
 
-The gait is a learned control layer over Bittle's built-in `wkF` walk: every control step (80 Hz) it reads the IMU, the
+The learned gait (used when selected; the default walk with the claw arm is Petoi's scripted walk) is a control layer over Bittle's built-in `wkF` walk: every control step (80 Hz) it reads the IMU, the
 gait-phase clock and recent history and outputs a bounded correction (up to 30 degrees) to the scripted joint angles,
 following speed and heading commands. `docs/rl/walking-policy.md` describes what the original frozen base policy learned and
 how it was trained; which policy is deployed and how it does on the real robot is in `docs/STATUS.md`.

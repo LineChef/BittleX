@@ -28,6 +28,8 @@ In this order: `G2_ATTACHMENT` in the environment (or `.env`), else the state fi
 
 (Every attachment, `none` included, also sets the BiBoard's voice module to English at each start-up: `XAc`, a 1.2 s pause, then `XAa`. The profile key `voice_module_language` in `gait_profiles.json` says `english` for each; a missing profile still means English, and `off` turns it off. The module falls back to Chinese after some power cycles; the sequence runs when the voice service or the app starts, not when the board alone is power-cycled.) It has its own saved-gait slot like the others.
 
+With the claw arm, the default walk is Petoi's scripted arm walk (`wkArmF`); the arm's learned policy (ARMW) plays only on a tile floor and for the spoken "high step".
+
 **While nothing is saved for `none`, it is exactly the behaviour G2 had before attachments existed**: the policy is `DEFAULT_POLICY` in `pi_pipeline/gait/residual_policy.py` and the trim comes from `DEFAULT_TRIMS`. Tests pin this (`pi_pipeline/tests/test_attachments.py`).
 
 Saved gaits

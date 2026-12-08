@@ -16,6 +16,8 @@ Walking
 
 The goal: a four-legged robot that walks without every joint movement being hand-authored, so the gait can adapt instead of replaying a fixed animation.
 
+**Which walk G2 uses.** With the claw arm fitted, G2 walks with Petoi's scripted walk (`wkArmF`) by default. The learned correction described next plays only when it is selected: on a tile floor, for the spoken "high step", or with `G2_DEFAULT_GAIT=policy`.
+
 **Reinforcement learning, on top of a scripted walk.** G2 does not learn to walk from nothing. Petoi's firmware ships a scripted walk (`wkF`). A policy is trained in a physics simulation (PyBullet, Stable-Baselines3) whose output is a small *correction* added to that scripted walk, bounded to ±30° per joint. The training reward gives points for moving at the commanded speed, staying upright and not jittering, and the simulation throws hazards at it (slopes, ledges, rubble, shoves) on a curriculum that never ramps above what a capable policy can pass. A 20-million-step training run takes hours on the laptop.
 
 **What comes out** is a small neural network exported to a file under 1 MB (ONNX) plus a sidecar with its settings. On G2 it runs on the Pi at 80 Hz, reading the IMU and the last joint commands, and adding its correction to the scripted walk. It re-decides every few milliseconds from what the body is doing, which is why it corrects balance continuously.
