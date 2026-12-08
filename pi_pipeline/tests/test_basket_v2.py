@@ -391,3 +391,17 @@ def test_v3_lines_up_by_sideways_inches_at_the_station_then_walks_once(monkeypat
     monkeypatch.setenv("G2_RETRIEVAL_APPROACH", "v3")
     assert br._next_retrieval_action(far, None, br.RState()) == v2
     assert abs(br.side_inches(6.0, 0.0)) < 1e-9 and br.side_inches(6.0, 10.0) > 1.5
+
+
+def test_the_arc_search_starts_only_from_8_to_10_true_inches_of_the_tub():
+    tub = lambda d, b: SimpleNamespace(claw_in=d, bearing_deg=b)                               # noqa: E731
+    assert (br.CIRCLE_START_MIN_IN, br.CIRCLE_START_IN + br.CIRCLE_START_TOL_IN) == (8.0, 10.0)
+    a = br.next_circle_action(None, tub(14.0, 2.0), br.CircleState(side=1))
+    assert a.kind == "forward" and a.value == 3.0                                              # farther than 10: walk up in short steps
+    a = br.next_circle_action(None, tub(11.0, 2.0), br.CircleState(side=1))
+    assert a.kind == "forward" and a.value == 2.0                                              # aims for 9
+    for d in (8.0, 9.0, 10.0):
+        st = br.CircleState(side=1)
+        assert br.next_circle_action(None, tub(d, 2.0), st).why == "circling: close enough: turn so the tub is beside him" and st.phase == "arc"
+    a = br.next_circle_action(None, tub(7.0, 2.0), br.CircleState(side=1))
+    assert a.kind == "back" and a.why == "circling: too near the tub to start, back off"
