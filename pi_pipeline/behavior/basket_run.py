@@ -394,6 +394,16 @@ def _box(reading, name: str) -> ObjectReading | None:
     return ObjectReading(name, reading.x, reading.y, left, int(left + w - 1), top, int(top + h - 1), int(getattr(reading, "area", w * h)), int(w), float(reading.claw_in), reading.bearing_deg, bool(getattr(reading, "touches_edge", False)))
 
 
+SIDE_FLOOR_MAX_IN = 10.0     # the after-throw look's side pictures (claw panned left or right, the picture rolled): a floor-puck read farther than this is dropped, and the throw is "not seen" (the confirm walk-up and the circle search find a real puck there). The roll lowers far objects in the picture to the rows of a puck 12 to 14 inches out: on 2026-12-08 the clutter in a far doorway read as a floor puck at 11.8 to 14.4 inches in all 5 throws' right-hand pictures and sent him turning away from the tub ("target acquired"); by eye every real side-look floor puck in the saved runs read 3.7 to 6.9 inches, two probable ones far down the floor 11.8 and 15.9, and the armchair fabric 41 and 49 (owner approved 2026-12-08)
+
+
+def side_floor(label: str, puck):
+    """The after-throw look's floor-puck read of one picture, or None when it comes from a side picture and reads farther than SIDE_FLOOR_MAX_IN (the centre picture's reads are kept as read)."""
+    if puck is not None and label != "centre" and float(puck.claw_in) > SIDE_FLOOR_MAX_IN:
+        return None
+    return puck
+
+
 FLOOR_AGREE_IN, FLOOR_AGREE_DEG = 3.0, 12.0     # two pictures' floor-puck reads are one puck within this many inches and degrees of each other
 
 
@@ -1742,13 +1752,14 @@ class RealEnv:
             t_end = time.monotonic() - t_look
             if jpeg:
                 basket = bf.find_basket(jpeg)
-                seen[label] = (basket, pf.find_puck(jpeg, basket))
-                b_, p_ = seen[label]
+                raw = pf.find_puck(jpeg, basket)
+                seen[label] = (basket, side_floor(label, raw))
+                b_, p_ = basket, raw
                 tub_ = pf.find_puck_in_tub(jpeg, basket)
                 save_picture(getattr(self, "run_stamp", "run"), getattr(self, "attempt", 0), f"after_{label}", jpeg, b_, p_, tub_, {"t_s": round(time.monotonic() - t_look, 2)})
                 self.look_readings[label] = {"t_s": (round(t_start, 2), round(t_end, 2)), "basket": None if b_ is None else (round(b_.claw_in, 1), round(b_.bearing_deg, 1), b_.width_px),
                                              "puck": None if p_ is None else (round(p_.claw_in, 1), round(p_.bearing_deg, 1), p_.width_px, round(p_.x), round(p_.y)),
-                                             "inside": None if tub_ is None else (round(tub_.x), round(tub_.y), tub_.count)}
+                                             "inside": None if tub_ is None else (round(tub_.x), round(tub_.y), tub_.count), "puck_dropped": p_ is not None and seen[label][1] is None}
                 if label == "centre":
                     self.picture_ok = True
                     if self.show_picture:

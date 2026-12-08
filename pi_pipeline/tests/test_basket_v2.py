@@ -415,3 +415,15 @@ def test_the_shot_window_counts_its_printed_edges_as_inside(monkeypatch):
         assert bl.next_action(tub(d), bl.LineupState()).kind == "shoot"
     assert bl.next_action(tub(17.50), bl.LineupState()).kind == "forward"                       # 33 px: too far
     assert bl.next_action(tub(15.48), bl.LineupState()).kind == "back"                          # 37 px: too close
+
+
+def test_a_far_floor_read_in_a_side_picture_after_the_throw_is_dropped():
+    import inspect
+    rd = lambda d: SimpleNamespace(claw_in=d, bearing_deg=18.0)                                 # noqa: E731
+    assert br.SIDE_FLOOR_MAX_IN == 10.0
+    for d in (12.1, 14.4, 11.8, 12.8, 11.9, 41.2):                                              # Dec 8 doorway clutter in all 5 throws' right-hand pictures; Dec 2 armchair fabric
+        assert br.side_floor("look_right", rd(d)) is None and br.side_floor("look_left", rd(d)) is None
+    for d in (3.7, 4.6, 6.9):                                                                   # the real side-look floor pucks in the saved runs
+        assert br.side_floor("look_right", rd(d)) is not None
+    assert br.side_floor("centre", rd(24.4)) is not None and br.side_floor("look_left", None) is None
+    assert "side_floor(label, raw)" in inspect.getsource(br.RealEnv.after_throw)

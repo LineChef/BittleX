@@ -482,7 +482,7 @@ def test_after_the_throw_he_does_the_ball_goals_own_claw_look_and_the_readings_a
     order = []
     shown = []
     monkeypatch.setattr(bf, "find_basket", lambda j: bf.BasketReading(120.0, 110.0, 36, 28, 1.0, 18.0, 16.0, False))
-    monkeypatch.setattr(pf, "find_puck", lambda j, b=None, by="row": pf.PuckReading(120.0, 130.0, 14, 14, 150, 5.0, 14.0) if j == b"left" else None)
+    monkeypatch.setattr(pf, "find_puck", lambda j, b=None, by="row": pf.PuckReading(120.0, 130.0, 14, 14, 150, 5.0, 8.0) if j == b"left" else None)   # within SIDE_FLOOR_MAX_IN: a side picture's farther floor read is dropped
 
     def fake_look(link, snapshot, kind, robot=None, **k):
         order.append(("look", kind, robot is not None))
@@ -510,8 +510,8 @@ def test_after_the_throw_he_does_the_ball_goals_own_claw_look_and_the_readings_a
     basket, puck = env.after_throw()
     assert order == ["expect_lob_end", ("look", "centre", True)]                                         # the lob's end pose is announced, then the ball goal's own look, complete (it ends standing)
     assert env.picture_ok is True and basket.claw_in == 16.0 and abs(basket.bearing_deg - 1.0) < 1e-9     # the centre picture's basket first
-    assert puck is not None and puck.claw_in == 14.0 and puck.bearing_deg != 5.0                           # the puck seen in the left picture, in the body frame
-    assert set(env.look_readings) == {"look_left", "look_right", "centre"} and env.look_readings["look_left"]["puck"][0] == 14.0    # what each picture read is kept for the run log
+    assert puck is not None and puck.claw_in == 8.0 and puck.bearing_deg != 5.0                           # the puck seen in the left picture, in the body frame
+    assert set(env.look_readings) == {"look_left", "look_right", "centre"} and env.look_readings["look_left"]["puck"][0] == 8.0    # what each picture read is kept for the run log
     import inspect
     src = inspect.getsource(br.RealEnv.after_throw).split('"""')[2]                                        # the code, not the docstring
     assert "claw_pose(" not in src and "sit_down" not in src and "ensure_rest" not in src and "_tx(" not in src       # nothing of my own: no claw steps, no entry, no rest, no raw writes
