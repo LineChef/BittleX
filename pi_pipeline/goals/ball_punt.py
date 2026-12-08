@@ -143,6 +143,7 @@ class BallPunt:
         from ..vision import miss_log
         miss_log.begin_session()                                            # the missed-ball pictures are counted per session (at most 6)
         self._last_watch = None                                             # (time, WatchResult) of the last attempt's post-punt watch: the next attempt starts from where the ball ended
+        self._attempt_n = 0                                                 # the attempt number in the run's picture file names (`log_pictures`)
 
     # ---------------------------------------------------------------------------------------------------- settings
     def knobs(self) -> list[Knob]:
@@ -203,6 +204,7 @@ class BallPunt:
             self._cam = CameraSnapshotter(settings.vision_serial_port, labels=settings.vision_labels, sensor_opt=0, ae_bump=settings.vision_ae_bump)     # exposure balancing stays on
             self.camera = bc._SnapshotCamera(self._cam)
         import threading
+        self.log_pictures(self.camera)
         threading.Timer(1.8, self.camera.premeter, kwargs={"force": True}).start()        # meter the light while he is standing up (the stand-up is 4 s of waiting anyway), not at the first picture
         bc._stand_if_lying(self._link)
         self.robot = bc.SerialRobot(self._link)
@@ -300,8 +302,27 @@ class BallPunt:
         return True, f"battery {pct}% ({volts:.2f} V)"
 
     # ---------------------------------------------------------------------------------------------------- one attempt
+    def log_pictures(self, camera) -> None:
+        """Keep every picture the session's camera gives, with its time and attempt, in the run's picture folder (`basket_run.save_picture`: `~/g2_runs/basket_run/pictures/<run>/a<attempt>_punt<n>.jpg` plus a
+        `pictures.jsonl` line), the folder the goal run report, the data groom and the sync already read, as the basket goal keeps its own (owner approved 2026-12-08: the punt kept none, so its misses could be read
+        from the logs only). The ball readings stay in the attempt's trace; match them by time. The look is wrapped on the instance, so the camera is still a `_SnapshotCamera` for the chase's checks."""
+        inner = getattr(camera, "look", None)
+        if not callable(inner):
+            return
+        from ..behavior import basket_run as br
+        stamp, n = time.strftime("%Y%m%d_%H%M%S"), [0]
+
+        def look(*a, **k):
+            jpeg = inner(*a, **k)
+            if jpeg:
+                n[0] += 1
+                br.save_picture(stamp, self._attempt_n, f"punt{n[0]:03d}", jpeg, extra={"goal": "ball_punt"})
+            return jpeg
+        camera.look = look
+
     def run_attempt(self, settings: dict, ctx: AttemptContext) -> AttemptResult:
         from ..behavior import punt_settings as ps
+        self._attempt_n += 1
         chase = _chase()
         ps.apply(chase, {k: v for k, v in settings.items() if k in ps.SPEC})
         from ..behavior import ball_color_store

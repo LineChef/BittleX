@@ -19,6 +19,8 @@ An attempt
 
 He says short cues as he goes ("searching", "target acquired", "punting") and "Got it." or "Missed." at the end.
 
+Every picture the camera takes during a session is kept on the Pi in the run's picture folder (`~/g2_runs/basket_run/pictures/<run>/`, files `a<attempt>_punt<n>.jpg` with a line each in `pictures.jsonl`), the same folder the basket goal uses, so the run report and the picture sync read both goals' pictures. The ball readings stay in the attempt's trace and match the pictures by time.
+
 How it ends
 -----------
 

@@ -1380,3 +1380,34 @@ def test_the_link_lists_only_the_holds_of_the_current_stand():
     assert lk.stand_holds_before(now=110.0) == {"stand_s": 10.0, "holds_s_before": [6.0, 2.0]}
     lk.hold_times = None
     assert lk.stand_holds_before(now=110.0) == {"stand_s": 10.0, "holds_s_before": []}
+
+
+class DisagreeEnv(Env):
+    """The after-throw look reads a far floor puck in one picture while `inside` pictures read a puck inside the tub (2026-12-08, run 2)."""
+    def __init__(self, inside, *a, **k):
+        super().__init__(*a, **k)
+        self.inside_pictures = inside
+
+    def after_throw(self):
+        basket, _ = self.look()
+        labels = ["look_left", "centre", "look_right"]
+        self.look_readings = {lab: {"inside": (120, 116, 40) if i < self.inside_pictures else None} for i, lab in enumerate(labels)}
+        self.w.walkup = True
+        return basket, P(13.2, 52.0, h=7)                                                                    # the far orange object read as a floor puck
+
+
+def test_a_floor_read_against_two_in_tub_reads_goes_to_the_close_confirm_and_a_puck_inside_is_a_make():
+    env = DisagreeEnv(2, [ok()], puck_after=["in"])
+    r = br.run_sequence(env, say=lambda s: None)
+    a = r["attempts"][0]
+    assert r["outcome"] == "made" and env.confirm_looks == 1 and env.picks == 0
+    assert a["after"]["disagree"] == {"was": bo.MISSED, "inside_looks": 2} and a["after"]["first_look"]["code"] == bo.NOT_SEEN
+
+
+def test_a_single_in_tub_read_next_to_a_floor_read_stays_a_miss_with_no_walk_up():
+    assert bo.after_look_code(bo.MISSED, 1) == bo.MISSED and bo.after_look_code(bo.MISSED, 2) == bo.NOT_SEEN
+    assert bo.after_look_code(bo.NOT_SEEN, 3) == bo.NOT_SEEN and bo.after_look_code(bo.NO_BASKET, 3) == bo.NO_BASKET
+    env = DisagreeEnv(1, [ok(), ok()], puck_after=[(24.0, 25.0), "in"])
+    r = br.run_sequence(env, say=lambda s: None)
+    a = r["attempts"][0]
+    assert a["after"]["code"] == bo.MISSED and "disagree" not in a["after"] and "confirm" not in a

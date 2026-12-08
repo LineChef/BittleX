@@ -1414,6 +1414,12 @@ def _attempt_once(env, rec: dict, holding: bool, say=print, persist=lambda state
                     "basket": None if basket is None else (round(basket.claw_in, 1), round(basket.bearing_deg, 1))}
     rec["after"]["attention_hold_s"] = getattr(env, "attention_hold_s", None)
     rec["after"]["pictures"] = getattr(env, "look_readings", None)                    # what each picture of the look read (the merge keeps one basket and one puck)
+    inside_looks = sum(1 for v in (rec["after"]["pictures"] or {}).values() if isinstance(v, dict) and v.get("inside"))
+    if bo.after_look_code(code, inside_looks) != code:                             # a floor read against in-tub reads in two pictures: the close confirm look decides (basket_outcome.AFTER_INSIDE_MIN_LOOKS)
+        rec["after"]["disagree"] = {"was": code, "inside_looks": inside_looks}
+        code = bo.after_look_code(code, inside_looks)
+        words = f"The looks disagree: {inside_looks} pictures read the puck inside the tub and one read it on the floor; walking up to check."
+        rec["after"].update({"code": code, "words": words})
     say(f"after the throw: {code}: {words}" + (f" (attention pose held {env.attention_hold_s} s)" if getattr(env, "attention_hold_s", None) is not None else ""))
     persist()
     if code == bo.NO_BASKET and hasattr(env, "confirm_look") and hasattr(env, "quick_basket"):
@@ -1428,7 +1434,7 @@ def _attempt_once(env, rec: dict, holding: bool, say=print, persist=lambda state
         persist()
     if bl.stop_requested():
         return "stopped", holding
-    if puck is not None:
+    if puck is not None and code == bo.MISSED:
         _say_target(announce)                                                      # the puck seen on the floor right after the throw
     confirm = code == bo.NOT_SEEN                                                  # a puck seen on the floor outside the tub is a certain miss: no confirm, straight to the pick-up (owner, 2026-11-24)
     if confirm and hasattr(env, "confirm_look"):

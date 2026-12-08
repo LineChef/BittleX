@@ -1828,3 +1828,27 @@ def test_a_punt_made_when_not_lined_up_is_forced_and_does_not_judge_the_punch_kn
     assert a.numbers["forced_punt"] is False and "punch" in a.stages
     assert f.numbers["forced_punt"] is True and "punch" not in f.stages and f.stages["align"] == 0.0 and f.success
     assert bp.round_format == "ball_anywhere"
+
+
+def test_the_ball_punt_keeps_every_picture_in_the_run_picture_folder(tmp_path, monkeypatch):
+    import glob
+    import json
+    import os
+    from pi_pipeline.goals.ball_punt import BallPunt
+    monkeypatch.setenv("HOME", str(tmp_path))
+
+    class Cam:
+        def __init__(self):
+            self.frames = [b"jpeg-1", None, b"jpeg-2"]
+
+        def look(self, still_s="keep"):
+            return self.frames.pop(0)
+
+    bp, cam = BallPunt(), Cam()
+    bp._attempt_n = 2
+    bp.log_pictures(cam)
+    assert [cam.look(), cam.look(), cam.look(0.5)] == [b"jpeg-1", None, b"jpeg-2"]          # the pictures pass through unchanged, arguments too
+    files = sorted(os.path.basename(f) for f in glob.glob(str(tmp_path / "g2_runs/basket_run/pictures/*/a02_punt*.jpg")))
+    assert files == ["a02_punt001.jpg", "a02_punt002.jpg"]                                     # no file for a look with no picture
+    rows = [json.loads(x) for x in open(glob.glob(str(tmp_path / "g2_runs/basket_run/pictures/*/pictures.jsonl"))[0])]
+    assert [r["goal"] for r in rows] == ["ball_punt", "ball_punt"] and rows[0]["attempt"] == 2

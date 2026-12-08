@@ -11,6 +11,14 @@ MADE, MISSED, NOT_SEEN, NO_BASKET = "made", "missed", "not_seen", "no_basket"
 CONFIRM_FLOOR_MIN_H_PX = 6     # in the close confirm picture a floor read under this many rows tall never outranks a puck read inside the tub (2026-12-07 review of every saved run picture with both reads: the floor reads 2 to 5 rows tall, 6 to 38 px, were all specks or nothing on the floor, the one real puck beside the tub 10 rows tall, 131 px; 2026-12-05 #117: a 5 by 2 px read turned a make into a miss)
 
 
+AFTER_INSIDE_MIN_LOOKS = 2     # the after-throw look: a floor read while at least this many of its pictures read a puck inside the tub is a disagreement, and the close confirm look decides (owner approved 2026-12-08: a make called a miss by one far floor read, 7 rows tall, against two in-tub reads; a replay of 89 saved after-throw looks changed only that one, and a single 8 px in-tub read next to a real floor puck stays a miss)
+
+
+def after_look_code(code: str, inside_looks: int) -> str:
+    """The after-throw look's code once its in-tub reads are counted: MISSED from a floor read while `inside_looks` >= AFTER_INSIDE_MIN_LOOKS pictures read a puck inside the tub becomes NOT_SEEN (the close confirm look decides)."""
+    return NOT_SEEN if code == MISSED and inside_looks >= AFTER_INSIDE_MIN_LOOKS else code
+
+
 def floor_counts(floor_puck) -> bool:
     """Does a floor read count against a puck read inside the tub in the close confirm picture (CONFIRM_FLOOR_MIN_H_PX)? None never does."""
     return floor_puck is not None and float(getattr(floor_puck, "height_px", CONFIRM_FLOOR_MIN_H_PX) or 0) >= CONFIRM_FLOOR_MIN_H_PX
