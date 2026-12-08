@@ -401,7 +401,12 @@ def test_the_arc_search_starts_from_4_5_to_8_true_inches_of_the_tub_with_a_loose
     for d in (4.5, 6.0, 8.0):
         st = br.CircleState(side=1)
         assert br.next_circle_action(None, tub(d, 14.0), st).why == "circling: close enough: turn so the tub is beside him" and st.phase == "arc"   # 14 degrees off: no facing first
-    assert br.next_circle_action(None, tub(6.0, 20.0), br.CircleState(side=1)).why == "circling: face the tub"
+    assert br.next_circle_action(None, tub(14.0, 20.0), br.CircleState(side=1)).why == "circling: face the tub"     # too far: face it before the walk up
+    st = br.CircleState(side=1)
+    a = br.next_circle_action(None, tub(7.4, -15.2), st)                                       # Dec 8 run 9: in range, 15.2 deg off: no facing turn (it crept him to 3.9 in)
+    assert a.why == "circling: close enough: turn so the tub is beside him" and a.value == -5 * 27.0 and st.phase == "arc"
+    assert [br.square_ask(b, 1) for b in (0.0, 15.0, -15.0, 40.0)] == [108.0, 81.0, 135.0, 54.0]   # the tub ends up beside him: about 90 less its bearing toward that side
+    assert br.square_ask(0.0, -1) == br.square_ask(10.0, 1) == 108.0 and br.square_ask(-15.0, -1) == 81.0
     a = br.next_circle_action(None, tub(4.0, 2.0), br.CircleState(side=1))
     assert a.kind == "back" and a.why == "circling: too near the tub to start, back off"
 

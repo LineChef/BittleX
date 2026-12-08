@@ -127,8 +127,18 @@ def test_a_relaxed_reading_must_be_confirmed_by_a_second_picture_that_agrees():
     a = pf.PuckReading(120, 108, 12, 9, 80, 0.0, 8.0, relaxed=True)
     assert pf.readings_agree(a, pf.PuckReading(124, 106, 11, 9, 80, 4.0, 9.0))
     assert not pf.readings_agree(a, pf.PuckReading(150, 106, 11, 9, 80, 12.0, 8.0))            # 12 degrees off
-    assert not pf.readings_agree(a, pf.PuckReading(120, 96, 8, 6, 40, 0.0, 14.0))              # 6 inches farther
+    assert pf.readings_agree(a, pf.PuckReading(120, 96, 8, 6, 40, 0.0, 14.0))                  # 6 inches farther by its row, about the same size: the row of a small blob jitters
+    assert not pf.readings_agree(a, pf.PuckReading(120, 140, 50, 40, 1500, 0.0, 3.0))          # a blob over 4 times larger: something else
+    assert not pf.readings_agree(pf.PuckReading(120, 82, 6, 4, 15, 0.0, 22.3, relaxed=True), pf.PuckReading(125, 125, 29, 28, 417, 3.5, 5.5))   # 2026-11-26: a speck by a hand, then the puck on the floor
+    assert pf.readings_agree(pf.PuckReading(135, 88, 14, 8, 69, 6.0, 14.1, relaxed=True), pf.PuckReading(135, 89, 4, 3, 8, 6.4, 13.2))           # 2026-11-29: the same far puck read 3.5 times smaller
     assert not pf.readings_agree(a, None) and not pf.readings_agree(None, a)
+
+
+def test_the_run_9_puck_whose_row_jittered_is_confirmed():
+    """2026-12-08 run 9 (a01_quick22 and 23, 2 s apart): the owner's puck read 13.0 then 20.9 inches by its row, 9x4 and 8x5 px, 1.9 and 7.7 degrees right; the distance test rejected it and the circle search went on."""
+    first = pf.PuckReading(124.6, 94.2, 9, 4, 30, 1.9, 13.0, relaxed=True)
+    second = pf.PuckReading(138.9, 85.8, 8, 5, 30, 7.7, 20.9, relaxed=True)
+    assert pf.readings_agree(first, second) and pf.readings_agree(second, first)
 
 
 def test_a_puck_cut_off_at_the_bottom_of_the_floor_rows_is_marked_clipped():

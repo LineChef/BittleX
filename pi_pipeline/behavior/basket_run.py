@@ -82,6 +82,14 @@ CIRCLE_ARC_DEG = 45.0                # one wide arc's heading change: 8 arcs a l
 CIRCLE_PIVOT_CHUNK_DEG = 54.0         # one pivot move is two cycles at most and turns him about 45 degrees (owner, 2026-11-25: about 22 a cycle; docs/rl/real-walk-log.md) (ball_chase.PIVOT_MAX_CYCLES, about 45 to 52 degrees by the owner's eye) and the mover caps an ask at 60: a bigger ask is made of moves this size, one after the other (owner, 2026-11-25: the 81 degree turn to put the tub beside him only turned 45, and the arc was too tight; the peek and the turn back asked for 108 and got 54 too)
 CIRCLE_SQUARE_ASK_DEG = 108.0          # what the first pivot asks for to turn him about 90 degrees: four cycles of about 22 each (two moves of two cycles; one move of two turned only about 45)
 CIRCLE_SQUARE_DEG = 90.0             # facing the tub, this pivot puts it beside him (checked by the gyro: the tub is out of the picture at 90 degrees)
+
+
+def square_ask(bearing_deg: float, side: int) -> float:
+    """The first pivot of the circle, asked (positive, whole pivot cycles): it turns him about CIRCLE_SQUARE_DEG less the tub's bearing toward the side it ends on, so a tub that is not dead ahead
+    still ends up beside him with no facing turn first (owner approved 2026-12-08: in run 9 a 15 deg facing turn crept him from 7.4 to 3.9 inches and cost a back-off). CIRCLE_SQUARE_ASK_DEG asks for CIRCLE_SQUARE_DEG."""
+    real_per_cycle = CIRCLE_SQUARE_DEG * bl.PIVOT_CYCLE_DEG / CIRCLE_SQUARE_ASK_DEG
+    cycles = max(1, round(max(0.0, CIRCLE_SQUARE_DEG - side * float(bearing_deg)) / real_per_cycle))
+    return cycles * bl.PIVOT_CYCLE_DEG
 CIRCLE_STRAIGHT_IN = 0.0             # no straight walk after an arc (owner, 2026-11-24): the arc is measured at about 15 inches of radius, already the circle we want, and on the simulated floor the 6 inches that widened a guessed 9 inch arc threw it out to 11 to 28 inches and lost the tub (without it 12.5 to 18); a number above 0 brings the walk back
 CIRCLE_PEEK_EVERY = 0                # no peeks (owner, 2026-11-25: the circle test ran 23 arcs and about two laps with the forward picture as the only check, and the peek was what lost the tub): the forward picture after each arc is the scan, a tub in it turns him outward, a puck in it ends the search; N > 0 peeks (turns toward the tub, reads its distance and the floor) every N arcs
 CIRCLE_TIGHT_MIN_TURN_DEG, CIRCLE_TIGHT_MAX_TURN_DEG = 15.0, 60.0   # the tub in the forward picture means the circle is too tight: turn away by how far forward it stands (it should be beside him), at least and at most this
@@ -598,16 +606,17 @@ def next_circle_action(puck, basket, st: CircleState) -> RAction:
         st.note_soft("back_off", d=round(d, 1))
         return RAction("back", min(bl.BACK_STEP_MAX_IN, CIRCLE_RADIUS_IN - d), "circling: too near the tub, back off")
     if st.phase == "face":
-        if abs(b) > CIRCLE_FACE_TOL_DEG:
+        in_range = d <= CIRCLE_START_IN + CIRCLE_START_TOL_IN                 # 4.5 to 8 inches (nearer was backed off above): no facing turn, the square turn below takes the tub's bearing in
+        if abs(b) > CIRCLE_FACE_TOL_DEG and not in_range:
             st.steps += 1
             return RAction("pivot" if abs(b) >= bl.PIVOT_MIN_DEG else "nudge", bl._pivot_for(b) if abs(b) >= bl.PIVOT_MIN_DEG else b, "circling: face the tub")
-        if d > CIRCLE_START_IN + CIRCLE_START_TOL_IN and st.start_walks < CIRCLE_START_WALKS:
+        if not in_range and st.start_walks < CIRCLE_START_WALKS:
             st.start_walks += 1                                               # facing it: walk up to about CIRCLE_START_IN of it, look again (the walk's length is a guess, the next look corrects it)
             st.steps += 1
             return RAction("forward", min(CIRCLE_START_STEP_IN, d - CIRCLE_START_IN), "circling: walk up to the tub")           # short steps: a 5.8 inch walk moved him 9 inches on 2026-11-24
         st.phase = "arc"
         st.steps += 1
-        return RAction("pivot", bl._pivot_for(-st.side * CIRCLE_SQUARE_ASK_DEG), "circling: close enough: turn so the tub is beside him")
+        return RAction("pivot", -st.side * square_ask(b, st.side), "circling: close enough: turn so the tub is beside him")
     # phase "look": he has turned toward the tub; turn back so the tub ends up beside him, more away from it when he is too near and only a little less when too far
     correction = max(-CIRCLE_WIDE_MAX_DEG, min(CIRCLE_CORRECTION_MAX_DEG, CIRCLE_RADIUS_GAIN * (CIRCLE_RADIUS_IN - d)))
     turn_back = CIRCLE_SQUARE_DEG + correction - st.side * b                         # signed: a tub he has turned past (on the other side of his nose) needs the longer turn back
@@ -1958,7 +1967,7 @@ class RealEnv:
         return (cur[0], cur[1], None)                                     # not confirmed: nothing inside
 
     def look(self):
-        """The retrieval's look: a quick claw-down picture, as the ball goal takes while it walks up (the puck's distance from its row). A puck read only by the relaxed second pass (a small or pale one, `PuckReading.relaxed`) is trusted when a second picture puts it in the same place: a speck of the room's clutter does not stay put in the same spot relative to G2 as he moves.
+        """The retrieval's look: a quick claw-down picture, as the ball goal takes while it walks up (the puck's distance from its row). A puck read only by the relaxed second pass (a small or pale one, `PuckReading.relaxed`) is trusted when a second picture shows it on the same side at about the same size (`readings_agree`): a speck of the room's clutter does not stay put relative to G2 as he moves.
         `G2_PUCK_RELAXED_CONFIRM=0` takes the first picture as it is."""
         from ..vision import puck_finder as pf
         basket, puck = self._quick("width")
@@ -1967,7 +1976,7 @@ class RealEnv:
         if relaxed_read_is_clear(puck):
             return basket, puck                                           # near and wide enough to be the puck: no second picture (about 1.5 s standing still)
         basket2, puck2 = self._quick("width")
-        if pf.readings_agree(puck, puck2):
+        if pf.readings_agree(puck, puck2):                                # same side and about the same blob size; not the distance (a small far blob's row jitters)
             return basket2, puck2
         return basket2, None                                              # not confirmed: not seen
 

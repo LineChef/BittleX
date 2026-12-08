@@ -330,11 +330,20 @@ def near_distance(base_row: float) -> float:
     return float(np.interp(base_row, rows, inches))
 
 
+AGREE_SIZE_RATIO = 4.0      # `readings_agree`: the two blobs' larger sides (width or height, pixels) within this factor. 2026-12-08 replay of 201 saved confirm pairs: the same real puck 1 to 3 s apart read up to 3.5 times larger in one picture (14x8 then 4x3 px, a far puck), a puck in a hand against the puck on the floor 4.8 (6x4 then 29x28)
+
+
+def _blob_side(r) -> int:
+    return max(int(getattr(r, "width_px", 0) or 0), int(getattr(r, "height_px", 0) or 0), 1)
+
+
 def readings_agree(a, b, bearing_deg: float = 8.0) -> bool:
-    """Do two readings of the puck from two pictures put it in the same place? Same side within `bearing_deg` and a distance within a quarter or 2 inches, whichever is larger. None never agrees."""
+    """Do two readings of the puck from two pictures show the same thing? Same side within `bearing_deg` and a blob of about the same size (larger sides within AGREE_SIZE_RATIO). None never agrees.
+    The distance (`claw_in`, from the blob's row) is not compared: a small far blob's row jitters (2026-12-08 run 9: the owner's puck read 13.0 then 20.9 inches 2 s apart, 9x4 and 8x5 px, so the old distance test rejected it and the circle search went on)."""
     if a is None or b is None:
         return False
-    return abs(a.bearing_deg - b.bearing_deg) <= bearing_deg and abs(a.claw_in - b.claw_in) <= max(2.0, 0.25 * max(a.claw_in, b.claw_in))
+    sa, sb = _blob_side(a), _blob_side(b)
+    return abs(a.bearing_deg - b.bearing_deg) <= bearing_deg and max(sa, sb) <= AGREE_SIZE_RATIO * min(sa, sb)
 
 
 def find_puck(jpeg: bytes, basket=None, by: str = "row") -> PuckReading | None:
