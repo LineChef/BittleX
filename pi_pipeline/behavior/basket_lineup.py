@@ -22,6 +22,7 @@ TARGET_IN = 15.0              # the shot distance as the claw-down tub reading g
 DIST_TOL_IN = 1.5            # accepted distance error on the far side of the target (the calibration fit is within 1 inch); the near side accepts CLOSE_TOL_RATIO of it: the lob goes long from too close and each timed turn creeps him 1 to 3.7 inches nearer
 CLOSE_TOL_RATIO = 0.67       # the near side's share of the tolerance for a line-up with its own target (the confirm walk-up); the shot's line-up uses SHOT_CLOSE_TOL_IN
 SHOT_CLOSE_TOL_IN = 0.5      # the shot's line-up accepts a reading at most this far nearer than the target (one tape pixel is about 0.45 inch there: at 15.0 that is 38 and 39 px, no longer 40 px = 14.2). Owner approved 2026-12-02 (plan item 6): 8 of 31 Dec 1-2 shots were taken at the near edge 14.2, the line-up shooting at the first reading inside the window after a back-up from too close, and every follow-up from too close missed; the far side is decided by the 15/16/17 series
+EDGE_IN = 0.05               # a reading this close outside the distance window counts as inside it: the tub's width comes in whole pixels and at the shot one pixel is about 0.5 inch (34 px reads 17.01, 35 px 16.47, 36 px 15.96), so with a 16.0 to 17.0 window only 35 px passed and the Dec 8 line-ups took 10 to 47 moves (run 5 rejected a centred tub at 17.01); the edges inclusive the window is 34 to 36 px (owner, 2026-12-08: "investigate why and fix")
 FORCE_MIN_IN = 12.0          # a forced shot (the round's first shot, attempts used up) only from a tub reading at least this far: nearer, he keeps correcting (owner approved 2026-12-02, plan item 7: forced shots from 4.7 to 8 inches, one a false tub reading, all missed)
 BUFFER_IN = _T(6.0)           # never closer than this to the basket (owner: he can get within 6 inches without pushing it)
 CLOSE_MARGIN_IN = _S(2.0)     # inside BUFFER_IN + this he backs up before anything else (no turning next to the basket)
@@ -171,7 +172,7 @@ def next_action(reading, st: LineupState, target_in: float | None = None, dist_t
         st.backed = True
         st.last_back_in = back_inches_to_target(d, b, target_in)
         return Action("back", st.last_back_in, "inside the buffer: back up first")
-    if st.cap is not None and st.corrections >= st.cap and d >= FORCE_MIN_IN and not (abs(b) <= align_tol and -close_tol <= d - target_in <= dist_tol):
+    if st.cap is not None and st.corrections >= st.cap and d >= FORCE_MIN_IN and not (abs(b) <= align_tol and -close_tol - EDGE_IN <= d - target_in <= dist_tol + EDGE_IN):
         st.forced = True                                                       # the attempts are used up and he is not lined up: the shot is taken as he stands (lined up on the last look, it is an ordinary shot, not forced: 2026-11-29 run 1)
         return Action("shoot", 0.0, f"{st.cap} alignment attempts used: taking the shot")
     width = getattr(reading, "width_px", None)
@@ -187,17 +188,17 @@ def next_action(reading, st: LineupState, target_in: float | None = None, dist_t
     if abs(b) >= PIVOT_MIN_DEG:
         st.bump()
         return Action("nudge", b, "basket off to the side: a timed turn onto it")
-    if st.backed and d - target_in > dist_tol and abs(b) > align_tol:
+    if st.backed and d - target_in > dist_tol + EDGE_IN and abs(b) > align_tol:
         st.bump()                                                    # backed up, now too far and not squared up: turn to the tub first (a pivot when it is 18 degrees or more off, else a small turn), then walk forward
         return Action("pivot", _pivot_for(b), "re-align after the back-up before walking forward") if abs(b) >= PIVOT_MIN_DEG else Action("nudge", b, "re-align after the back-up before walking forward")
-    if d - target_in > dist_tol:
+    if d - target_in > dist_tol + EDGE_IN:
         cap = FAR_STEP_MAX_IN if d > FAR_IN else FWD_STEP_MAX_IN
         step = min(cap, d - target_in if abs(b) > align_tol else max(d - target_in, MIN_STEP_IN), d - BUFFER_IN - CLOSE_MARGIN_IN)   # never ends inside the buffer. Facing the tub, a reading past the far side by less than MIN_STEP_IN still gets the shortest walk (MIN_STEP_IN, about 0.4 s): it used to count as aligned, so with the pinned 0.5 inch tolerance 20 of 41 shots since 2026-12-02 were thrown from 17.5 to 17.7, outside the owner's 16.0 to 17.0 window (2026-12-07). Not facing it, the small turn below comes first, as before: a timed turn creeps him 1 to 2 inches nearer (median 1.2 over 98 logged turns), about what that excess needs
         if step >= MIN_STEP_IN:
             st.bump()
             st.backed = False
             return Action("forward", step, "too far: walk closer")
-    if target_in - d > close_tol:
+    if target_in - d > close_tol + EDGE_IN:
         st.bump()
         st.backed = True
         st.last_back_in = back_inches_to_target(d, b, target_in)

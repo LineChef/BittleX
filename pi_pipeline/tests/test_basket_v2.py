@@ -404,3 +404,14 @@ def test_the_arc_search_starts_from_4_5_to_8_true_inches_of_the_tub_with_a_loose
     assert br.next_circle_action(None, tub(6.0, 20.0), br.CircleState(side=1)).why == "circling: face the tub"
     a = br.next_circle_action(None, tub(4.0, 2.0), br.CircleState(side=1))
     assert a.kind == "back" and a.why == "circling: too near the tub to start, back off"
+
+
+def test_the_shot_window_counts_its_printed_edges_as_inside(monkeypatch):
+    from pi_pipeline.behavior import basket_lineup as bl
+    monkeypatch.setattr(bl, "TARGET_IN", 16.5)
+    monkeypatch.setattr(bl, "DIST_TOL_IN", 0.5)
+    tub = lambda d, b=-1.0: SimpleNamespace(claw_in=d, bearing_deg=b, width_px=40)             # noqa: E731
+    for d in (17.01, 16.47, 15.96):                                                            # 34, 35 and 36 px (Dec 8 run 5: a centred tub at 17.01 was walked away from)
+        assert bl.next_action(tub(d), bl.LineupState()).kind == "shoot"
+    assert bl.next_action(tub(17.50), bl.LineupState()).kind == "forward"                       # 33 px: too far
+    assert bl.next_action(tub(15.48), bl.LineupState()).kind == "back"                          # 37 px: too close
