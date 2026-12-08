@@ -186,3 +186,15 @@ def test_a_sagged_low_reading_is_re_read_and_the_best_one_decides(monkeypatch):
     assert B.settled_gate(object(), sleep=lambda s: (_ for _ in ()).throw(AssertionError("no wait for a normal reading"))) == (True, 70, 7.9)
     monkeypatch.setattr(B, "motion_gate", lambda link, **kw: (True, None, None))
     assert B.settled_gate(object(), sleep=lambda s: (_ for _ in ()).throw(AssertionError("no wait for an unreadable pack"))) == (True, None, None)
+
+
+def test_a_low_reading_is_re_read_with_the_pack_limit_off_too(monkeypatch):
+    """2026-12-08: with G2_PACK_GATE off, motion_gate passes a 24% reading (ok True), so the gate returned it at once and the goal refused on the percent: a dip under load (60 to 62% at rest) ended the session."""
+    from pi_pipeline.power import battery as B
+    reads = iter([(True, 24, 7.52), (True, 61, 7.80)])
+    monkeypatch.setattr(B, "motion_gate", lambda link, **kw: next(reads))
+    waits = []
+    assert B.settled_gate(object(), sleep=waits.append) == (True, 61, 7.80) and waits == [4.0]
+    low = iter([(True, 24, 7.52), (True, 26, 7.55), (True, 25, 7.54)])
+    monkeypatch.setattr(B, "motion_gate", lambda link, **kw: next(low))
+    assert B.settled_gate(object(), sleep=lambda s: None) == (True, 26, 7.55)       # still low: the best reading, the limit's own verdict (off: let through), so the goal's percent check decides as before

@@ -40,8 +40,9 @@ PIVOT_FULL_DEG = 27.0         # a basket 18 to 27 degrees off is turned onto wit
 AIM_OFFSET_DEG = 0.0           # + = aim this far to the right of the basket's centre (the goal learns it): the basket is lined up at this far left of straight ahead, so it reads at minus this bearing
 MAX_CORRECTIONS = 60
 ALIGN_ATTEMPTS, ALIGN_RESETS = 5, 1       # the round's line-up gets this many alignment attempts (a turn, a walk or a back-up, then a new picture) before the shot is taken aligned or not; the count starts over this many times: when he has to back up out of the buffer, or has lost the tub and found it again (owner, 2026-11-29)
-CONFIRM_READING_IN = _T(10.0)  # the confirm look's walk-up target, as the finder READS it (8 inches from the claw tip really: the finder reads 1.8 inches long at 8 inches in the attention pose); a look from 7 to 13 inches is fine (owner, 2026-11-24)
-CONFIRM_TOL_IN = _S(3.0)       # 7 to 13 inches: a forward walk moves him 5 to 10 inches (about 8) whatever is asked, 12 logged walks (2026-11-25), so a window narrower than that overshot, backed up and re-aligned; a puck inside the tub read 49 coloured pixels at 12.6 inches
+CONFIRM_NEAR_IN, CONFIRM_FAR_IN = 4.5, 8.0   # true inches: the confirm walk-up ends 4.5 to 8 inches from the tub, the same window the circle search starts from (basket_run.CIRCLE_START_*), so the search starts where the walk-up leaves him (owner, 2026-12-08: "align the check if he made the shot distance and the search for the puck distance so they match up. for both of them use the 4.5 - 8 inch range"). Until then 4.5 to 12.4 true (old-scale 7 to 13, owner 2026-11-24)
+CONFIRM_READING_IN = (CONFIRM_NEAR_IN + CONFIRM_FAR_IN) / 2   # 6.25: the walk-up's target; the window is this plus or minus CONFIRM_TOL_IN on both sides (lineup gets close_tol=CONFIRM_TOL_IN, not the CLOSE_TOL_RATIO share)
+CONFIRM_TOL_IN = (CONFIRM_FAR_IN - CONFIRM_NEAR_IN) / 2       # 1.75. A forward walk moves him 5 to 10 inches whatever is asked (12 logged walks, 2026-11-25), so a long walk into this window can overshoot and back up: watch the walk-up's move count
 CORNER_WIDTH_JUMP, CORNER_BEARING_DEG = 1.15, 8.0   # a back-up that makes the strip wider by this much, seen this far off his nose, means he is looking at a corner of the tub (two faces make the strip wider and the distance read short: 51 pixels at 18.6 inches became 72 at "12.6" after a back-up, 2026-11-25): face it squarely before trusting the distance
 TURN_REAL_RATIO = 0.78         # a pivot or scan turns about this fraction of what is asked (Dec 1-2 runs: 27 asked, median 20 to 22 real, spread 22 to 25)
 NUDGE_CREEP_IN = 1.8           # a timed turn (nudge) walks him about this much nearer (Dec 1-2: kwkL median +2.3, kwkR +1.3 inches)
@@ -270,7 +271,7 @@ def nearer_prediction(a, b, pred: tuple):
     return a if cost(a) <= cost(b) else b
 
 
-def lineup(look, mover, max_steps: int = 120, say=print, target_in: float | None = None, dist_tol: float | None = None, align_tol: float | None = None, first=None, announce=None, attempt_cap: int | None = ALIGN_ATTEMPTS, search_sign: int = 1) -> dict:
+def lineup(look, mover, max_steps: int = 120, say=print, target_in: float | None = None, dist_tol: float | None = None, align_tol: float | None = None, first=None, announce=None, attempt_cap: int | None = ALIGN_ATTEMPTS, search_sign: int = 1, close_tol: float | None = None) -> dict:
     """Run the line-up. `search_sign`: -1 to search for the tub to the left first (it was last seen there), else to the right. `look()` takes a fresh picture and returns a reading or None; `mover` has scan(deg), pivot(deg), nudge(deg), forward(inches), back(inches) (each one step, then still, and answering "fell" when he went over). Returns
     {"outcome": "aligned" | "forced" (the shot is taken after ALIGN_ATTEMPTS attempts, aligned or not) | "basket_not_found" | "could_not_align" | "too_many_steps" | "fell", "steps": [...], "last": reading}."""
     st, reading = LineupState(cap=attempt_cap, search_sign=-1 if search_sign < 0 else 1), None
@@ -298,7 +299,7 @@ def lineup(look, mover, max_steps: int = 120, say=print, target_in: float | None
             if not agreed:
                 st.hint_b = float(reading.bearing_deg)
             reading = again if agreed else None
-        act = next_action(reading, st, target_in, dist_tol, align_tol)
+        act = next_action(reading, st, target_in, dist_tol, align_tol, close_tol)
         unseen = reading is None
         pred = predict(reading, act)
         st.log.append({"action": act.kind, "value": round(act.value, 1), "why": act.why, "claw_in": None if reading is None else round(reading.claw_in, 1),

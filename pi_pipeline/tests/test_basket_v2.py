@@ -158,7 +158,7 @@ def test_the_claw_down_tub_reading_is_true_inches_and_the_targets_keep_the_spot(
     from pi_pipeline.behavior import basket_lineup as bl
     from pi_pipeline.vision import basket_finder as bf
     assert abs(bf.true_from_old(16.0) - 17.11) < 0.02 and abs(bf.true_span(2.5) - 3.93) < 0.01             # the 2026-11-29 refit: the shot he stands at reads 17 true inches, not 13.3
-    assert bl.TARGET_IN == 15.0 and bl.DIST_TOL_IN == 1.5 and abs(bl.CONFIRM_READING_IN - bf.true_from_old(10.0)) < 1e-9      # the shot is the dialed-in 16 inches (the tub reads 15.0 there); the confirm walk-up and the circle keep their spots
+    assert bl.TARGET_IN == 15.0 and bl.DIST_TOL_IN == 1.5 and bl.CONFIRM_READING_IN == 6.25      # the shot is the dialed-in 16 inches (the tub reads 15.0 there); the confirm walk-up ends 4.5 to 8 true inches out (2026-12-08); the circle keeps its spot
     assert abs(br.CIRCLE_RADIUS_IN - bf.true_from_old(16.0)) < 1e-9
     for w in (21, 40, 63):                                                     # the same width: the old reading and the new one are the conversion of each other
         old = bf.BLUE_K / w + bf.BLUE_C
@@ -391,6 +391,32 @@ def test_v3_lines_up_by_sideways_inches_at_the_station_then_walks_once(monkeypat
     monkeypatch.setenv("G2_RETRIEVAL_APPROACH", "v3")
     assert br._next_retrieval_action(far, None, br.RState()) == v2
     assert abs(br.side_inches(6.0, 0.0)) < 1e-9 and br.side_inches(6.0, 10.0) > 1.5
+
+
+def test_the_confirm_walk_up_and_the_circle_start_share_one_4_5_to_8_inch_window():
+    """Owner, 2026-12-08: the walk-up that checks the shot and the start of the puck search use the same 4.5 to 8 true-inch range."""
+    from pi_pipeline.behavior import basket_lineup as bl
+    w = (bl.CONFIRM_READING_IN, bl.CONFIRM_TOL_IN, bl.CONFIRM_ALIGN_TOL_DEG)
+    assert (bl.CONFIRM_READING_IN - bl.CONFIRM_TOL_IN, bl.CONFIRM_READING_IN + bl.CONFIRM_TOL_IN) == (bl.CONFIRM_NEAR_IN, bl.CONFIRM_FAR_IN) == (4.5, 8.0)
+    assert (br.CIRCLE_START_MIN_IN, br.CIRCLE_START_IN + br.CIRCLE_START_TOL_IN) == (bl.CONFIRM_NEAR_IN, bl.CONFIRM_FAR_IN)
+    tub = lambda d, b=0.0: SimpleNamespace(claw_in=d, bearing_deg=b)                           # noqa: E731
+    near = bl.CONFIRM_TOL_IN
+    assert bl.next_action(tub(8.0), bl.LineupState(cap=None), *w, close_tol=near).kind == "shoot"           # the far edge looks
+    assert bl.next_action(tub(8.2), bl.LineupState(cap=None), *w, close_tol=near).kind == "forward"         # past it: walk up
+    assert bl.next_action(tub(4.6), bl.LineupState(cap=None), *w, close_tol=near).kind == "shoot"           # the near edge looks
+    assert bl.next_action(tub(4.4), bl.LineupState(cap=None), *w, close_tol=near).kind == "back"            # nearer: back off, as the circle start does
+    assert bl.next_action(tub(4.7), bl.LineupState(cap=None), *w).kind == "back"                            # without close_tol the near side would be only 1.2 inches
+    moves = []
+
+    class Mover:
+        def __getattr__(self, name):
+            return lambda v: moves.append(name) or "ok"
+    r = bl.lineup(lambda: tub(4.7), Mover(), target_in=w[0], dist_tol=w[1], align_tol=w[2], attempt_cap=None, close_tol=near)
+    assert r["outcome"] == "aligned" and moves == []                                                         # the walk-up passes close_tol through
+    for d in (4.6, 6.0, 7.9):                                                                                # wherever the walk-up leaves him, the circle turns at once
+        assert br.next_circle_action(None, tub(d, 10.0), br.CircleState(side=1)).kind == "pivot"
+    import inspect
+    assert "close_tol=bl.CONFIRM_TOL_IN" in inspect.getsource(br)
 
 
 def test_the_arc_search_starts_from_4_5_to_8_true_inches_of_the_tub_with_a_loose_facing():
