@@ -569,6 +569,22 @@ def test_the_ball_punt_approach_runs_one_attempt_on_fakes():
     res = bp.run_attempt(settings, AttemptContext(say=lambda m: None))
     o = bp.score(res, settings)
     assert res.ended == "punted" and o.code == "hit" and o.success
+    import time as _t
+    rob = ClawRobot()
+    rob.stand_log = []
+    bp2 = ball_punt.BallPunt(robot=rob, camera=FakeCamera([picture([disc(122, 110, 50)]), picture([disc(122, 60, 6)])]))
+    orig = bc.run_chase
+
+    def chase_that_stands(robot, *a, **k):
+        robot.stand_log.append({"from": "rest", "pitch": 0.0, "roll": 0.0, "repeat": False, "seconds": 7.5, "ended_at": _t.monotonic()})
+        return orig(robot, *a, **k)
+    bc.run_chase, saved = chase_that_stands, bc.run_chase
+    try:
+        res2 = bp2.run_attempt(settings, AttemptContext(say=lambda m: None))
+    finally:
+        bc.run_chase = saved
+    end = res2.extra["stand_ends"][0]
+    assert end["seconds"] == 7.5 and 0.0 <= end["at_s"] < 5.0 and "ended_at" not in end      # each stand-up's length and when in the attempt it ended (owner approved 2026-12-08)
 
 
 def test_lessons_are_the_kept_then_undone_changes():

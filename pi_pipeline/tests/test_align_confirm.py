@@ -45,6 +45,12 @@ def test_a_close_line_up_waits_for_a_second_picture_and_turns_on_the_mean(monkey
     assert p.confirm_bearing is None
 
 
+def test_by_default_a_close_line_up_turns_on_one_picture():
+    """Owner approved 2026-12-08: 81 of 93 second pictures agreed with the first within 8 deg (standing still the bearing moved a median 0.1 deg) and each cost about 4 s, so the second picture is off."""
+    assert bc.ALIGN_CONFIRM_IN == 0.0
+    assert bc.ChasePlanner().decide(reading(3.0, 30.0)).kind == "align"
+
+
 def test_two_pictures_that_disagree_get_one_more_look_then_the_newest_is_used(monkeypatch):
     monkeypatch.setattr(bc, "ALIGN_CONFIRM_IN", 5.0)
     p = bc.ChasePlanner()

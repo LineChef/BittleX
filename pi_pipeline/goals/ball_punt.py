@@ -371,7 +371,8 @@ class BallPunt:
         extra = {"punt_log": list(planner.punt_log), "walk_log": list(planner.walk_log), "back_s": round(planner.back_s, 1)}
         if self.pace is not None:
             extra["pace"] = self.pace.snapshot()
-        extra["stand_ends"] = list(getattr(self.robot, "stand_log", []) or [])[stand_n0:]        # (owner-approved 2026-11-17) how level every stand-up ended, to see how often a stand is rolled
+        extra["stand_ends"] = [{**{k: v for k, v in e.items() if k != "ended_at"}, "at_s": round(e["ended_at"] - t0, 1) if isinstance(e.get("ended_at"), (int, float)) else None}
+                               for e in list(getattr(self.robot, "stand_log", []) or [])[stand_n0:]]        # (owner-approved 2026-11-17) how level every stand-up ended, to see how often a stand is rolled
         return AttemptResult(ended, round(time.monotonic() - t0, 1), trace, extra)
 
     # ---------------------------------------------------------------------------------------------------- scoring

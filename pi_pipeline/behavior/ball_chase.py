@@ -255,7 +255,7 @@ ALIGN_PULSE_FLOOR_DEG = 9.0    # the timed fallback of a line-up pulse is never 
 ALIGN_PULSE_FLOOR_MIN_S = 0.3  # ... and never under this
 ALIGN_FAR_IN = 5.0             # farther than this (inside the nudge range) the ball must be within ALIGN_FAR_DEG before he walks on: line up where the bearing is steady, then walk straight in (2026-11-15)
 ALIGN_FAR_DEG = 6.0
-ALIGN_CONFIRM_IN = 5.0         # at this range or closer a line-up turn is sized from two pictures that agree (the bearing swings 25 to 40 degrees from one picture to the next at 2 to 4 in: the camera is on the claw)
+ALIGN_CONFIRM_IN = 0.0         # at this range or closer a line-up turn is sized from two pictures that agree. Off (was 5.0, owner approved 2026-12-08): of 93 second pictures in the Nov 16 to Dec 8 punt runs 81 agreed with the first within 8 deg, standing still the bearing moved a median 0.1 deg between pictures, and each cost about 4 s
 ALIGN_CONFIRM_AGREE_DEG = 8.0  # two bearings this close are the same reading; otherwise look once more and use the newest
 
 PIVOT_TOKENS = ("kvtL", "kvtR")
@@ -1698,6 +1698,7 @@ class SerialRobot:
         return self._stand_up_from("attention")
 
     def _stand_up_from(self, pose: str) -> str:
+        t_begin = self._clock()                           # the stand-up's own length goes in `stand_log` (owner approved 2026-12-08: the punt's first move starts a median 12.3 s into an attempt)
         if self._link_fell():
             return "fell"                                 # never stood up after a fall (the link refuses it anyway)
         if hasattr(self._lk, "last_motion_command"):
@@ -1727,7 +1728,8 @@ class SerialRobot:
                 t = self._tilt(0.3)
                 if t is not None:
                     self._stand_tilt = t                  # how he stands when the legs hold: the sag check compares with this
-                    self.stand_log.append({"from": pose, "pitch": round(t[0], 1), "roll": round(t[1], 1), "repeat": bool(self._level_retry)})
+                    self.stand_log.append({"from": pose, "pitch": round(t[0], 1), "roll": round(t[1], 1), "repeat": bool(self._level_retry),
+                                           "seconds": round(self._clock() - t_begin, 1), "ended_at": self._clock()})
                     del self.stand_log[:-40]
                     log.info("stand-up from %s ended pitch %+.1f roll %+.1f deg", pose, t[0], t[1])
                     if max(abs(t[0]), abs(t[1])) > STAND_LEVEL_DEG and not self._level_retry and pose != "attention":

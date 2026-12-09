@@ -516,6 +516,8 @@ def test_a_stand_up_that_ends_rolled_is_repeated_once_and_every_stand_up_is_logg
     r.claw_pose = lambda *a, **k: "ok"
     assert r._stand_up_from("rest") == "ok"
     assert [e["roll"] for e in r.stand_log] == [20.0, 2.0] and [e["repeat"] for e in r.stand_log] == [False, True]   # rolled 20 deg: once more from rest, level the second time
+    assert all(e["seconds"] > 0 and e["ended_at"] > 0 for e in r.stand_log)                              # each stand-up's own length and when it ended (owner approved 2026-12-08)
+    assert r.stand_log[0]["ended_at"] < r.stand_log[1]["ended_at"]
     assert sent.count("kbalance") == 2 and "krest" in sent
 
 
