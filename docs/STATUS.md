@@ -197,6 +197,7 @@ Tested on the real robot
 
 The following have not been run on G2:
 
+- The basket confirm walk-up's early end on two pictures that agree on a puck inside the tub, its no-turn rule nearer than about 6.8 inches, and the tub finder's furniture-edge rule (the walk-up and the tub finder are described on the [basket page](goals/basket.md))
 - The green-band passes
 - The tub's true-inch distance with the converted targets
 - The learned throwing distance taking effect
