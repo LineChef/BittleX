@@ -155,6 +155,7 @@ class RState:
     flank_looks: int = 0             # looks beside the tub made before the pivot scan (0 to 2): the puck of a miss lands beside or behind the tub
     expect: tuple | None = None      # (inches, bearing degrees): where the puck should read now, its last reading carried through every move decided since (`_carry_expected`)
     expect_from_in: float | None = None   # the distance of the reading `expect` was carried from
+    seen_looks: int = 0              # looks in a row that saw the puck (0 after a look without it): a relaxed-pass sighting restarts the search circle only from the second (`_note_sighting`)
 
 
 TUB_FLANK_MAX_BEARING_DEG = 45.0      # the tub is "ahead" (inside this bearing) when the puck is not in view: only then are its flanks looked at first
@@ -271,7 +272,7 @@ def _next_retrieval_action_v2(puck, basket, st: RState) -> RAction:
             st.last_seen_in = None
             return RAction("pick", 0.0, "the puck was centred at the claw and is out of view now: under the jaw, pick it up")
         return _next_retrieval_action(puck, basket, st, v1=True)          # lost from view: the back-up and scan as before
-    st.scanned_deg = 0.0
+    _note_sighting(puck, st)
     d, b = float(puck.claw_in), float(puck.bearing_deg)
     col_err = float(getattr(puck, "x", 120.0)) - puck_close.PICK_COL
     st.last_seen_in = d
@@ -344,11 +345,23 @@ def _far_puck_action(puck, st: RState) -> RAction | None:
 def _next_retrieval_action(puck, basket, st: RState, v1: bool = False) -> RAction:
     """The next step toward the puck from a fresh look (a PuckReading or None, and the basket reading or None in the same picture): the far-puck rule (`_far_puck_action`), then the version's decision (`_retrieval_step`), every version and every caller
     (the basket goal and the pick-up drill through `retrieve`, the made-up floor of `retrieval_sim`). `v1=True` (version 2's lost-from-view fallback) is the version 1 decision alone."""
+    if puck is None:
+        st.seen_looks = 0
     if v1:
         return _retrieval_step(puck, basket, st, v1=True)
     act = _far_puck_action(puck, st) or _retrieval_step(puck, basket, st)
     _carry_expected(puck, act, st)
     return act
+
+
+RELAXED_RESET_LOOKS = 2                # a puck read only by the relaxed pass restarts the search circle (`scanned_deg` back to 0) only when this many looks in a row see it: 9 of the 10 retrievals of Dec 1 to 8 that ended "puck not found" after a sighting had chased a relaxed-pass phantom (glare or wood grain, gone at the next look), and each phantom gave the scan a fresh full circle (21 to 30 scans); no retrieval found the puck after scan 10. MAX_SCANS still caps the scans in all
+
+
+def _note_sighting(puck, st: RState) -> None:
+    """A look that sees the puck: counts it in `seen_looks` and restarts the search circle, at once for a strict-pass reading, from the RELAXED_RESET_LOOKS-th look in a row for a relaxed-pass one."""
+    st.seen_looks += 1
+    if not getattr(puck, "relaxed", False) or st.seen_looks >= RELAXED_RESET_LOOKS:
+        st.scanned_deg = 0.0
 
 
 def _retrieval_step(puck, basket, st: RState, v1: bool = False) -> RAction:
@@ -369,7 +382,7 @@ def _retrieval_step(puck, basket, st: RState, v1: bool = False) -> RAction:
         st.scanned_deg += SCAN_STEP_DEG
         st.scans += 1
         return RAction("scan", SCAN_STEP_DEG * st.scan_dir, "puck not in view: pivot scan")
-    st.scanned_deg = 0.0
+    _note_sighting(puck, st)
     d, b = float(puck.claw_in), float(puck.bearing_deg)
     st.last_seen_in = d
     if abs(b) > ALIGN_DEG:

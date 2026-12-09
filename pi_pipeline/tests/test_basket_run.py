@@ -1437,3 +1437,50 @@ def test_the_link_lists_only_the_holds_of_the_current_stand():
     assert lk.stand_holds_before(now=110.0) == {"stand_s": 10.0, "holds_s_before": [6.0, 2.0]}
     lk.hold_times = None
     assert lk.stand_holds_before(now=110.0) == {"stand_s": 10.0, "holds_s_before": []}
+
+
+def _scans_left(st, puck_after):
+    """Scans the retrieval makes from `st` with nothing in view until it gives up, after one look that reads `puck_after` and its back-ups."""
+    br.next_retrieval_action(puck_after, None, st)
+    n = 0
+    while True:
+        a = br.next_retrieval_action(None, None, st)
+        if a.kind == "give_up":
+            return n
+        n += a.kind == "scan"
+
+
+def test_a_relaxed_sighting_gone_at_the_next_look_does_not_restart_the_search_circle(monkeypatch):
+    """Dec 1-8: 9 of 10 "puck not found" retrievals after a sighting had chased a relaxed-pass phantom, and each gave the scan a fresh circle; the basket goal and the pick-up drill share this retrieval."""
+    for version in ("v1", "v2"):
+        monkeypatch.setenv("G2_RETRIEVAL_APPROACH", version)
+        _check_the_circle_after_a_relaxed_sighting()
+
+
+def _check_the_circle_after_a_relaxed_sighting():
+
+    def after_ten(puck):
+        st = br.RState()
+        for _ in range(10):
+            assert br.next_retrieval_action(None, None, st).kind == "scan"
+        return st, _scans_left(st, puck)
+
+    phantom = P(13.0, 2.0)
+    phantom.relaxed = True
+    st, left = after_ten(phantom)
+    assert left == 4 and st.scans == 14                                     # the circle goes on where it was: 14 scans of 27 degrees in all
+    st, left = after_ten(P(13.0, 2.0))
+    assert left == 14 and st.scans == 24                                    # a strict-pass sighting restarts it, as before
+    st = br.RState()
+    for _ in range(10):
+        br.next_retrieval_action(None, None, st)
+    br.next_retrieval_action(phantom, None, st)
+    seen_again = P(11.0, 1.0)
+    seen_again.relaxed = True
+    br.next_retrieval_action(seen_again, None, st)                         # seen again at the next look: a puck, the circle restarts
+    assert st.scanned_deg == 0.0
+    st = br.RState()
+    br.next_retrieval_action(phantom, None, st)
+    br.next_retrieval_action(None, None, st)
+    br.next_retrieval_action(phantom, None, st)                            # not in a row: a look without it came between
+    assert st.seen_looks == 1
