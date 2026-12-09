@@ -159,6 +159,7 @@ TRACE_MIN_PX, TRACE_KEEP = 15, 3            # the trace keeps seed blobs of at l
 
 
 BLUE_EDGE_MIN_HEIGHT = 6                  # a blue band cut off by the picture's edge needs at least this many rows
+THIN_EDGE_MAX_ROWS, THIN_EDGE_ABOVE, THIN_EDGE_BELOW = 5, 0.85, 1.3   # a claw-down blue band this few rows tall with the 5 rows above it at most THIN_EDGE_ABOVE of its grey and the 5 rows below at least THIN_EDGE_BELOW is the edge of dark furniture over a bright floor, not the tub's rim (owner approved 2026-12-09: run 1's quick15 and quick16 read a tub 15 to 18 inches out, 28 degrees off, with no tub in frame, and turned him away). Real thin tub bands in the saved runs: above at least 1.03, the one with dark furniture above it 0.99 below. Checked on every saved basket-run picture: 28 claw-down reads changed, all false before, no real tub lost
 RED_FAR_MAX_WIDTH_PX, RED_FAR_MAX_ROW = 75, 140     # a red band this narrow (the tub beyond about 11 inches) must sit at or above this row (claw-raised pictures)
 CORE_COL_PX, CORE_SPREAD_PX = 4, 3          # the core pass (below): a column belongs to the tub's core with at least this many blue pixels in it, and the band spreads this many columns past the core and no further
 
@@ -281,6 +282,15 @@ def _band_reading(rgb: np.ndarray, loose: np.ndarray, best: tuple, blue: bool, t
             if trace is not None:
                 trace.append({"why": f"band {width} px wide above row {BLUE_MIN_ROW}: {why_not}"})
             return _NOT_TAPE
+    if blue and pose == "down" and bh <= THIN_EDGE_MAX_ROWS:
+        o = max(top - 6, 0)
+        g = rgb[o:min(bottom + 7, h), left:right + 1].astype(float).mean(2)
+        band_g = g[top - o:bottom - o + 1].mean()
+        above, below = g[:max(top - 1 - o, 0)], g[bottom + 2 - o:]
+        if above.size and below.size and above.mean() <= THIN_EDGE_ABOVE * band_g and below.mean() >= THIN_EDGE_BELOW * band_g:
+            if trace is not None:
+                trace.append({"why": f"thin band {width} px, {bh} rows: dark above, bright below (a furniture edge over the floor)"})
+            return _NOT_TAPE                                             # the next seed may be the real tub
     cx, cy = (left + right) / 2.0, (top + bottom) / 2.0
     edge = bool(left <= 0 or right >= w_img - 1)
     if blue and edge and bh < BLUE_EDGE_MIN_HEIGHT:

@@ -23,3 +23,19 @@ def test_a_red_band_low_in_a_claw_raised_picture_is_a_toy_not_a_tub_and_a_thin_b
     img = np.full((240, 240, 3), 120, dtype=np.uint8)
     img[70:74, 208:240] = (30, 50, 120)                       # a 4 row blue strip cut off by the edge
     assert bf.find_basket_array(img, pose="down") is None
+
+
+def test_a_thin_claw_down_blue_band_under_dark_furniture_over_a_bright_floor_is_not_the_tub():
+    """2026-12-09 run 1, quick15 and quick16: a 5 row bluish line where a dark furniture base meets the bright floor read as a tub 15 to 18 inches out (owner approved the rule 2026-12-09)."""
+    import numpy as np
+    from pi_pipeline.vision import basket_finder as bf
+
+    def picture(above):
+        rgb = np.full((240, 240, 3), 120, dtype=np.uint8)
+        rgb[56:63, 100:130] = above                           # the 5 rows above the band (and one more)
+        rgb[63:68, 100:130] = (30, 50, 120)                   # the thin blue band, 5 rows, 30 wide, bottom row 67
+        rgb[68:76, 100:130] = (200, 200, 200)                 # a bright floor below it
+        return rgb
+    assert bf.find_basket_array(picture((20, 20, 20)), pose="down") is None          # dark furniture above: the edge, not the tub
+    assert bf.find_basket_array(picture((150, 150, 150)), pose="down") is not None   # the wall above, as over a real far tub's rim: still the tub
+    assert bf.find_basket_array(picture((20, 20, 20)), pose="up") is not None        # the claw-raised read is untouched
