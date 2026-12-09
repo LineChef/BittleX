@@ -1,6 +1,6 @@
 <svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 640 320" width="640" height="320" role="img" aria-labelledby="t d">
 <title id="t">The basket: how attempts ended</title>
-<desc id="d">Horizontal bars: the number of attempts for each outcome code. fell 36, missed 25, puck_not_found 23, made 21, basket_not_found 12, aborted 12, pick_failed 6, missed_short 4, too_near_the_basket 3, could_not_align 1.</desc>
+<desc id="d">Horizontal bars: the number of attempts for each outcome code. fell 36, missed 26, puck_not_found 23, aborted 22, made 21, basket_not_found 12, pick_failed 6, missed_short 4, too_near_the_basket 3, could_not_align 1.</desc>
 <style>.bg{fill:#fff}.ax{stroke:#8a8f98;stroke-width:1;fill:none}.gr{stroke:#e3e5e8;stroke-width:1}.tx{fill:#2b2f36;font:12px system-ui,sans-serif}.tt{fill:#2b2f36;font:600 14px system-ui,sans-serif}.sm{fill:#5b616b;font:11px system-ui,sans-serif}.b1{fill:#2f6fdb}.b2{fill:#d9822b}.b3{fill:#8a8f98}.ln{stroke:#d9822b;stroke-width:2;fill:none}.pt{fill:#2f6fdb;fill-opacity:.45}.ep{stroke:#8a8f98;stroke-dasharray:4 3}@media (prefers-color-scheme:dark){.bg{fill:#14171c}.ax{stroke:#7b818c}.gr{stroke:#2a2f37}.tx,.tt{fill:#e6e8eb}.sm{fill:#a2a8b2}.b1{fill:#6aa3ff}.b2{fill:#f0a35a}.pt{fill:#6aa3ff;fill-opacity:.5}.ln{stroke:#f0a35a}}</style>
 <rect class="bg" x="0" y="0" width="640" height="320"/>
 <text class="tt" x="20" y="26">The basket: how attempts ended</text>
@@ -8,18 +8,18 @@
 <rect class="b3" x="190" y="51.8" width="410.0" height="17.6"/>
 <text class="sm" x="606.0" y="63.6">36</text>
 <text class="tx" x="182" y="88.8" text-anchor="end">missed</text>
-<rect class="b3" x="190" y="77.0" width="284.7" height="17.6"/>
-<text class="sm" x="480.7" y="88.8">25</text>
+<rect class="b3" x="190" y="77.0" width="296.1" height="17.6"/>
+<text class="sm" x="492.1" y="88.8">26</text>
 <text class="tx" x="182" y="114.0" text-anchor="end">puck_not_found</text>
 <rect class="b3" x="190" y="102.2" width="261.9" height="17.6"/>
 <text class="sm" x="457.9" y="114.0">23</text>
-<text class="tx" x="182" y="139.2" text-anchor="end">made</text>
-<rect class="b1" x="190" y="127.4" width="239.2" height="17.6"/>
-<text class="sm" x="435.2" y="139.2">21</text>
-<text class="tx" x="182" y="164.4" text-anchor="end">basket_not_found</text>
-<rect class="b3" x="190" y="152.6" width="136.7" height="17.6"/>
-<text class="sm" x="332.7" y="164.4">12</text>
-<text class="tx" x="182" y="189.6" text-anchor="end">aborted</text>
+<text class="tx" x="182" y="139.2" text-anchor="end">aborted</text>
+<rect class="b3" x="190" y="127.4" width="250.6" height="17.6"/>
+<text class="sm" x="446.6" y="139.2">22</text>
+<text class="tx" x="182" y="164.4" text-anchor="end">made</text>
+<rect class="b1" x="190" y="152.6" width="239.2" height="17.6"/>
+<text class="sm" x="435.2" y="164.4">21</text>
+<text class="tx" x="182" y="189.6" text-anchor="end">basket_not_found</text>
 <rect class="b3" x="190" y="177.8" width="136.7" height="17.6"/>
 <text class="sm" x="332.7" y="189.6">12</text>
 <text class="tx" x="182" y="214.8" text-anchor="end">pick_failed</text>

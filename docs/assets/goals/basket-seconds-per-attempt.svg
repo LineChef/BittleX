@@ -1,68 +1,68 @@
 <svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 640 320" width="640" height="320" role="img" aria-labelledby="t d">
 <title id="t">The basket: time per attempt</title>
-<desc id="d">For each of the last 24 sessions, the median seconds an attempt took (bar) and the shortest and longest (line). Medians from 10 to 496 seconds.</desc>
+<desc id="d">For each of the last 24 sessions, the median seconds an attempt took (bar) and the shortest and longest (line). Medians from 10 to 467 seconds.</desc>
 <style>.bg{fill:#fff}.ax{stroke:#8a8f98;stroke-width:1;fill:none}.gr{stroke:#e3e5e8;stroke-width:1}.tx{fill:#2b2f36;font:12px system-ui,sans-serif}.tt{fill:#2b2f36;font:600 14px system-ui,sans-serif}.sm{fill:#5b616b;font:11px system-ui,sans-serif}.b1{fill:#2f6fdb}.b2{fill:#d9822b}.b3{fill:#8a8f98}.ln{stroke:#d9822b;stroke-width:2;fill:none}.pt{fill:#2f6fdb;fill-opacity:.45}.ep{stroke:#8a8f98;stroke-dasharray:4 3}@media (prefers-color-scheme:dark){.bg{fill:#14171c}.ax{stroke:#7b818c}.gr{stroke:#2a2f37}.tx,.tt{fill:#e6e8eb}.sm{fill:#a2a8b2}.b1{fill:#6aa3ff}.b2{fill:#f0a35a}.pt{fill:#6aa3ff;fill-opacity:.5}.ln{stroke:#f0a35a}}</style>
 <rect class="bg" x="0" y="0" width="640" height="320"/>
 <text class="tt" x="20" y="26">The basket: time per attempt</text>
 <line class="gr" x1="64" y1="264.0" x2="620" y2="264.0"/>
 <text class="sm" x="58" y="268.0" text-anchor="end">0</text>
 <line class="gr" x1="64" y1="211.0" x2="620" y2="211.0"/>
-<text class="sm" x="58" y="215.0" text-anchor="end">124</text>
+<text class="sm" x="58" y="215.0" text-anchor="end">117</text>
 <line class="gr" x1="64" y1="158.0" x2="620" y2="158.0"/>
-<text class="sm" x="58" y="162.0" text-anchor="end">248</text>
+<text class="sm" x="58" y="162.0" text-anchor="end">234</text>
 <line class="gr" x1="64" y1="105.0" x2="620" y2="105.0"/>
-<text class="sm" x="58" y="109.0" text-anchor="end">372</text>
+<text class="sm" x="58" y="109.0" text-anchor="end">350</text>
 <line class="gr" x1="64" y1="52.0" x2="620" y2="52.0"/>
-<text class="sm" x="58" y="56.0" text-anchor="end">496</text>
+<text class="sm" x="58" y="56.0" text-anchor="end">467</text>
 <line class="ax" x1="64" y1="264" x2="620" y2="264"/><line class="ax" x1="64" y1="264" x2="64" y2="52"/>
 <text class="sm" x="16" y="158" transform="rotate(-90 16 158)" text-anchor="middle">seconds</text>
-<rect class="b2" x="67.5" y="143.2" width="16.2" height="120.8"/>
-<line class="ax" x1="75.6" y1="143.2" x2="75.6" y2="143.2"/>
-<rect class="b2" x="90.6" y="259.7" width="16.2" height="4.3"/>
-<line class="ax" x1="98.8" y1="259.7" x2="98.8" y2="259.7"/>
-<rect class="b2" x="113.8" y="164.7" width="16.2" height="99.3"/>
-<line class="ax" x1="121.9" y1="164.7" x2="121.9" y2="164.7"/>
-<rect class="b2" x="137.0" y="206.3" width="16.2" height="57.7"/>
-<line class="ax" x1="145.1" y1="233.8" x2="145.1" y2="153.1"/>
-<rect class="b2" x="160.1" y="203.5" width="16.2" height="60.5"/>
-<line class="ax" x1="168.2" y1="262.6" x2="168.2" y2="144.4"/>
-<rect class="b2" x="183.3" y="211.8" width="16.2" height="52.2"/>
-<line class="ax" x1="191.4" y1="261.0" x2="191.4" y2="162.6"/>
-<rect class="b2" x="206.5" y="52.0" width="16.2" height="212.0"/>
-<line class="ax" x1="214.6" y1="52.0" x2="214.6" y2="52.0"/>
-<rect class="b2" x="229.6" y="127.3" width="16.2" height="136.7"/>
-<line class="ax" x1="237.8" y1="127.3" x2="237.8" y2="127.3"/>
-<rect class="b2" x="252.8" y="177.0" width="16.2" height="87.0"/>
-<line class="ax" x1="260.9" y1="177.0" x2="260.9" y2="177.0"/>
-<rect class="b2" x="276.0" y="200.7" width="16.2" height="63.3"/>
-<line class="ax" x1="284.1" y1="262.5" x2="284.1" y2="138.9"/>
-<rect class="b2" x="299.1" y="146.2" width="16.2" height="117.8"/>
-<line class="ax" x1="307.3" y1="146.2" x2="307.3" y2="146.2"/>
-<rect class="b2" x="322.3" y="225.5" width="16.2" height="38.5"/>
-<line class="ax" x1="330.4" y1="225.5" x2="330.4" y2="225.5"/>
-<rect class="b2" x="345.5" y="258.0" width="16.2" height="6.0"/>
-<line class="ax" x1="353.6" y1="258.0" x2="353.6" y2="258.0"/>
-<rect class="b2" x="368.6" y="198.7" width="16.2" height="65.3"/>
-<line class="ax" x1="376.8" y1="198.7" x2="376.8" y2="198.7"/>
-<rect class="b2" x="391.8" y="157.9" width="16.2" height="106.1"/>
-<line class="ax" x1="399.9" y1="157.9" x2="399.9" y2="157.9"/>
-<rect class="b2" x="415.0" y="259.7" width="16.2" height="4.3"/>
-<line class="ax" x1="423.1" y1="259.7" x2="423.1" y2="259.7"/>
-<rect class="b2" x="438.1" y="178.6" width="16.2" height="85.4"/>
-<line class="ax" x1="446.3" y1="261.3" x2="446.3" y2="95.9"/>
-<rect class="b2" x="461.3" y="107.5" width="16.2" height="156.5"/>
-<line class="ax" x1="469.4" y1="107.5" x2="469.4" y2="107.5"/>
-<rect class="b2" x="484.5" y="141.5" width="16.2" height="122.5"/>
-<line class="ax" x1="492.6" y1="141.5" x2="492.6" y2="141.5"/>
-<rect class="b2" x="507.6" y="251.3" width="16.2" height="12.7"/>
-<line class="ax" x1="515.8" y1="251.3" x2="515.8" y2="251.3"/>
-<rect class="b2" x="530.8" y="81.8" width="16.2" height="182.2"/>
-<line class="ax" x1="538.9" y1="81.8" x2="538.9" y2="81.8"/>
-<rect class="b2" x="554.0" y="115.8" width="16.2" height="148.2"/>
-<line class="ax" x1="562.1" y1="115.8" x2="562.1" y2="115.8"/>
-<rect class="b2" x="577.1" y="161.8" width="16.2" height="102.2"/>
-<line class="ax" x1="585.3" y1="204.4" x2="585.3" y2="119.3"/>
-<rect class="b2" x="600.3" y="64.3" width="16.2" height="199.7"/>
-<line class="ax" x1="608.4" y1="64.3" x2="608.4" y2="64.3"/>
+<rect class="b2" x="67.5" y="223.1" width="16.2" height="40.9"/>
+<line class="ax" x1="75.6" y1="223.1" x2="75.6" y2="223.1"/>
+<rect class="b2" x="90.6" y="257.6" width="16.2" height="6.4"/>
+<line class="ax" x1="98.8" y1="257.6" x2="98.8" y2="257.6"/>
+<rect class="b2" x="113.8" y="194.7" width="16.2" height="69.3"/>
+<line class="ax" x1="121.9" y1="194.7" x2="121.9" y2="194.7"/>
+<rect class="b2" x="137.0" y="151.4" width="16.2" height="112.6"/>
+<line class="ax" x1="145.1" y1="151.4" x2="145.1" y2="151.4"/>
+<rect class="b2" x="160.1" y="259.5" width="16.2" height="4.5"/>
+<line class="ax" x1="168.2" y1="259.5" x2="168.2" y2="259.5"/>
+<rect class="b2" x="183.3" y="173.3" width="16.2" height="90.7"/>
+<line class="ax" x1="191.4" y1="261.1" x2="191.4" y2="85.5"/>
+<rect class="b2" x="206.5" y="97.9" width="16.2" height="166.1"/>
+<line class="ax" x1="214.6" y1="97.9" x2="214.6" y2="97.9"/>
+<rect class="b2" x="229.6" y="134.0" width="16.2" height="130.0"/>
+<line class="ax" x1="237.8" y1="134.0" x2="237.8" y2="134.0"/>
+<rect class="b2" x="252.8" y="250.5" width="16.2" height="13.5"/>
+<line class="ax" x1="260.9" y1="250.5" x2="260.9" y2="250.5"/>
+<rect class="b2" x="276.0" y="70.6" width="16.2" height="193.4"/>
+<line class="ax" x1="284.1" y1="70.6" x2="284.1" y2="70.6"/>
+<rect class="b2" x="299.1" y="106.6" width="16.2" height="157.4"/>
+<line class="ax" x1="307.3" y1="106.6" x2="307.3" y2="106.6"/>
+<rect class="b2" x="322.3" y="155.5" width="16.2" height="108.5"/>
+<line class="ax" x1="330.4" y1="200.7" x2="330.4" y2="110.4"/>
+<rect class="b2" x="345.5" y="52.0" width="16.2" height="212.0"/>
+<line class="ax" x1="353.6" y1="52.0" x2="353.6" y2="52.0"/>
+<rect class="b2" x="368.6" y="198.9" width="16.2" height="65.1"/>
+<line class="ax" x1="376.8" y1="198.9" x2="376.8" y2="198.9"/>
+<rect class="b2" x="391.8" y="138.0" width="16.2" height="126.0"/>
+<line class="ax" x1="399.9" y1="138.0" x2="399.9" y2="138.0"/>
+<rect class="b2" x="415.0" y="158.7" width="16.2" height="105.3"/>
+<line class="ax" x1="423.1" y1="158.7" x2="423.1" y2="158.7"/>
+<rect class="b2" x="438.1" y="124.3" width="16.2" height="139.7"/>
+<line class="ax" x1="446.3" y1="124.3" x2="446.3" y2="124.3"/>
+<rect class="b2" x="461.3" y="225.4" width="16.2" height="38.6"/>
+<line class="ax" x1="469.4" y1="225.4" x2="469.4" y2="225.4"/>
+<rect class="b2" x="484.5" y="214.7" width="16.2" height="49.3"/>
+<line class="ax" x1="492.6" y1="214.7" x2="492.6" y2="214.7"/>
+<rect class="b2" x="507.6" y="187.8" width="16.2" height="76.2"/>
+<line class="ax" x1="515.8" y1="187.8" x2="515.8" y2="187.8"/>
+<rect class="b2" x="530.8" y="159.7" width="16.2" height="104.3"/>
+<line class="ax" x1="538.9" y1="159.7" x2="538.9" y2="159.7"/>
+<rect class="b2" x="554.0" y="172.1" width="16.2" height="91.9"/>
+<line class="ax" x1="562.1" y1="172.1" x2="562.1" y2="172.1"/>
+<rect class="b2" x="577.1" y="70.2" width="16.2" height="193.8"/>
+<line class="ax" x1="585.3" y1="70.2" x2="585.3" y2="70.2"/>
+<rect class="b2" x="600.3" y="173.3" width="16.2" height="90.7"/>
+<line class="ax" x1="608.4" y1="173.3" x2="608.4" y2="173.3"/>
 <text class="sm" x="342" y="306" text-anchor="middle">sessions, oldest to newest</text>
 </svg>
