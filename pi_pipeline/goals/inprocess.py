@@ -107,25 +107,48 @@ def read_log_from(offset: int) -> tuple[str, int]:
 
 
 # ---------------------------------------------------------------------------------------------------- the request file
-def request(goal_id: str) -> None:
-    """Ask the running voice service to start this goal (written atomically)."""
+START_MODES = ("normal", "chained")      # "chained": a session the coordinator starts on its own after the last one, with no owner reset (the basket goal's chained round start, behavior/basket_run.py)
+_next_start = "normal"                   # the start mode of the request the watcher handed on last; the session it starts takes it (take_start_mode)
+
+
+def request(goal_id: str, start: str = "normal") -> None:
+    """Ask the running voice service to start this goal (written atomically); `start` is the session's start mode (START_MODES)."""
     p = request_path()
     os.makedirs(os.path.dirname(p), exist_ok=True)
     tmp = p + ".tmp"
     with open(tmp, "w") as f:
-        json.dump({"goal": goal_id, "time": time.time()}, f)
+        json.dump({"goal": goal_id, "time": time.time(), "start": start if start in START_MODES else "normal"}, f)
     os.replace(tmp, p)
 
 
-def pending_request(now: float | None = None) -> str | None:
-    """The goal id in a fresh request file, or None (no file, unreadable, or older than STALE_REQUEST_S)."""
+def _fresh_request(now: float | None = None) -> dict | None:
     try:
         d = json.load(open(request_path()))
         if (time.time() if now is None else now) - float(d.get("time", 0)) > STALE_REQUEST_S:
             return None
-        return str(d.get("goal") or "") or None
-    except (OSError, ValueError, TypeError):
+        return d if str(d.get("goal") or "") else None
+    except (OSError, ValueError, TypeError, AttributeError):
         return None
+
+
+def pending_request(now: float | None = None) -> str | None:
+    """The goal id in a fresh request file, or None (no file, unreadable, or older than STALE_REQUEST_S)."""
+    d = _fresh_request(now)
+    return None if d is None else str(d["goal"])
+
+
+def pending_start(now: float | None = None) -> str:
+    """The start mode of a fresh request ("normal" when none is given or it is unknown)."""
+    d = _fresh_request(now) or {}
+    s = str(d.get("start") or "normal")
+    return s if s in START_MODES else "normal"
+
+
+def take_start_mode() -> str:
+    """The start mode the last handed-on request asked for, once: the next session gets "normal" again."""
+    global _next_start
+    s, _next_start = _next_start, "normal"
+    return s
 
 
 def clear_request() -> None:
@@ -153,6 +176,8 @@ def watch(poke, *, interval: float = 1.0, stop: threading.Event | None = None) -
             try:
                 gid = pending_request()
                 if gid:
+                    global _next_start
+                    _next_start = pending_start()
                     clear_request()
                     phrase = start_phrase(gid)
                     if phrase:
@@ -224,6 +249,13 @@ def run_goal_inprocess(shared, goal_id: str) -> dict:
     try:
         clear_fall_latch(shared.link)            # the owner started a new session: a fall latched on the link earlier is cleared
         approach = make(g.approach, shared=shared)
+        start_mode = take_start_mode()
+        if start_mode != "normal":
+            try:
+                approach.start_mode = start_mode                             # the basket goal's chained round start (owner, 2026-12-09: only in sessions the coordinator runs on its own)
+                log_line(f"start mode: {start_mode}")
+            except AttributeError:
+                log_line(f"start mode {start_mode} not taken by {g.approach}: a normal start")
         res = GoalSession(g, approach, stop=_stop_requested, say=log_line, announce=announce).run()
         summary = {k: res.get(k) for k in ("session", "goal", "why", "attempts", "successes", "minutes", "lessons_saved") if k in res}
     except Exception as e:  # noqa: BLE001
@@ -298,13 +330,13 @@ def _parse_end(text: str) -> dict | None:
     return None
 
 
-def delegate(goal_id: str, *, say=print, start_wait_s: float = 45.0, poll_s: float = 0.5, sleep=time.sleep, clock=time.monotonic, run=subprocess.run) -> dict | None:
+def delegate(goal_id: str, *, start: str = "normal", say=print, start_wait_s: float = 45.0, poll_s: float = 0.5, sleep=time.sleep, clock=time.monotonic, run=subprocess.run) -> dict | None:
     """Ask the running voice service to run the goal and follow its log until it ends. Returns the session summary, or None when the service cannot take it
     (not running, or in-process goals are off: the caller then uses the old stop-and-run way)."""
     if not enabled() or not service_active(run=run):
         return None
     offset = log_size()
-    request(goal_id)
+    request(goal_id, start)
     seen = ""
     t0 = clock()
     started = False

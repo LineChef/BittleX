@@ -1,5 +1,6 @@
 """The basket goal's approach (goals/basket.py): scoring, the settings it applies, the diagnosis of a miss, and a session on a made-up world."""
 import random
+import types
 
 from pi_pipeline.behavior import basket_lineup as bl
 from pi_pipeline.behavior import basket_run as br
@@ -246,3 +247,15 @@ def test_the_learners_line_says_which_stages_were_scored_and_which_were_not_test
     note2 = j._scored_note(Outcome("missed", 0.5, False, "missed", stages={"throw": 0.0}))
     assert "scored: throw 0" in note2 and "not tested: lineup, retrieve" in note2
     assert "scored as a whole" in j._scored_note(Outcome("fell", 0.0, False, "fell"))
+
+
+def test_the_goal_hands_its_start_mode_to_the_env_before_each_attempt(monkeypatch):
+    from pi_pipeline.behavior import basket_run as br
+    seen = []
+    monkeypatch.setattr(br, "attempt_once", lambda env, rec, holding, say, **kw: (seen.append(getattr(env, "start_mode", None)), ("made", False))[1])
+    env = types.SimpleNamespace()
+    a = basket.BasketGoal(env=env)
+    a.run_attempt(a.base_settings(), AttemptContext())
+    a.start_mode = "chained"
+    a.run_attempt(a.base_settings(), AttemptContext())
+    assert seen == ["normal", "chained"]

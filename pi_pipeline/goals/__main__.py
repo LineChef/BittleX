@@ -183,6 +183,7 @@ def main(argv=None) -> None:
     p = sub.add_parser("run", help="run a goal session: inside the running voice service (default), or on its own with --standalone")
     p.add_argument("goal"); p.add_argument("--quiet", action="store_true", help="no spoken cues")
     p.add_argument("--standalone", action="store_true", help="do not ask the voice service: stop it, run the session in this process, start it again (the old way; also G2_GOAL_INPROCESS=0)")
+    p.add_argument("--chained", action="store_true", help="a session started on its own after the last one, with no reset by hand: the basket goal's chained round start (in the voice service only)")
     sub.add_parser("stop")
     sub.add_parser("status")
     p = sub.add_parser("history"); p.add_argument("goal"); p.add_argument("--last", type=int, default=3)
@@ -253,10 +254,13 @@ def main(argv=None) -> None:
         g = _goal(goals, a.goal)
         from . import inprocess
         if not a.standalone:
-            res = inprocess.delegate(g.id)                           # inside the running voice service: its serial port stays open (docs/STATUS.md open problems 15 and 18)
+            res = inprocess.delegate(g.id, start="chained" if a.chained else "normal")      # inside the running voice service: its serial port stays open (docs/STATUS.md open problems 15 and 18)
             if res is not None:
                 print("session ended:", res.get("why"))
                 return
+        if a.chained:
+            print("session ended: refused: a chained start runs only inside the voice service")
+            return
         _run_standalone(g, a)
     elif a.cmd == "stop":
         os.makedirs(os.path.dirname(stop_path()), exist_ok=True)

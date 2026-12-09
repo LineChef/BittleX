@@ -1462,9 +1462,12 @@ def _attempt_once(env, rec: dict, holding: bool, say=print, persist=lambda state
             pass
     rec["round_format"] = getattr(env, "round_format", "canned16")
     if not holding and rec["round_format"] == "full_round":
-        why = start_round(env, rec, say, persist)
-        if why is None:
-            why = lineup_phase(env, rec, say, persist, announce, None, where=rec["start"], first_shot=True)
+        if chained_start_due(env):
+            why = chained_start(env, rec, say, persist, announce)
+        else:
+            why = start_round(env, rec, say, persist)
+            if why is None:
+                why = lineup_phase(env, rec, say, persist, announce, None, where=rec["start"], first_shot=True)
         if why is not None:
             return why, False
         holding = True
@@ -1586,6 +1589,124 @@ def start_round(env, rec: dict, say=print, persist=lambda state="running": None)
         say(f"round start: the puck is not in the claw after {START_PICK_TRIES} tries: the round ends")
         return "pick_failed"
     return None
+
+
+def drop_and_back_off(env, back_in: float, turn_deg: float = 0.0, say=print, note=None) -> dict:
+    """He holds the puck (or may): drop it with the arm raised, back up (and turn) WITH THE ARM STILL RAISED, then lower the arm. The puck lies under the claw after the drop: lowering the claw onto it, then lying down and
+    standing, lifted the claw and flipped him every time (owner, 2026-11-27). A body tilted more than DROP_BACKUP_TILT_MAX_DEG with the arm up skips the back-up (the move gate would lie him down with the claw over the puck).
+    The one sequence the pick-up drill (goals/pickup.py) and the chained round start share. `note(label, tilt)` gets the tilt read after each phase (the drill logs it). He stays standing throughout.
+    Returns {"state": "ok" | "fell", "drop": the drop's info, "back_in", "turn_deg" (what was done), "skipped": why the back-up was skipped, or None}."""
+    from .drop import DROP_BACKUP_TILT_MAX_DEG, DROP_LIFT_DEG
+    out = {"state": "ok", "drop": None, "back_in": 0.0, "turn_deg": 0.0, "skipped": None}
+
+    def tilt(label):
+        t = env.tilt_now() if hasattr(env, "tilt_now") else None
+        if note is not None:
+            note(label, t)
+        return t
+    if hasattr(env, "drop"):
+        state = env.drop(lower=False)
+        out["drop"] = getattr(env, "last_drop", None)                                # the commands sent, the arm's reads, the phase times and the worst tilt
+        if state == "fell":
+            out["state"] = "fell"
+            return out
+    t = tilt(f"after the drop (arm up at {DROP_LIFT_DEG:g})")
+    if t is None or t[0] is None or max(abs(t[0]), abs(t[1] or 0.0)) <= DROP_BACKUP_TILT_MAX_DEG:
+        if env.mover.back(back_in) == "fell":
+            out["state"] = "fell"
+            return out
+        out["back_in"] = back_in
+        tilt(f"after backing {back_in:g}")
+        if turn_deg:
+            if env.mover.pivot(turn_deg) == "fell":
+                out["state"] = "fell"
+                return out
+            out["turn_deg"] = turn_deg
+            tilt(f"after turning {turn_deg:g}")
+    else:
+        out["skipped"] = f"body {t[0]:+.0f}/{t[1]:+.0f} deg with the arm up, over {DROP_BACKUP_TILT_MAX_DEG:g}: the move gate would lie him down with the claw over the puck"
+        say(out["skipped"] + "; lowering the arm without backing up")
+    if hasattr(env, "claw_to") and env.claw_to(0.0) == "fell":                      # down again for the next look (the camera is on the claw)
+        out["state"] = "fell"
+        return out
+    tilt("claw down")
+    return out
+
+
+CHAINED_BACK_IN = 4.0   # the chained start: after the drop he backs up this far (inches) before the new pick-up (owner, 2026-12-09: "after a drop, he should backup, then attempt a new pickup")
+
+
+def chained_start_due(env) -> bool:
+    """The chained round start runs only when the session asks for it (`env.start_mode == "chained"`, set from the goal-run option for sessions run without the owner) and only once per session (the env lives for one session): every later round start is the normal one."""
+    return getattr(env, "start_mode", "normal") == "chained" and not getattr(env, "chained_start_done", False)
+
+
+def chained_start(env, rec: dict, say=print, persist=lambda state="running": None, announce=None) -> str | None:
+    """The round start of a session that follows another one with nobody resetting the course (owner, 2026-12-09). He lies at rest where the last session left him, with the puck in the claw or somewhere on the floor (a puck in the tub never gets here: no session follows a make).
+    He stands up (the eased stand-up, a camera warm-up picture on its own thread), takes a picture and asks the hold check (`held_verdict`). Held or unsure: the drop with the arm up, a back-up of CHAINED_BACK_IN with the arm still up and the arm down (`drop_and_back_off`, shared with the pick-up drill), then a new pick-up wherever the puck lies (`retrieve`).
+    Not held: the circle search round the tub (`circle_search`: it finds the tub, walks in or backs up to the turn distance, turns the tub beside him and arcs round it), then the pick-up from what it saw. Then the round's first line-up (`lineup_phase`, `first_shot`).
+    None when he is lined up holding the puck, else why the round ends ("fell", or the circle's or retrieval's outcome; the caller lays him down for anything but a fall). Everything goes in `rec["start"]["chained"]`."""
+    try:
+        env.chained_start_done = True
+    except AttributeError:
+        pass
+    start = rec.setdefault("start", {})
+    ch = start["chained"] = {}
+    persist()
+
+    def retrieval_step(log):
+        ch["retrieval"] = {"outcome": "running", "steps": list(log)}
+        persist()
+
+    def circle_step(log):
+        ch["circle"] = {"outcome": "running", "steps": list(log)}
+        persist()
+    say("chained start: standing up and checking the claw for the puck")
+    if hasattr(env, "stand_up_warm") and env.stand_up_warm() == "fell":
+        ch["hold"] = {"verdict": "fell", "source": "stand_up"}
+        persist()
+        return "fell"
+    held, source, detail = "unsure", "unchecked", None
+    try:
+        if hasattr(env, "look"):
+            env.look()                                                            # the first jaw picture (the hold check takes the second), as at the normal round start
+    except Fell:
+        held, source = "fell", "look"
+    if held != "fell" and close_align_on() and hasattr(env, "close_reading"):
+        held, source, detail = held_verdict(env)
+    ch["hold"] = {"verdict": held, "source": source, "detail": detail}
+    persist()
+    if held == "fell":
+        return "fell"
+    first, tub = None, None
+    if held in ("held", "unsure"):
+        ch["path"] = "drop"
+        say(f"chained start: the puck {'is in the claw' if held == 'held' else 'may be in the claw'}: dropping it, backing up and picking it up again")
+        d = drop_and_back_off(env, CHAINED_BACK_IN, say=lambda t: say("chained start: " + t))     # the pick-up drill's drop: the arm stays up until he has backed off the puck
+        ch["drop"] = {"state": d["state"], "info": d["drop"]}
+        ch["back"] = {"in": d["back_in"], "skipped": d["skipped"]}
+        persist()
+        if d["state"] == "fell":
+            return "fell"
+    else:
+        ch["path"] = "circle"
+        say("chained start: the puck is not in the claw: finding the tub and circling it for the puck")
+        c = circle_search(env, say=say, on_step=circle_step, announce=announce)
+        ch["circle"] = {"outcome": c["outcome"], "steps": c["steps"], "tub": None if c.get("tub") is None else [round(v, 1) for v in c["tub"]]}
+        persist()
+        if c["outcome"] != "found":
+            ch["retrieval"] = {"outcome": "puck_not_found" if c["outcome"] != "fell" else "fell", "steps": []}
+            persist()
+            if c["outcome"] != "fell":
+                _rest(env, rec)
+            return c["outcome"]
+        first, tub = (c["basket"], c["puck"]), c.get("tub")
+    r = retrieve(env, say=say, on_step=retrieval_step, first=first, announce=announce, tub=tub)
+    ch["retrieval"] = r
+    persist()
+    if r["outcome"] != "retrieved":
+        return r["outcome"]
+    return lineup_phase(env, rec, say, persist, announce, None, where=start, first_shot=True)
 
 
 def lineup_phase(env, rec: dict, say=print, persist=lambda state="running": None, announce=None, on_step=None, where: dict | None = None, first_shot: bool = False) -> str | None:

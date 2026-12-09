@@ -222,3 +222,46 @@ def test_the_run_command_asks_the_service_first_and_only_falls_back_without_one(
     calls.clear()
     cli.main(["run", "ball_punt", "--standalone"])
     assert calls == ["standalone"]                                                            # --standalone never asks
+
+
+# ---- the chained start (owner, 2026-12-09: sessions the coordinator starts on its own, no reset by hand)
+
+def test_a_request_carries_its_start_mode_and_an_unknown_one_is_normal():
+    ip.request("basket")
+    assert ip.pending_start() == "normal"
+    ip.request("basket", "chained")
+    assert ip.pending_request() == "basket" and ip.pending_start() == "chained"
+    ip.request("basket", "anything")
+    assert ip.pending_start() == "normal"
+    assert json.load(open(ip.request_path()))["start"] == "normal"
+
+
+def test_the_watcher_passes_the_start_mode_to_the_next_session_once():
+    ip.take_start_mode()
+    got = threading.Event()
+    stop = threading.Event()
+    ip.watch(lambda phrase: got.set(), interval=0.05, stop=stop)
+    ip.request("ball_punt", "chained")
+    assert got.wait(3.0)
+    stop.set()
+    assert ip.take_start_mode() == "chained" and ip.take_start_mode() == "normal"
+
+
+def test_a_chained_session_gives_the_approach_its_start_mode(monkeypatch):
+    sh = shared()
+    _Session.sh = sh
+    monkeypatch.setattr("pi_pipeline.goals.runner.GoalSession", _Session)
+    monkeypatch.setattr("pi_pipeline.goals.approach.make", lambda name, **kw: types.SimpleNamespace(name=name, **kw))
+    monkeypatch.setattr(ip, "_next_start", "chained")
+    ip.run_goal_inprocess(sh, "ball_punt")
+    assert _Session.seen["approach"].start_mode == "chained" and "start mode: chained" in open(ip.log_path()).read()
+    ip.run_goal_inprocess(sh, "ball_punt")
+    assert not hasattr(_Session.seen["approach"], "start_mode")                                  # the next session starts normally
+
+
+def test_a_chained_run_is_refused_outside_the_voice_service(monkeypatch, capsys):
+    from pi_pipeline.goals import __main__ as gm
+    monkeypatch.setattr(ip, "delegate", lambda gid, **kw: None)
+    monkeypatch.setattr(gm, "_run_standalone", lambda g, a: (_ for _ in ()).throw(AssertionError("must not run standalone")))
+    gm.main(["run", "basket", "--chained"])
+    assert "refused" in capsys.readouterr().out

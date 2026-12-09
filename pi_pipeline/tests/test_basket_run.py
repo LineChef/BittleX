@@ -1512,3 +1512,176 @@ def _check_the_circle_after_a_relaxed_sighting():
     br.next_retrieval_action(None, None, st)
     br.next_retrieval_action(phantom, None, st)                            # not in a row: a look without it came between
     assert st.seen_looks == 1
+
+
+class Chained(Env):
+    """The session that follows another with nobody resetting the course (owner, 2026-12-09): he lies at rest, the puck in the claw or on the floor. The drop leaves the puck under the raised claw; a back-up moves it away from him (the plain fake world moves only the tub)."""
+
+    def __init__(self, *a, start_mode="chained", **k):
+        super().__init__(*a, **k)
+        self.start_mode = start_mode
+        self.events = []
+        self.drop_lower = None
+        self.w.walkup = True                             # his forward walks bring the tub nearer from the start (the line-up after the pick-up walks to it)
+        orig = self.w.mover_call
+
+        def mover_call(kind, v):
+            self.events.append((kind, round(v, 1)))
+            out = orig(kind, v)
+            if kind == "back" and self.w.puck:
+                self.w.puck = (self.w.puck[0] + v, self.w.puck[1])
+            return out
+        self.w.mover_call = mover_call
+
+    def close_reading(self):
+        return None
+
+    def stand_up_warm(self):
+        self.events.append(("stand_up", 0.0))
+        return "ok"
+
+    def drop(self, lower=True):
+        self.events.append(("drop", 0.0))
+        self.drop_lower = lower
+        self.w.puck = (4.5, 0.0)                         # under the raised claw: the 4 inch back-up leaves it about 8.5 inches out
+        return "ok"
+
+    def claw_to(self, lift):
+        self.events.append(("claw", lift))
+        return "ok"
+
+
+def _verdicts(monkeypatch, first, then="held"):
+    """The chained start's hold check says `first`; every later hold check (the pick-ups) says `then`."""
+    seq = iter([first])
+
+    def hv(env):
+        return next(seq, then), "jaw_votes", {"jaw": []}
+    monkeypatch.setattr(br, "held_verdict", hv)
+
+
+def _spy_retrieve(monkeypatch):
+    seen = []
+    orig = br.retrieve
+
+    def spy(env, say=print, on_step=None, first=None, announce=None, tub=None):
+        seen.append({"first": first, "tub": tub})
+        return orig(env, say=say, on_step=on_step, first=first, announce=announce, tub=tub)
+    monkeypatch.setattr(br, "retrieve", spy)
+    return seen
+
+
+def test_a_chained_start_with_the_puck_in_the_claw_drops_it_backs_up_picks_it_up_again_lines_up_and_throws(monkeypatch):
+    _chained_drop(monkeypatch, "held")
+
+
+def test_a_chained_start_with_the_puck_maybe_in_the_claw_takes_the_same_drop_path(monkeypatch):
+    _chained_drop(monkeypatch, "unsure")
+
+
+def _chained_drop(monkeypatch, verdict):
+    monkeypatch.setenv("G2_BASKET_FULL_ROUND", "1")
+    _verdicts(monkeypatch, verdict)
+    seen = _spy_retrieve(monkeypatch)
+    monkeypatch.setattr(br, "start_round", lambda *a, **k: pytest.fail("the normal round start ran"))
+    env = Chained([ok()], puck_after=["in"], basket_start=(bl.TARGET_IN + 1.0, 0.0))
+    r = br.run_sequence(env, say=lambda s: None, max_attempts=1)
+    a = r["attempts"][0]
+    ch = a["start"]["chained"]
+    assert env.events[:4] == [("stand_up", 0.0), ("drop", 0.0), ("back", br.CHAINED_BACK_IN), ("claw", 0.0)]    # stand, drop, 4 inches back with the arm still up, the arm down
+    assert br.CHAINED_BACK_IN == 4.0 and env.drop_lower is False
+    assert ch["hold"]["verdict"] == verdict and ch["hold"]["source"] == "jaw_votes" and ch["path"] == "drop" and ch["back"] == {"in": 4.0, "skipped": None}
+    assert seen and seen[0]["first"] is None and ch["retrieval"]["outcome"] == "retrieved" and env.picks == 1      # a new pick-up wherever the puck lies
+    assert a["start"]["lineup"]["outcome"] in br.LINEUP_GO and "circle" not in ch
+    assert env.thrown == [True] and r["outcome"] == "made" and "pick" not in a["start"]
+
+
+def test_a_chained_start_with_the_puck_not_in_the_claw_circles_the_tub_then_fetches_it(monkeypatch):
+    monkeypatch.setenv("G2_BASKET_FULL_ROUND", "1")
+    _verdicts(monkeypatch, "not_held")
+    seen = _spy_retrieve(monkeypatch)
+    env = Chained([ok()], puck_after=["in"])
+    env.w.hidden = (14.0, 20.0)                                                     # behind the tub: seen after a few arcs
+    r = br.run_sequence(env, say=lambda s: None, max_attempts=1)
+    a = r["attempts"][0]
+    ch = a["start"]["chained"]
+    assert ch["path"] == "circle" and ch["circle"]["outcome"] == "found" and ch["retrieval"]["outcome"] == "retrieved"
+    assert ("drop", 0.0) not in env.events and any(k == "arc" for k, _v in env.events)
+    assert seen[0]["first"] is not None and seen[0]["first"][1] is not None          # the retrieval starts from what the circle saw
+    assert a["start"]["lineup"]["outcome"] in br.LINEUP_GO and env.thrown == [True]
+
+
+def test_a_chained_start_whose_circle_finds_nothing_ends_at_rest(monkeypatch):
+    monkeypatch.setenv("G2_BASKET_FULL_ROUND", "1")
+    _verdicts(monkeypatch, "not_held")
+    monkeypatch.setattr(br, "circle_search", lambda env, **k: {"outcome": "circled_twice", "steps": [], "puck": None, "basket": None})
+
+    class E(Chained):
+        lies = 0
+
+        def lie_down(self):
+            E.lies += 1
+    env = E([ok()])
+    r = br.run_sequence(env, say=lambda s: None, max_attempts=1)
+    ch = r["attempts"][0]["start"]["chained"]
+    assert r["outcome"] == "circled_twice" and ch["retrieval"]["outcome"] == "puck_not_found" and E.lies == 1 and env.thrown == []
+
+
+def test_a_fall_during_the_chained_hold_check_ends_the_round(monkeypatch):
+    _chained_fall(monkeypatch, "verdict")
+
+
+def test_a_fall_in_the_chained_starts_first_picture_ends_the_round(monkeypatch):
+    _chained_fall(monkeypatch, "look")
+
+
+def _chained_fall(monkeypatch, how):
+    monkeypatch.setenv("G2_BASKET_FULL_ROUND", "1")
+    _verdicts(monkeypatch, "fell")
+    env = Chained([ok()], fell_in_look=(how == "look"))
+    r = br.run_sequence(env, say=lambda s: None, max_attempts=1)
+    assert r["outcome"] == "fell" and env.thrown == [] and env.picks == 0 and ("drop", 0.0) not in env.events
+    assert r["attempts"][0]["start"]["chained"]["hold"]["verdict"] == "fell"
+
+
+def test_the_normal_start_mode_still_starts_the_round_as_before(monkeypatch):
+    _normal_start(monkeypatch, "normal")
+
+
+def test_an_env_without_a_start_mode_still_starts_the_round_as_before(monkeypatch):
+    _normal_start(monkeypatch, None)
+
+
+def _normal_start(monkeypatch, mode):
+    monkeypatch.setenv("G2_BASKET_FULL_ROUND", "1")
+    calls = []
+    orig = br.start_round
+    monkeypatch.setattr(br, "start_round", lambda *a, **k: calls.append(1) or orig(*a, **k))
+    monkeypatch.setattr(br, "chained_start", lambda *a, **k: pytest.fail("the chained start ran"))
+    env = Env([ok()], puck_after=["in"], basket_start=(bl.TARGET_IN + 1.0, 0.0))
+    if mode is not None:
+        env.start_mode = mode
+    r = br.run_sequence(env, say=lambda s: None)
+    assert calls == [1] and r["outcome"] == "made" and env.picks == 1 and r["attempts"][0]["start"]["pick"]["outcome"] == "held"
+
+
+def test_only_the_sessions_first_round_start_is_chained(monkeypatch):
+    monkeypatch.setenv("G2_BASKET_FULL_ROUND", "1")
+    _verdicts(monkeypatch, "fell")
+    starts = []
+    monkeypatch.setattr(br, "start_round", lambda *a, **k: starts.append(1) or "pick_failed")
+    env = Chained([ok(), ok()])
+    rec1, rec2 = {"attempt": 1}, {"attempt": 2}
+    assert br.attempt_once(env, rec1, False, say=lambda s: None)[0] == "fell" and "chained" in rec1["start"] and starts == []
+    assert br.attempt_once(env, rec2, False, say=lambda s: None)[0] == "pick_failed" and starts == [1] and "start" not in rec2
+
+
+def test_the_drill_and_the_chained_start_share_one_drop_and_back_off():
+    """One sequence (behavior/basket_run.drop_and_back_off): the drop with the arm up, the back-up, the arm down. No second copy in the pick-up drill or the chained start."""
+    import inspect
+    from pi_pipeline.goals import pickup
+    drill = inspect.getsource(pickup)
+    chained = inspect.getsource(br.chained_start)
+    assert "drop_and_back_off(" in drill and "drop_and_back_off(" in chained
+    for src in (drill, chained):
+        assert "drop(lower=False)" not in src and "mover.back(" not in src

@@ -33,6 +33,7 @@ Most used
 - `g2catapult --stage bow --dry-run`: one catapult stage's frames, no move
 - `g2lob --dry-run`: the lob's frames, no move (without the flag it runs)
 - `g2basket`: start the basket goal (throw, look, retrieve, line up, learn)
+- `g2basketchain`: basket sessions back to back, no reset by hand between them
 - `g2basketrun --look-only`: one claw look, what each picture read (test tool)
 - `g2throws summary`: the throw tally on the Mac, per script and grip
 - `g2verdict held`: your verdict on the last pick-up or throw (beside, pushed, make, miss)
@@ -353,6 +354,7 @@ Every command on this page (generated; `python tools/gen_cheatsheet_index.py` re
 - `g2ballstop`: [Most used](#most-used), [Ball goal and punts](#ball-goal-and-punts)
 - `g2baseline`: [Walk tests](#walk-tests)
 - `g2basket`: [Most used](#most-used)
+- `g2basketchain`: [Most used](#most-used)
 - `g2basketrun`: [Most used](#most-used)
 - `g2bg`: [Data and review](#data-and-review)
 - `g2bringup`: [Bring-up and hardware](#bring-up-and-hardware)

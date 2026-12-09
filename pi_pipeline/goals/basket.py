@@ -139,6 +139,7 @@ class BasketGoal:
         self._recs: list = []
         self._log_path = None
         self.last_pack_pct = None
+        self.start_mode = "normal"                   # "chained": set by goals/inprocess.py for a session the coordinator started on its own (behavior/basket_run.py chained_start)
 
     # ---------------------------------------------------------------------------------------------------- settings
     @property
@@ -230,6 +231,8 @@ class BasketGoal:
         if ctx.stop():
             return AttemptResult("stopped", 0.0, [], {"rec": rec})
         go_on = False
+        if self.env is not None:
+            self.env.start_mode = self.start_mode
         with applied(settings), env_restored():
             try:
                 prev_forced = self._forced_next
