@@ -112,15 +112,16 @@ def motion_gate(link, *, min_percent: int = MOTION_MIN_PERCENT, attempts: int = 
     return pct >= min_percent, pct, v
 
 
-def settled_gate(link, *, min_percent: int = MOTION_MIN_PERCENT, rest_reads: int = 2, rest_s: float = 4.0, sleep=None) -> tuple[bool, int | None, float | None]:
+def settled_gate(link, *, min_percent: int = MOTION_MIN_PERCENT, rest_reads: int = 2, rest_s: float = 4.0, sleep=None, reread_passed: bool = False) -> tuple[bool, int | None, float | None]:
     """`motion_gate`, but a LOW reading is not believed at once: the pack sags under load (a goal's battery gate read 8% / 7.33 V one attempt after 64% / 7.81 V and ended the session, 2026-11-07), so the
     low reading is re-read `rest_reads` times, `rest_s` apart (nothing moves meanwhile), and the best of them decides. A normal reading, and an unreadable one, are returned as `motion_gate` gives them.
-    A reading under `min_percent` is re-read whether or not the pack limit is switched on (G2_PACK_GATE): with it off `motion_gate` lets the low reading through, and the goals refuse on the percent themselves, so a dip under
-    load (24% between attempts, 60 to 62% at rest, 2026-12-08) ended the session with no second read. Still low after the re-reads: the best reading, with `motion_gate`'s own verdict."""
+    `reread_passed`: also re-read a low reading that `motion_gate` let through (the pack limit, G2_PACK_GATE, off). The goals' gate between attempts passes it, because it refuses on the percent itself: a dip under
+    load (24% between attempts, 60 to 62% at rest, 2026-12-08) ended the session with no second read. The checks inside a run (the circle search, the ball chase) do not: they go on anyway with the limit
+    off, so a re-read there only stood him still for 9 s (2026-12-08 run 11). Still low after the re-reads: the best reading, with `motion_gate`'s own verdict."""
     import time as _time
     sleep = sleep or _time.sleep
     ok, pct, v = motion_gate(link, min_percent=min_percent)
-    if pct is None or pct >= min_percent:
+    if pct is None or pct >= min_percent or (ok and not reread_passed):
         return ok, pct, v
     best = (pct, v)
     for _ in range(max(0, rest_reads)):

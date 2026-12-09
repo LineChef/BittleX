@@ -373,11 +373,12 @@ class SerialLink:
         if c in _AFTER_FALL_OK or c[:1] in ("b", "X") or (c[:1] == "g" and c != "gB"):
             return False
         since = round(time.monotonic() - self.fall_latched_at, 1)
-        log.warning("refusing %r: G2 fell %.1f s ago (%s); nothing moves him until the next goal session or exploration, or the owner says he is back up", c[:30], since, self.fall_latched_why)
+        what = "the board went silent" if self.fall_latched_why.startswith("board silent") else "G2 fell"
+        log.warning("refusing %r: %s %.1f s ago (%s); nothing moves him until the next goal session or exploration, or the owner says he is back up", c[:30], what, since, self.fall_latched_why)
         now = time.monotonic()
         if since >= FALL_HORN_AFTER_S and now - (self._fall_horn_t or 0.0) >= FALL_HORN_EVERY_S:
             self._fall_horn_t = now
-            self._failed(c, "refused: G2 fell")             # the wrong-answer horn: the owner hears why nothing moved
+            self._failed(c, "refused: " + what)             # the wrong-answer horn: the owner hears why nothing moved
         try:
             motion_events.write("refused_after_fall", cmd=c[:40], since_fall_s=since, fall=self.fall_latched_why, caller=command_log._caller())
         except Exception:  # noqa: BLE001
@@ -400,6 +401,18 @@ class SerialLink:
             log.error("G2 fell (%s): every move is refused until the next goal session or exploration", why)
             try:
                 motion_events.write("fall_latched", why=str(why)[:80], last_stand_up=self.last_stand_up)
+            except Exception:  # noqa: BLE001
+                pass
+
+    def note_board_silent(self, seconds: float | None = None) -> None:
+        """The board stopped sending motion data and the guard laid him down (gait/body_guards.lay_down_deaf_board): refuse every move until clear_fall, as after a fall, but not counted as one
+        (2026-12-08 run 11: the guard sent the rest, then the goal's own thread sent the eased stand-up and a balance with no motion data before it saw the stop). Never raises."""
+        if self.fall_latched_at is None:
+            why = "board silent" + ("" if seconds is None else f" {float(seconds):.0f} s")
+            self.fall_latched_at, self.fall_latched_why = time.monotonic(), why
+            log.error("the board stopped answering: every move is refused until the next goal session or exploration, or the owner says he is back up")
+            try:
+                motion_events.write("board_silent_latched", why=why)
             except Exception:  # noqa: BLE001
                 pass
 
@@ -828,13 +841,14 @@ class SerialLink:
         return {"trace": thin, "peak_deg": max((max(abs(p), abs(r)) for _t, p, r in trace), default=None)}
 
     def write_raw(self, data: bytes) -> None:
-        """Diagnostics only (behavior/pick_bisect.py): bytes straight to the port, bypassing the quiet window, the gyro handling, the stand guard and the command log, so a test can write exactly what a person typing
+        """Diagnostics only (behavior/pick_bisect.py): bytes straight to the port, bypassing the quiet window, the gyro handling, the stand guard and the command log (the caller logs them afterwards; only their time is noted here), so a test can write exactly what a person typing
         `printf` would. Raises RuntimeError when the port is not open."""
         if self._ser is None:
             raise RuntimeError("the serial port is not open")
         self._ser.write(data)
         self._ser.flush()
-        self._last_data_t = time.monotonic()
+        self._last_data_t = self._last_sent_t = time.monotonic()   # the board's echo of these bytes is the Pi's (command_log.heard reads the time since the Pi's last write)
+        command_log.note_raw_write()
 
     def play_data_skill(self, message: bytes) -> None:
         """Write a ready `K` message (kskill.message) in short pieces and leave the port silent behind it until the board echoes its `k` or SKILL_QUIET_S passes (a behavior skill is aborted by any byte waiting on the port,

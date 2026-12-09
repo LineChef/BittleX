@@ -605,6 +605,19 @@ def test_an_eased_skill_is_logged_as_the_pis_own_move(monkeypatch, tmp_path):
     assert command_log.foreign_skill("up") is False                                                  # the board's echo right after it is not a move it started itself
 
 
+def test_raw_writes_count_as_the_pis_own_move_at_once(monkeypatch):
+    """The self-righting flip writes raw bytes and logs them only after the flip: the board's echo during it showed as its own move (not_from_pi) in g2cmds on Dec 7 and 8."""
+    from pi_pipeline.link import command_log
+    from pi_pipeline.link.serial_link import SerialLink
+    monkeypatch.setattr(command_log, "_last_skill_t", None)
+    lk = SerialLink("/dev/null")
+    wrote = []
+    lk._ser = type("S", (), {"write": lambda self, b: wrote.append(b), "flush": lambda self: None})()
+    assert command_log.foreign_skill("up") is True
+    lk.write_raw(b"K....")
+    assert wrote == [b"K...."] and command_log.foreign_skill("up") is False and lk._last_sent_t is not None
+
+
 def test_the_rise_turns_the_gyro_on_only_with_fall_recovery_switched_on_by_name(monkeypatch):
     """Owner, 2026-12-01: fall recovery off everywhere; the firmware's rc self-right runs whenever the gyro balance is on, so the rise never turns it on unless recovery is re-enabled on purpose.
     With G2_FALL_RECOVERY=1 and the balance switched on by name the 2026-11-20 behavior comes back: the rise plays with it on and leaves it on."""

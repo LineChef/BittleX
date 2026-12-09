@@ -22,7 +22,7 @@ def estimate(jpeg: bytes | None):
     try:
         from PIL import Image
         img = Image.open(io.BytesIO(jpeg)).convert("L").resize((THUMB, THUMB))
-        px = list(img.getdata())
+        px = list(img.get_flattened_data() if hasattr(img, "get_flattened_data") else img.getdata())
     except Exception:  # noqa: BLE001
         return None
     n = THUMB

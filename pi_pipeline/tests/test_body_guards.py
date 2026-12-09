@@ -103,3 +103,20 @@ def test_both_modes_build_their_guard_and_responses_through_the_shared_module():
         assert "StandGuard(" not in text, rel
     assert "body_guards.announce_fall(" in (root / "voice/__main__.py").read_text() and "body_guards.announce_fall(" in (root / "explore_session.py").read_text()
     assert threading.current_thread() is not None
+
+
+def test_a_deaf_board_latches_the_link_so_nothing_stands_him_up_again():
+    """2026-12-08 run 11: the guard laid him down for a silent board, then the goal's own thread sent the eased stand-up and a balance with no motion data before it saw the stop."""
+    latched = []
+    link = Link()
+    link.note_board_silent = lambda: latched.append(list(link.sent))
+    BG.lay_down_deaf_board(link, lambda s: None).join(2.0)
+    assert latched == [["gb", "krest"]]                                       # latched after the rest went out
+    from pi_pipeline.link.serial_link import SerialLink
+    lk = SerialLink("/dev/null")
+    falls = lk.fall_count
+    lk.note_board_silent(20.0)
+    assert lk._refused_after_fall("kbalance") and lk._refused_after_fall("kwkF") and lk.send("kbalance") == ""
+    assert not lk._refused_after_fall("krest") and not lk._refused_after_fall("gb")      # the rest and the balance switch still go out
+    assert lk.fall_count == falls and lk.fall_latched_why == "board silent 20 s"         # not counted as a fall
+    assert lk.clear_fall(by="session") and not lk._refused_after_fall("kbalance")        # a new session or "you're back up" clears it

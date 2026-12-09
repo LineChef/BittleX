@@ -56,7 +56,7 @@ CAP_KEEPALIVE = float(os.environ.get("G2_CAP_KEEPALIVE", "8"))  # s; 0 = never
 def _ahash(jpeg_bytes, side=16):
     """256-bit average hash of a JPEG frame (pure PIL, no numpy)."""
     im = Image.open(io.BytesIO(jpeg_bytes)).convert("L").resize((side, side))
-    px = list(im.getdata())
+    px = list(im.get_flattened_data() if hasattr(im, "get_flattened_data") else im.getdata())
     avg = sum(px) / len(px)
     h = 0
     for p in px:

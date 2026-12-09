@@ -104,6 +104,13 @@ def sent(command: str, source: str | None = None) -> None:
         pass
 
 
+def note_raw_write() -> None:
+    """Raw bytes went to the board (`SerialLink.write_raw`: the self-righting flip, the pick bisect), logged by their caller only afterwards: note the time now, with no file write, so the board's echo of the
+    move is not taken for its own (the flips of Dec 7 and 8 showed as "BiBoard did something on its own" / not_from_pi in g2cmds). Never raises."""
+    global _last_skill_t
+    _last_skill_t = time.monotonic()
+
+
 def hold_sent() -> None:
     """The stand angles sent again while he stands still (`SerialLink.hold_stand`): the joint stream is left out of this log, so the hold had no row and a run's holds could only be counted from the stand episodes (2026-12-05). Never raises."""
     try:

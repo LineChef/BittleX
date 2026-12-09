@@ -41,7 +41,7 @@ def announce_fall(say, horn=None) -> threading.Thread:
 
 def lay_down_deaf_board(link, say, *, halt=None) -> threading.Thread:
     """The response to a board that has stopped sending motion data, the same in every mode: whatever is moving is halted, balance off and the rest command go out at once (a deaf board cannot confirm
-    anything, so nothing is waited for), and he says why. The mode then ends itself. Returns the announcement thread."""
+    anything, so nothing is waited for), every later move is refused until a new session or the owner clears it (as after a fall), and he says why. The mode then ends itself. Returns the announcement thread."""
     if halt is not None:
         try:
             halt()
@@ -56,6 +56,12 @@ def lay_down_deaf_board(link, say, *, halt=None) -> threading.Thread:
             link.send(c, read_reply=False, settle=0.0)
         except Exception:  # noqa: BLE001
             log.debug("could not send %s to a deaf board", c, exc_info=True)
+    try:
+        latch = getattr(link, "note_board_silent", None)      # then nothing stands him up again (2026-12-08 run 11: the goal's thread sent the eased stand-up after this rest) until a new session or "you're back up"
+        if callable(latch):
+            latch()
+    except Exception:  # noqa: BLE001
+        log.debug("could not latch the silent board", exc_info=True)
 
     def run():
         try:

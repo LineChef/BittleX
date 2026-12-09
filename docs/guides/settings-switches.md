@@ -235,4 +235,4 @@ On the Mac and in the tools:
 - `G2_ROOT`: Default: the repo; What it does: set by the aliases; `install_voice_service.sh` defaults it to `~/bittleX` on the Pi
 
 See also [`feature-flags.md`](feature-flags.md) for the `G2_FEATURES` subsystem flags.
-- `G2_PACK_GATE`: Default: off. A pack under the 30 percent limit only logs a warning and the hardware test goes on, because the person running the test decides when not to run it. `on` brings the refusal back for every test script and the ball chase. Either way, a reading under the limit is read again twice, 4 seconds apart with G2 still, before anything acts on it: the pack dips under load and recovers at rest.
+- `G2_PACK_GATE`: Default: off. A pack under the 30 percent limit only logs a warning and the hardware test goes on, because the person running the test decides when not to run it. `on` brings the refusal back for every test script and the ball chase. Either way, the goals' check between attempts reads a pack under the limit twice more, 4 seconds apart with G2 still, before it ends the session: the pack dips under load and recovers at rest.

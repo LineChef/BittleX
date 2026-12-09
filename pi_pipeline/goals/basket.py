@@ -212,7 +212,7 @@ class BasketGoal:
         if self._link is None:
             return True, "battery ok"
         from ..power import battery
-        ok, pct, volts = battery.settled_gate(self._link, min_percent=min_pct)
+        ok, pct, volts = battery.settled_gate(self._link, min_percent=min_pct, reread_passed=True)
         self.last_pack_pct = pct
         self.last_pack_volts = volts
         if pct is None:

@@ -194,7 +194,13 @@ def test_a_low_reading_is_re_read_with_the_pack_limit_off_too(monkeypatch):
     reads = iter([(True, 24, 7.52), (True, 61, 7.80)])
     monkeypatch.setattr(B, "motion_gate", lambda link, **kw: next(reads))
     waits = []
-    assert B.settled_gate(object(), sleep=waits.append) == (True, 61, 7.80) and waits == [4.0]
+    assert B.settled_gate(object(), sleep=waits.append, reread_passed=True) == (True, 61, 7.80) and waits == [4.0]
     low = iter([(True, 24, 7.52), (True, 26, 7.55), (True, 25, 7.54)])
     monkeypatch.setattr(B, "motion_gate", lambda link, **kw: next(low))
-    assert B.settled_gate(object(), sleep=lambda s: None) == (True, 26, 7.55)       # still low: the best reading, the limit's own verdict (off: let through), so the goal's percent check decides as before
+    assert B.settled_gate(object(), sleep=lambda s: None, reread_passed=True) == (True, 26, 7.55)       # still low: the best reading, the limit's own verdict (off: let through), so the goal's percent check decides as before
+    monkeypatch.setattr(B, "motion_gate", lambda link, **kw: (True, 24, 7.52))
+    assert B.settled_gate(object(), sleep=lambda s: (_ for _ in ()).throw(AssertionError("no standing wait inside a run"))) == (True, 24, 7.52)   # run 11: the circle search's check stood him 9 s
+    from pathlib import Path
+    root = Path(B.__file__).resolve().parents[1]
+    for rel in ("goals/basket.py", "goals/ball_punt.py", "goals/discover.py"):
+        assert "reread_passed=True" in (root / rel).read_text(), rel                # the gate between attempts re-reads

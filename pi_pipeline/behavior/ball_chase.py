@@ -2096,7 +2096,8 @@ def _scene_signature(jpeg: bytes | None):
     try:
         import io
         from PIL import Image
-        return list(Image.open(io.BytesIO(jpeg)).convert("L").resize((24, 24)).getdata())
+        im = Image.open(io.BytesIO(jpeg)).convert("L").resize((24, 24))
+        return list(im.get_flattened_data() if hasattr(im, "get_flattened_data") else im.getdata())      # getdata goes in Pillow 14; the Pi may have an older one
     except Exception:  # noqa: BLE001
         return None
 
