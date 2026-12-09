@@ -57,8 +57,6 @@ FLIP_DIR = "~/g2_runs/claw_flip"   # the hand tool's folder: tally.tsv (one row 
 
 REST_ALL = [-1, 59, 0, 0, 0, 0, 0, 0, 64, 64, 74, 74, -50, -50, -56, -56]
 REST = REST_ALL[8:]
-ARM_RAISED = [0, 120, 0]                              # pan, lift, jaw: the right side's start (by hand 4 rolls in 7; the folded start 0 in 4, 2026-12-07)
-ARM_FOLDED = REST_ALL[:3]                             # the left side's start, the arm folded at rest (1 roll in 1: the legs move past the claw)
 F0 = [-176, -86, 134, 200, 84, -70, 84, 84]          # the firmware recovery's first frame (the kick), right side; columns FL FR BR BL, then their knees
 F1 = [-166, -176, 200, 120, 84, 84, 84, 100]         # its second frame: both front legs up
 SWAP = [1, 0, 3, 2, 5, 4, 7, 6]                       # left for right (the rest pose is the same on both sides)
@@ -69,15 +67,9 @@ def enabled() -> bool:
     return os.environ.get("G2_SELF_RIGHT", "1").strip() != "0"
 
 
-def start_arm(side: str) -> list:
-    """The arm's start before the kick, per side (owner, 2026-12-07): raised (pan 0, lift 120, jaw 0) on the right side, folded at rest (pan -1, lift 59, jaw 0) on the left. The legs start in the
-    binary `L` rest pose on both sides. The hand tool (tools/g2_claw_flip_try.py) uses the same."""
-    return list(ARM_RAISED if side == "right" else ARM_FOLDED)
-
-
 def arm_name(arm) -> str:
     a = list(arm or [])[:3]
-    return "raised" if a == ARM_RAISED else ("folded" if a == ARM_FOLDED else ("centred" if a == ARM_CENTRED else str(a)))
+    return "centred" if a == ARM_CENTRED else str(a)
 
 
 def _ease(a, b, n):
@@ -333,10 +325,11 @@ def _side_from_back(lie: dict, last_side: str) -> dict:
     return dict(lie, side=side, from_back=True)
 
 
-def recover(link, imu, *, settle_s: float = SETTLE_S, clock=time.monotonic, sleep=time.sleep) -> dict:
-    """After a fall: up to MAX_TRIES claw flips while he lies on a side, plus at most LATE_RETRIES uncounted retries after a try aborted late.
-    Returns {"result": "righted" | "failed" | "not_on_side" | "no_imu", "tries": [...], "lie": the first read}. Never raises."""
-    out = {"result": "no_imu", "tries": [], "lie": None}
+def recover(link, imu, *, settle_s: float = SETTLE_S, max_tries: int = MAX_TRIES, source: str = "service", side: str | None = None, clock=time.monotonic, sleep=time.sleep) -> dict:
+    """After a fall: up to max_tries claw flips while he lies on a side, plus at most LATE_RETRIES uncounted retries after a try aborted late.
+    source "hand" is the callable skill (behavior/fall_recovery.py: one try, its tally rows marked hand, no fall line); `side` given = he must lie on that side, else nothing moves ("wrong_side").
+    Returns {"result": "righted" | "failed" | "not_on_side" | "wrong_side" | "no_imu", "tries": [...], "lie": the first read}. Never raises."""
+    out = {"result": "no_imu", "tries": [], "lie": None, "source": source}
     try:
         link.hold_writes("self-righting")              # a method (it reaches the board's link through LockedLink); from the fall on: a rest command sent while he lies flipped makes the board stand him up by itself
         lk = getattr(link, "_lock", None)                # LockedLink: a send already under way (an eased move writes and listens for seconds) finishes first; later ones are dropped by the hold
@@ -354,10 +347,14 @@ def recover(link, imu, *, settle_s: float = SETTLE_S, clock=time.monotonic, slee
             if lie["side"] is None:
                 out["result"] = "not_on_side"
                 return out
+            if side is not None and lie["side"] != side:
+                out["result"] = "wrong_side"
+                return out
             counted, late_left, seq = 0, LATE_RETRIES, 0
-            while counted < MAX_TRIES:
+            while counted < max_tries:
                 _ensure_connected(link, sleep)
-                t = flip_once(link, imu, lie["side"], clock=clock, sleep=sleep)
+                from .fall_recovery import skill_for_side
+                t = skill_for_side(lie["side"])(link, imu, clock=clock, sleep=sleep)     # fall_recovery_right on his right side, fall_recovery_left on his left (owner, 2026-12-09)
                 seq += 1
                 if t.get("aborted_late") and late_left > 0:
                     late_left -= 1                     # one uncounted retry per fall: a frozen process cannot loop
@@ -369,12 +366,12 @@ def recover(link, imu, *, settle_s: float = SETTLE_S, clock=time.monotonic, slee
                 end = read_lie(imu, clock=clock, sleep=sleep)
                 t.update(try_n=seq, lie=lie, start_tilt=lie["tilt"], end_tilt=end["tilt"], end_side=end["side"], end_ay=end["ay"])
                 out["tries"].append(t)
-                _tally_try(t)
+                _tally_try(t, source)
                 if end["tilt"] is not None and end["tilt"] <= ROLLED_DEG:
                     out["result"] = "righted"
                     return out
                 lie = end
-                if counted < MAX_TRIES and lie["tilt"] is not None and lie["side"] is None and lie["tilt"] > SIDE_TILT[1]:
+                if counted < max_tries and lie["tilt"] is not None and lie["side"] is None and lie["tilt"] > SIDE_TILT[1]:
                     lie = _side_from_back(read_lie(imu, clock=clock, sleep=sleep) if _settle(sleep) else lie, t["side"])
                 if lie["side"] is None:                # half-way onto his belly, or no frames: no second flip
                     break
@@ -450,17 +447,22 @@ def _pack_and_lie_note(t: dict) -> str:
         return ""
 
 
-def _tally_try(t: dict) -> None:
-    """One in-service try as a row of the hand tool's tally (same columns; the start and end are tilts from upright, the trace is in the self_right event). Never raises."""
+def _tally_try(t: dict, source: str = "service") -> None:
+    """One try as a tally row (the start and end are tilts from upright). An in-service try's trace is in the self_right event; a hand try's also goes to <time>.tsv beside the tally (g2flip last). Never raises."""
     try:
-        settings = (f"source service goal {_activity()} side {t.get('side')} start_arm {list(t.get('start_arm') or [])} claw_s {CLAW_S} legs_up_s {LEGS_UP_S} settle_s {SETTLE_UP_S} "
+        stamp = time.strftime('%Y%m%d_%H%M%S')
+        trace = "event"
+        if source == "hand" and t.get("trace"):
+            trace = stamp + ".tsv"
+            _append(trace, "t\ttilt\tay\n", "".join("\t".join(str(v) for v in r) + "\n" for r in t["trace"]))
+        settings = (f"source {source} goal {_activity()} side {t.get('side')} start_arm {list(t.get('start_arm') or [])} claw_s {CLAW_S} legs_up_s {LEGS_UP_S} settle_s {SETTLE_UP_S} "
                     f"guard_deg {CLAW_GUARD_DEG} tilt_before_claw {t.get('tilt_before_claw')} rest_on_belly {t.get('rest_at') is not None} "
                     f"frs {BOTTOM_SHOULDER} frk {BOTTOM_KNEE} jaw {JAW} try {t.get('try_n')} counted {'yes' if t.get('counted', True) else 'no'} write_s {t.get('write_s')}"
                     + (f" late {t.get('aborted_late')} {t.get('late_s')}" if t.get("aborted_late") else "") + (" guard tilt" if t.get("guard") else "")
                     + _pack_and_lie_note(t))
         claw = "-" if t.get("claw_at") is None else f"{t['claw_at']:.3f}"
         tilt = lambda v: "none" if v is None else f"tilt {v:.0f}"    # noqa: E731
-        _append("tally.tsv", TALLY_HEADER, f"{time.strftime('%Y%m%d_%H%M%S')}\t{_verdict(t)}\t{tilt(t.get('start_tilt'))}\t{tilt(t.get('end_tilt'))}\t{claw}\t{settings}\tevent\n")
+        _append("tally.tsv", TALLY_HEADER, f"{stamp}\t{_verdict(t)}\t{tilt(t.get('start_tilt'))}\t{tilt(t.get('end_tilt'))}\t{claw}\t{settings}\t{trace}\n")
     except Exception:  # noqa: BLE001
         log.debug("the claw-flip tally row was not written", exc_info=True)
 
@@ -488,10 +490,11 @@ def _report(out: dict) -> None:
         log.error("self-righting: %d tries did not roll him; he stays where he lies (the session ends)", tries)
     else:
         log.warning("self-righting: not run (%s; lie %s)", r, out.get("lie"))
-    _summary_line(out)
+    if out.get("source", "service") == "service":
+        _summary_line(out)                             # falls.tsv: one line per real fall, not per hand try
     try:
         from ..link import motion_events
-        motion_events.write("self_right", result=r, tries=out.get("tries"), lie=out.get("lie"), error=out.get("error"))
+        motion_events.write("self_right", result=r, tries=out.get("tries"), lie=out.get("lie"), error=out.get("error"), source=out.get("source", "service"))
     except Exception:  # noqa: BLE001
         log.debug("writing the self_right event failed", exc_info=True)
 

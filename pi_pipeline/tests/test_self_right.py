@@ -519,9 +519,6 @@ def test_on_both_sides_the_claw_is_centred_down_at_full_speed_as_the_last_comman
         assert is_claw_jump(after[stop + 1]) and after[stop + 1] == SR.claw_jump(side)           # the legs stopped up with the claw held centred, then the claw jump
         t = out["tries"][0]
         assert t["start_arm"] == SR.ARM_CENTRED and abs(t["legs_up_at"] - SR.LEGS_UP_S) < 0.05 and abs(t["claw_at"] - SR.CLAW_S) < 0.05
-    from pathlib import Path
-    tool = (Path(__file__).resolve().parents[2] / "tools" / "g2_claw_flip_try.py").read_text()
-    assert "START = sr.start_arm(side)" in tool                             # the hand tool keeps its own start (it plays the earlier version)
 
 
 def test_no_claw_jump_unless_the_kick_carried_him_toward_his_belly():
@@ -798,3 +795,57 @@ def test_the_runner_goes_on_after_a_fall_only_when_the_attempt_says_so(tmp_path)
         out = GoalSession(g, ap, journal=Journal(str(tmp_path / f"j{go_on}.jsonl")), state=State(str(tmp_path / f"s{go_on}.json")), say=lambda m: None, conditions={},
                           sleep=lambda s: None, save_memory=False).run()
         assert ap.ran == ran and out["why"] == why
+
+
+# --- the callable skills: fall_recovery_left and fall_recovery_right (owner, 2026-12-09) ------------------------------------------
+
+def test_a_fall_calls_the_skill_named_for_the_side_he_lies_on(monkeypatch):
+    """Owner 2026-12-09: a fall on his right side calls fall_recovery_right, on his left side fall_recovery_left (a miss that rolled him to the other side gets that side's skill)."""
+    from pi_pipeline.behavior import fall_recovery as FR
+    called = []
+    for name in ("fall_recovery_left", "fall_recovery_right"):
+        real = getattr(FR, name)
+        monkeypatch.setattr(FR, name, lambda link, imu, _n=name, _r=real, **kw: (called.append(_n), _r(link, imu, **kw))[1])
+    run([RIGHT, BELLY])
+    run([LEFT, BELLY])
+    run([RIGHT, LEFT, BELLY])
+    assert called == ["fall_recovery_right", "fall_recovery_left", "fall_recovery_right", "fall_recovery_left"]
+    assert FR.skill_for_side("right") is FR.fall_recovery_right and FR.skill_for_side("left") is FR.fall_recovery_left
+
+
+def test_a_named_side_he_does_not_lie_on_moves_nothing(_events):
+    link = Link()
+    clock = Clock()
+    out = SR.recover(link, Imu(link, [LEFT]), side="right", clock=clock, sleep=clock.sleep)
+    assert out["result"] == "wrong_side" and out["tries"] == [] and [b for b, _ in link.raw] == [b"gP\n"]
+
+
+def test_the_skill_plays_one_try_marked_hand_with_its_trace_and_no_fall_line(tmp_path, _events):
+    link = Link()
+    clock = Clock()
+    out = SR.recover(link, Imu(link, [LEFT, LEFT, LEFT]), max_tries=1, source="hand", side="left", clock=clock, sleep=clock.sleep)
+    assert out["result"] == "failed" and len(out["tries"]) == 1 and len(link.claw_jumps()) == 1
+    d = tmp_path / "claw_flip"
+    rows = [ln.split("\t") for ln in (d / "tally.tsv").read_text().splitlines()[1:]]
+    assert len(rows) == 1 and "source hand" in rows[0][5] and rows[0][6].endswith(".tsv")
+    trace = (d / rows[0][6]).read_text().splitlines()
+    assert trace[0] == "t\ttilt\tay" and len(trace) > 2
+    assert not (d / "falls.tsv").exists()                                   # falls.tsv counts real falls only
+    assert [e for e in _read(_events) if e["event"] == "self_right"][0]["source"] == "hand"
+
+
+def test_the_skill_names_and_sides_on_the_command_line():
+    from pi_pipeline.behavior import fall_recovery as FR
+    assert [FR.side_arg(a) for a in (["left"], ["right"], ["fall_recovery_left"], ["fall_recovery_right"], ["auto"], [])] == ["left", "right", "left", "right", None, None]
+    with pytest.raises(ValueError):
+        FR.side_arg(["back"])
+    assert FR.main(["back"]) == 2                                           # refused before the port is opened
+
+
+def test_g2flip_run_takes_only_a_side():
+    import importlib.util
+    from pathlib import Path
+    spec = importlib.util.spec_from_file_location("g2_flip", Path(__file__).resolve().parents[2] / "tools" / "g2_flip.py")
+    gf = importlib.util.module_from_spec(spec)
+    spec.loader.exec_module(gf)
+    assert gf.run(["0.62"]) == 2 and gf.run(["left", "right"]) == 2

@@ -1,6 +1,7 @@
 """g2flip: the claw-flip tries from the Mac (docs/hardware/self-righting.md, "The claw flip"). Needs G2_PI.
 
-    g2flip run [CLAW_S] [REST_AFTER] [FRS] [FRK]   one try of tools/g2_claw_flip_try.py on the Pi (defaults: the tool's own; right or left side, read from the IMU).
+    g2flip run [left|right]                         one try of the fall recovery skill on the Pi (pi_pipeline/behavior/fall_recovery.py, the move a fall
+                                                  in service plays; the side read from the IMU, or the side named, else nothing moves).
                                                   Refuses while the voice service runs (it holds the board's serial port):
                                                   stop it with `g2stop voice` while G2 is still on his feet, BEFORE he is
                                                   laid on his side (the service's rest is an eased move the board turns into
@@ -20,7 +21,6 @@ import subprocess
 import sys
 
 ROOT = os.path.dirname(os.path.dirname(os.path.abspath(__file__)))
-TRY = os.path.join(ROOT, "tools", "g2_claw_flip_try.py")
 LOCAL = os.path.expanduser("~/g2_data/self_righting/claw_flip")
 NOTES = os.path.join(LOCAL, "notes.tsv")
 SSH = ["ssh", "-o", "ConnectTimeout=8", "-o", "BatchMode=yes"]
@@ -66,8 +66,9 @@ def _notes() -> dict[str, list[str]]:
 
 
 def run(args: list[str]) -> int:
-    for a in args:
-        float(a)                                   # numbers only: they go into a remote command line
+    if len(args) > 1 or (args and args[0] not in ("left", "right", "auto")):
+        print("usage: g2flip run [left|right]")
+        return 2
     state = _ssh("systemctl is-active g2-explore g2-punt g2-baseline g2-voice; test -e ~/.local/share/g2/goal_running && echo GOAL; true")
     lines = state.stdout.split()
     if state.returncode != 0 or len(lines) < 4:
@@ -81,9 +82,8 @@ def run(args: list[str]) -> int:
               "G2 is on his feet, before he is laid on his side (its rest is an eased move the board turns into its own\n"
               "stand-up while he lies flipped). Bring it back with `g2reset` when the series ends, G2 back on his feet.")
         return 2
-    cmd = "cd ~/bittleX && PYTHONPATH=. pi_pipeline/.venv/bin/python -u - " + " ".join(args)
-    with open(TRY, "rb") as f:
-        rc = subprocess.run(SSH + [_pi(), cmd], stdin=f, timeout=120).returncode
+    cmd = "cd ~/bittleX && PYTHONPATH=. pi_pipeline/.venv/bin/python -u -m pi_pipeline.behavior.fall_recovery " + (args[0] if args else "auto")
+    rc = subprocess.run(SSH + [_pi(), cmd], stdin=subprocess.DEVNULL, timeout=120).returncode
     if rc == 0:
         pull()
     return rc
@@ -116,7 +116,7 @@ def _field(settings: str, name: str) -> str:
 
 
 def _arm(text: str) -> str:
-    return {"[0, 120, 0]": "raised", "[-1, 59, 0]": "folded"}.get(text, text)
+    return {"[0, 120, 0]": "raised", "[-1, 59, 0]": "folded", "[0, 59, 0]": "centred"}.get(text, text)
 
 
 def _falls() -> list[list[str]]:
