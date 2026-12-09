@@ -77,6 +77,8 @@ class LineupState:
     last_b: float | None = None      # the bearing of the last reading of the tub (the re-look in place is only for a tub that was dead ahead)
     last_d: float | None = None      # the distance of the last reading of the tub
     hint_b: float | None = None      # the bearing of a first sighting a second picture did not confirm: the search turns back toward it once, then looks again (owner 2026-12-07: round 2 pivoted away from the one read and never saw the tub again)
+    hint_carried: bool = False       # `hint_b` is the tub carried through the retrieval (a turn of 90 degrees or more): the turn is sized by TURN_REAL_RATIO so he really turns that far
+    hint_why: str = "the unconfirmed sighting"   # what `hint_b` is, in the spoken reason: an unconfirmed sighting, or where the retrieval's moves should have put the tub
     dead_steps: int = 0              # small steps forward taken for the loss that is going on, after the looks in place (DEAD_AHEAD_STEPS)
     relooks: int = 0                 # pictures taken in place for the loss that is going on (RELOOK_MAX)
     backed: bool = False             # he just backed up: the tub must be squared up again (a back-up drifts him sideways) before he walks forward (owner, 2026-11-25)
@@ -98,6 +100,24 @@ class LineupState:
 def _pivot_for(bearing: float) -> float:
     cycles = max(1, round(abs(bearing) / PIVOT_CYCLE_DEG))
     return cycles * PIVOT_CYCLE_DEG * (1 if bearing > 0 else -1)
+
+
+PIVOT_CHUNK_DEG = 54.0         # one pivot move is two cycles at most (the mover caps an ask at about 60 degrees: a 108 degree ask turned about 50); a longer turn is made as several moves with no picture between
+
+
+def turn_chunks(degrees: float, chunk_deg: float = PIVOT_CHUNK_DEG) -> list:
+    """A turn of `degrees` as the moves to make: itself when it is one move (`chunk_deg` or less), else whole pivot cycles, at most `chunk_deg` a move, in the same direction."""
+    if abs(degrees) <= chunk_deg:
+        return [degrees]
+    cycles = max(1, round(abs(degrees) / PIVOT_CYCLE_DEG))
+    per_move = max(1, round(chunk_deg / PIVOT_CYCLE_DEG))
+    sign = 1.0 if degrees >= 0 else -1.0
+    out = []
+    while cycles > 0:
+        n = min(per_move, cycles)
+        out.append(sign * n * PIVOT_CYCLE_DEG)
+        cycles -= n
+    return out
 
 
 def back_inches_to_target(d: float, bearing_deg: float, target_in: float | None = None) -> float:
@@ -146,9 +166,9 @@ def next_action(reading, st: LineupState, target_in: float | None = None, dist_t
             hint, st.hint_b = st.hint_b, None                                          # once per sighting
             if abs(hint) >= HINT_TURN_MIN_DEG:
                 st.scan_steps += 1                                                     # counts against SEARCH_MAX_STEPS
-                turn = _pivot_for(hint)
+                turn = _pivot_for(hint / TURN_REAL_RATIO if st.hint_carried else hint)          # carried: sized so the real turn is the bearing (replay of 18 Dec 1-8 circle cases: in view after it 18 of 18, against 8 of 18 unscaled)
                 st.scanned_deg += abs(turn)
-                return Action("scan", turn, f"basket not in view: turn back toward the unconfirmed sighting ({hint:+.0f} deg)")
+                return Action("scan", turn, f"basket not in view: turn toward {st.hint_why} ({hint:+.0f} deg)")
         arc_phase = (st.scan_steps // SEARCH_PHASE_STEPS) % 2 == 1                 # to his right all the way: a pivot scan round, then an arc scan round, and again
         st.scan_steps += 1
         side = "" if st.search_sign > 0 else " (to his left, where the tub was last seen)"
@@ -158,6 +178,7 @@ def next_action(reading, st: LineupState, target_in: float | None = None, dist_t
         st.scanned_deg += SCAN_STEP_DEG
         return Action("scan", SCAN_STEP_DEG * st.search_sign, "basket not in view: pivot scan" + side)
     st.scanned_deg, st.scan_steps = 0.0, 0
+    st.hint_b = None                                                                   # the tub is in view: a hint is for the search only, never for a later loss
     st.recovered_this_loss = False
     st.relooks, st.dead_steps, st.last_b, st.last_d = 0, 0, float(reading.bearing_deg), float(reading.claw_in)
     if st.lost_after_attempt:
@@ -258,6 +279,29 @@ def predict(reading, act: "Action") -> tuple | None:
     return None
 
 
+def carry(pos: tuple | None, kind: str, value: float) -> tuple | None:
+    """Where a tub at `pos` (inches from the claw tip, bearing degrees, + right) should be after one move of his, by the measured move effects: a pivot or scan turns TURN_REAL_RATIO of what is asked,
+    a nudge creeps NUDGE_CREEP_IN forward and turns as asked (as `predict`), a walk forward or back shifts the tub along his heading (a back-up also drifts him BACK_DRIFT_RATIO of its length to his right).
+    Used to keep the tub's place through a retrieval, whose walks are mostly off to the side of the tub (`predict` keeps the bearing on a walk: right for the line-up's tub ahead). None for None or a move it cannot follow (an arc)."""
+    if pos is None:
+        return None
+    d, b = float(pos[0]), float(pos[1])
+    if kind in ("scan", "pivot"):
+        return d, (b - TURN_REAL_RATIO * value + 180.0) % 360.0 - 180.0
+    th = math.radians(b)
+    ahead, right = d * math.cos(th), d * math.sin(th)
+    if kind == "nudge":
+        ahead -= NUDGE_CREEP_IN
+    elif kind == "forward":
+        ahead -= value
+    elif kind == "back":
+        ahead, right = ahead + value, right - BACK_DRIFT_RATIO * value
+    else:
+        return None
+    b2 = math.degrees(math.atan2(right, ahead)) - (value if kind == "nudge" else 0.0)
+    return math.hypot(ahead, right), (b2 + 180.0) % 360.0 - 180.0
+
+
 def doubted(reading, pred: tuple | None) -> bool:
     """Is this reading too far from the prediction to act on without a second picture?"""
     return bool(pred is not None and reading is not None and (abs(float(reading.claw_in) - pred[0]) > DOUBT_IN or abs(float(reading.bearing_deg) - pred[1]) > DOUBT_DEG))
@@ -271,10 +315,12 @@ def nearer_prediction(a, b, pred: tuple):
     return a if cost(a) <= cost(b) else b
 
 
-def lineup(look, mover, max_steps: int = 120, say=print, target_in: float | None = None, dist_tol: float | None = None, align_tol: float | None = None, first=None, announce=None, attempt_cap: int | None = ALIGN_ATTEMPTS, search_sign: int = 1, close_tol: float | None = None) -> dict:
+def lineup(look, mover, max_steps: int = 120, say=print, target_in: float | None = None, dist_tol: float | None = None, align_tol: float | None = None, first=None, announce=None, attempt_cap: int | None = ALIGN_ATTEMPTS, search_sign: int = 1, close_tol: float | None = None, hint_b: float | None = None) -> dict:
     """Run the line-up. `search_sign`: -1 to search for the tub to the left first (it was last seen there), else to the right. `look()` takes a fresh picture and returns a reading or None; `mover` has scan(deg), pivot(deg), nudge(deg), forward(inches), back(inches) (each one step, then still, and answering "fell" when he went over). Returns
     {"outcome": "aligned" | "forced" (the shot is taken after ALIGN_ATTEMPTS attempts, aligned or not) | "basket_not_found" | "could_not_align" | "too_many_steps" | "fell", "steps": [...], "last": reading}."""
     st, reading = LineupState(cap=attempt_cap, search_sign=-1 if search_sign < 0 else 1), None
+    if hint_b is not None:
+        st.hint_b, st.hint_why, st.hint_carried = float(hint_b), "where the tub should be after the retrieval", True      # `hint_b`: the tub's bearing carried through the retrieval's moves (`carry`): not in the first picture, he turns toward it once before any scan
     pred = None                                                                          # where the last move should have put the tub (predict)
     sights: list = []                                                                    # the far first sightings and whether a second picture confirmed each (returned as "first_sights")
     unseen = first is None                                                               # the last decision had no tub (or this is the start with no reading in hand): the next far reading is a first sighting
@@ -297,7 +343,7 @@ def lineup(look, mover, max_steps: int = 120, say=print, target_in: float | None
                            "again": None if again is None else [round(again.claw_in, 1), round(again.bearing_deg, 1)]})        # kept apart from the move log: the log's entries are the line-up's moves
             say(f"line-up: a first sighting {reading.claw_in:.1f} in out, " + ("confirmed" if agreed else "not confirmed, searching on"))
             if not agreed:
-                st.hint_b = float(reading.bearing_deg)
+                st.hint_b, st.hint_why, st.hint_carried = float(reading.bearing_deg), "the unconfirmed sighting", False
             reading = again if agreed else None
         act = next_action(reading, st, target_in, dist_tol, align_tol, close_tol)
         unseen = reading is None
@@ -321,6 +367,6 @@ def lineup(look, mover, max_steps: int = 120, say=print, target_in: float | None
             continue                                                                       # no move: the next picture is the look
         if hasattr(mover, "set_distance"):
             mover.set_distance(None if reading is None else float(reading.claw_in))      # the turn picks the in-place pivot or the walking arc by how far the target is (opencat.lineup_tokens), as the ball goal's run loop tells it
-        if getattr(mover, act.kind)(act.value) == "fell":                                  # a mover answers "fell" when he went over: the line-up ends there, the caller lays him down
+        if any(getattr(mover, act.kind)(v) == "fell" for v in (turn_chunks(act.value) if act.kind in ("scan", "pivot") else [act.value])):   # a mover answers "fell" when he went over: the line-up ends there, the caller lays him down
             return {"outcome": "fell", "steps": st.log, "last": reading, "first_sights": sights}
     return {"outcome": "too_many_steps", "steps": st.log, "last": reading, "first_sights": sights}

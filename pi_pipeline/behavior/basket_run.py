@@ -483,14 +483,9 @@ def _looks_like_tape(puck) -> bool:
 def pivot_chunks(degrees: float) -> list:
     """A pivot of `degrees` as moves of whole cycles, two cycles (CIRCLE_PIVOT_CHUNK_DEG) at most each, in the same direction: one pivot move turns two cycles at most and the mover caps an ask at 60 degrees (a 108 degree ask used to turn about 50). 108 is [54, 54], 81 is [54, 27], 27 is [27]."""
     cycles = max(1, round(abs(degrees) / bl.PIVOT_CYCLE_DEG))
-    per_move = max(1, round(CIRCLE_PIVOT_CHUNK_DEG / bl.PIVOT_CYCLE_DEG))
-    sign = 1.0 if degrees >= 0 else -1.0
-    out = []
-    while cycles > 0:
-        n = min(per_move, cycles)
-        out.append(sign * n * bl.PIVOT_CYCLE_DEG)
-        cycles -= n
-    return out
+    if abs(degrees) <= CIRCLE_PIVOT_CHUNK_DEG:
+        return [(1.0 if degrees >= 0 else -1.0) * cycles * bl.PIVOT_CYCLE_DEG]       # whole cycles, as always
+    return bl.turn_chunks(degrees, CIRCLE_PIVOT_CHUNK_DEG)
 
 
 def lap_table(st: CircleState) -> list:
@@ -652,6 +647,16 @@ def circle_report_lines(c: dict) -> list:
     return lines
 
 
+def circle_tub_estimate(basket, st: CircleState) -> tuple | None:
+    """Where the tub is when the circle finds the puck (inches, bearing), for the retrieval to carry to the next line-up: the found picture's own reading when it has one (CIRCLE_TUB_MAX_IN, as the circle believes it),
+    else, once the circling has begun, beside him on the circle's side at the last distance read (the circle keeps it there: a tub in the forward picture is turned away from). None before any arc."""
+    if basket is not None and float(basket.claw_in) <= CIRCLE_TUB_MAX_IN:
+        return float(basket.claw_in), float(basket.bearing_deg)
+    if st.arcs <= 0:
+        return None
+    return (st.last_d if st.last_d is not None else CIRCLE_RADIUS_IN), st.side * 90.0
+
+
 def circle_search(env, say=print, on_step=None, start_side: int = 1, max_laps: float = CIRCLE_MAX_LAPS, peek_every: int = CIRCLE_PEEK_EVERY, deadline: float | None = None, streak_target: int = 0, ignore_puck: bool = False, announce=None) -> dict:
     """Search round the tub for the puck. Returns {"outcome": "found" | "circled_twice" | "tub_lost" | "fell" | "passed" | "time_up" | "camera_stalled" | "battery", "puck", "basket", "steps", "arcs", "report"}; `puck` and `basket` are the last readings when it is found. Uses the environment's quick look and the movers: pivots, a wide `arc`, a back-off.
     The goal calls it with the defaults. The circle test (`--circle-test`) calls the same function with `ignore_puck` (nothing to find), a high `max_laps`, a peek every arc, a `deadline` (time.monotonic) and `streak_target` clean laps in a row; everything else, the rules included, is shared."""
@@ -712,7 +717,9 @@ def circle_search(env, say=print, on_step=None, start_side: int = 1, max_laps: f
             on_step(st.log)
         if act.kind == "found":
             _say_target(announce)
-            return done("found", puck, basket)
+            res = done("found", puck, basket)
+            res["tub"] = circle_tub_estimate(basket, st)
+            return res
         if act.kind == "give_up":
             return done(act.why, basket_=basket)
         if hasattr(env, "ready_to_move"):
@@ -1094,12 +1101,13 @@ def pick_test(env, placed_in, side_in, say=print) -> dict:
     return {**pre, "outcome": outcome, "jaw": None if reading is None else {"base_row": reading.base_row, "centre_col": reading.centre_col, "width_px": reading.width_px}}
 
 
-def retrieve(env, say=print, on_step=None, first=None, announce=None) -> dict:
-    """Search for the puck, walk to it and pick it up. Returns {"outcome": "retrieved" | a give-up reason | "fell", "steps": [...]}."""
+def retrieve(env, say=print, on_step=None, first=None, announce=None, tub=None) -> dict:
+    """Search for the puck, walk to it and pick it up. Returns {"outcome": "retrieved" | a give-up reason | "fell", "steps": [...]}. `tub`: where the tub is at the start (inches, bearing) when `first` has no reading
+    of it (the circle's estimate, `circle_tub_estimate`), carried like a reading."""
     st = RState()
     lost = False                                   # he was scanning for the puck: when it comes back into view he says so
-    tub_b = None                                   # the tub's bearing as last seen in this retrieval, carried through his turns (plan item 3): the line-up after the pick searches toward it
-    _set_tub_hint(env, None)
+    tub = None if tub is None else (float(tub[0]), float(tub[1]))     # the tub as last seen (inches, bearing), carried through his turns and walks (`bl.carry`): the line-up after the pick turns toward it (owner approved 2026-12-08)
+    _set_tub_hint(env, None if tub is None else tub[1])
     while True:
         if bl.stop_requested():
             return {"outcome": "stopped", "steps": st.log}
@@ -1111,8 +1119,8 @@ def retrieve(env, say=print, on_step=None, first=None, announce=None) -> dict:
             except Fell:
                 return {"outcome": "fell", "steps": st.log}
         if basket is not None:
-            tub_b = float(basket.bearing_deg)
-            _set_tub_hint(env, tub_b)
+            tub = (float(basket.claw_in), float(basket.bearing_deg))
+            _set_tub_hint(env, tub[1])
         side = env.side_puck() if puck is None and hasattr(env, "side_puck") else None
         if side is not None and st.side_turns < SIDE_TURNS_MAX and approach_version() != "v1":
             st.side_turns += 1                                  # the floor finder lost the puck but the side finder reads it cut off by the picture's edge (5 of 5 lost frames in the 2026-11-29 drill had it beside the claw): pivot toward it, not the 4 inch back-up
@@ -1129,7 +1137,7 @@ def retrieve(env, say=print, on_step=None, first=None, announce=None) -> dict:
             lost = False
             _say_target(announce)
         st.log.append({"action": act.kind, "value": round(act.value, 1), "why": act.why, "puck": None if puck is None else (round(puck.claw_in, 1), round(puck.bearing_deg, 1)),
-                       "basket_in": None if basket is None else round(basket.claw_in, 1)})
+                       "basket_in": None if basket is None else round(basket.claw_in, 1), "basket_b": None if basket is None else round(basket.bearing_deg, 1)})
         say(f"retrieve: {act.why}" + (f" ({act.kind} {act.value:.1f})" if act.kind != "give_up" else ""))
         if on_step is not None:
             on_step(st.log)
@@ -1139,6 +1147,8 @@ def retrieve(env, say=print, on_step=None, first=None, announce=None) -> dict:
             state = env.mover.forward(act.value) if act.value >= 0.5 else "ok"
             if state == "fell":
                 return {"outcome": "fell", "steps": st.log}
+            if act.value >= 0.5:
+                tub = _carry_tub(env, tub, "forward", act.value)
             ca = close_align(env, st, say) if approach_version() == "v1" else "aligned"      # v2 decided the pick from this picture's near reading (the close look's loose colour test read grain as a puck)
             if ca == "fell":
                 return {"outcome": "fell", "steps": st.log}
@@ -1150,6 +1160,7 @@ def retrieve(env, say=print, on_step=None, first=None, announce=None) -> dict:
                 say(f"retrieve: {why}: back up and look again instead of picking blind")
                 if env.mover.back(CLOSE_REAPPROACH_BACK_IN) == "fell":
                     return {"outcome": "fell", "steps": st.log}
+                tub = _carry_tub(env, tub, "back", CLOSE_REAPPROACH_BACK_IN)
                 continue
             pre = pick_before(env, act, st)
             got = env.pick()
@@ -1183,7 +1194,7 @@ def retrieve(env, say=print, on_step=None, first=None, announce=None) -> dict:
                 st.over["pick_missed_puck_seen"] += 1                                          # the pick closed on nothing and the puck lies in view (pushed aside or never at the claw)
                 st.over_events.append({"event": "pick missed, puck still on the floor", "puck": (round(float(still.claw_in), 1), round(float(still.bearing_deg), 1)), "walk_in": None if act is None else round(float(act.value), 1)})
             if gone:
-                return {"outcome": "retrieved", "steps": st.log, "overshoots": dict(st.over), "overshoot_events": st.over_events}
+                return {"outcome": "retrieved", "steps": st.log, "overshoots": dict(st.over), "overshoot_events": st.over_events, "tub_end": None if tub is None else [round(v, 1) for v in tub]}
             if st.picks >= PICK_TRIES:
                 return {"outcome": "pick_failed", "steps": st.log, "overshoots": dict(st.over), "overshoot_events": st.over_events}
             continue
@@ -1192,9 +1203,14 @@ def retrieve(env, say=print, on_step=None, first=None, announce=None) -> dict:
         result = getattr(env.mover, {"scan": "scan", "pivot": "pivot", "nudge": "nudge", "forward": "forward", "back": "back"}[act.kind])(act.value)
         if result == "fell":
             return {"outcome": "fell", "steps": st.log}
-        if tub_b is not None and act.kind in ("scan", "pivot", "nudge"):
-            tub_b = _wrap_deg(tub_b - (act.value if act.kind == "nudge" else bl.TURN_REAL_RATIO * act.value))
-            _set_tub_hint(env, tub_b)
+        tub = _carry_tub(env, tub, act.kind, act.value)
+
+
+def _carry_tub(env, tub, kind: str, value: float):
+    """The retrieval's tub after one of his moves (`bl.carry`), kept on the env as the line-up's hint."""
+    tub = bl.carry(tub, kind, value)
+    _set_tub_hint(env, None if tub is None else tub[1])
+    return tub
 
 
 TUB_LEFT_HINT_DEG = -10.0              # the tub last seen (carried through his turns) more than this far to his left: the line-up's search turns left first (plan item 3, 2026-12-02); otherwise to his right as before
@@ -1212,11 +1228,12 @@ def _set_tub_hint(env, bearing: float | None) -> None:
         pass
 
 
-def search_sign_from_hint(env) -> int:
-    """-1 (search left first) when the retrieval last saw the tub to his left, else +1; the hint is used once."""
+def take_tub_hint(env) -> tuple:
+    """(search sign, bearing or None) from where the retrieval last saw the tub, carried through his moves since: -1 (search left first) when it is to his left, else +1; the bearing is the line-up's
+    one turn toward it before any scan (`bl.lineup(hint_b=)`). The hint is used once."""
     hint = getattr(env, "tub_bearing_hint", None)
     _set_tub_hint(env, None)
-    return -1 if hint is not None and hint < TUB_LEFT_HINT_DEG else 1
+    return (-1 if hint is not None and hint < TUB_LEFT_HINT_DEG else 1), hint
 
 
 AGREE_X, AGREE_Y = 0.15, 0.25          # two pictures agree on a puck inside the tub when it sits within this fraction of the tape's width of the same spot (sideways, up and down)
@@ -1370,6 +1387,52 @@ def confirm_throw(env, rec: dict, say=print, persist=lambda state="running": Non
     return {"stop": None, "code": code, "basket": basket, "puck": floor}
 
 
+def after_throw_walkup(env, rec: dict, say=print, persist=lambda state="running": None, announce=None) -> tuple:
+    """After every throw: no look from where he threw (owner, 2026-12-08: the claw look with its left, right and centre pictures took about 37 s and never called a make; every throw it could not settle went to the walk-up anyway).
+    He lies down from the lob's end pose (the standard lie-down, as the shot-distance series rests after its throw), the first quick picture stands him up (the eased stand-up from rest, `ready_to_move`) and reads the tub,
+    and the confirm walk-up (`confirm_throw`) decides make or miss from close up. No tub in that first picture: short walks forward, a picture after each (`find_tub_ahead`). Returns (why the attempt ends or None to go on,
+    the confirm's tub reading, the puck it saw on the floor); the result is in `rec["after"]`."""
+    rec["after"] = {"code": bo.NOT_SEEN, "words": "No look after the throw: walking up to the tub to look into it.", "puck": None, "basket": None, "look": "walk-up"}
+    if not hasattr(env, "quick_basket"):
+        _rest(env, rec)
+        return bo.NOT_SEEN, None, None
+    if hasattr(env, "lie_down"):
+        env.lie_down()                                                            # out of the lob's end pose (nose down, the arm up) the standard way; not `_rest`: the attempt goes on
+    try:
+        for _ in range(CAMERA_MISSES_MAX):
+            first = env.quick_basket()                                            # stands him up (eased, from rest) and reads the tub
+            if not getattr(env, "last_quick_failed", False):
+                break
+        else:
+            rec["after"] = {"code": "no_picture", "words": "The camera gave no picture after the throw, so I cannot say where it went."}
+            _rest(env, rec)
+            say("after the throw: no picture from the camera: stopping (not counted as a make)")
+            persist()
+            return "no_picture", None, None
+        rec["after"]["basket"] = None if first is None else (round(first.claw_in, 1), round(first.bearing_deg, 1))
+        if first is None:
+            first, bursts = find_tub_ahead(env, say, announce)
+            rec["after"]["tub_found_after_bursts"] = bursts if first is not None else None
+            if first is None:
+                code, words = classify_after(None, None)
+                rec["after"].update({"code": code, "words": words})
+                _rest(env, rec)                                                   # no tub in view after the walks forward: rest, the run ends for the owner's check
+                persist()
+                return code, None, None
+            say(f"tub in view after {bursts} walk(s) forward: walking up to look into it")
+    except Fell:
+        return "fell", None, None
+    persist()
+    if bl.stop_requested():
+        return "stopped", None, None
+    res = confirm_throw(env, rec, say, persist, first=first, announce=announce)
+    if res["stop"]:
+        return res["stop"], None, None
+    if res["puck"] is not None and res["code"] == bo.MISSED:
+        _say_target(announce)                                                     # the puck seen on the floor from the walk-up
+    return None, res["basket"], res["puck"]
+
+
 def _attempt_once(env, rec: dict, holding: bool, say=print, persist=lambda state="running": None, announce=None, last: bool = False) -> tuple[str | None, bool]:
     """ONE attempt: the throw, the look, and after a miss the retrieval and the line-up for the next throw. `rec` is the attempt's record (filled in as it goes). Returns (why it must stop or None to go on, whether he is holding the puck
     for the next throw). The stop reasons are those of `run_sequence`; "made" (a puck seen inside the tub from close up) and the other after-throw codes end a run for the owner's reset. The goal (goals/basket.py) and `run_sequence` both call this."""
@@ -1418,53 +1481,9 @@ def _attempt_once(env, rec: dict, holding: bool, say=print, persist=lambda state
     if getattr(env, "one_throw", False):
         _rest(env, rec)                                                           # the shot-distance series (`--one-throw`): the throw, then rest at once; the owner gives the verdict (no look after it: owner, 2026-12-02)
         return "one_throw", holding
-    try:
-        basket, puck = env.after_throw()
-    except Fell:
-        return "fell", holding
-    if not getattr(env, "picture_ok", True):
-        rec["after"] = {"code": "no_picture", "words": "The camera gave no picture after the throw, so I cannot say where it went."}
-        _rest(env, rec)
-        say("after the throw: no picture from the camera: stopping (not counted as a make)")
-        persist()
-        return "no_picture", holding
-    code, words = classify_after(basket, puck)
-    rec["after"] = {"code": code, "words": words, "puck": None if puck is None else (round(puck.claw_in, 1), round(puck.bearing_deg, 1)),
-                    "basket": None if basket is None else (round(basket.claw_in, 1), round(basket.bearing_deg, 1))}
-    rec["after"]["attention_hold_s"] = getattr(env, "attention_hold_s", None)
-    rec["after"]["pictures"] = getattr(env, "look_readings", None)                    # what each picture of the look read (the merge keeps one basket and one puck)
-    inside_looks = sum(1 for v in (rec["after"]["pictures"] or {}).values() if isinstance(v, dict) and v.get("inside"))
-    if bo.after_look_code(code, inside_looks) != code:                             # a floor read against in-tub reads in two pictures: the close confirm look decides (basket_outcome.AFTER_INSIDE_MIN_LOOKS)
-        rec["after"]["disagree"] = {"was": code, "inside_looks": inside_looks}
-        code = bo.after_look_code(code, inside_looks)
-        words = f"The looks disagree: {inside_looks} pictures read the puck inside the tub and one read it on the floor; walking up to check."
-        rec["after"].update({"code": code, "words": words})
-    say(f"after the throw: {code}: {words}" + (f" (attention pose held {env.attention_hold_s} s)" if getattr(env, "attention_hold_s", None) is not None else ""))
-    persist()
-    if code == bo.NO_BASKET and hasattr(env, "confirm_look") and hasattr(env, "quick_basket"):
-        try:
-            found, bursts = find_tub_ahead(env, say, announce)
-        except Fell:
-            return "fell", holding
-        rec["after"]["tub_found_after_bursts"] = bursts if found is not None else None
-        if found is not None:
-            basket, code = found, bo.NOT_SEEN                                      # the tub is in view now: look into it as for any throw whose puck was not seen
-            say(f"tub in view after {bursts} walk(s) forward: looking into it")
-        persist()
-    if bl.stop_requested():
-        return "stopped", holding
-    if puck is not None and code == bo.MISSED:
-        _say_target(announce)                                                      # the puck seen on the floor right after the throw
-    confirm = code == bo.NOT_SEEN                                                  # a puck seen on the floor outside the tub is a certain miss: no confirm, straight to the pick-up (owner, 2026-11-24)
-    if confirm and hasattr(env, "confirm_look"):
-        # The puck was not seen from about 16 inches: inside the clear tub it is 0 to 5 coloured pixels there. Walk up to about 8 inches, look into it from the attention pose and read the picture (owner, 2026-11-24).
-        res = confirm_throw(env, rec, say, persist, first=basket, announce=announce)
-        if res["stop"]:
-            return res["stop"], holding
-        code, basket, puck = res["code"], res["basket"], res["puck"]
-    elif code != bo.MISSED:
-        _rest(env, rec)                                                       # no tub in view (or no confirm look to ask): rest, the run ends for the owner's check
-        return code, holding
+    why, basket, puck = after_throw_walkup(env, rec, say, persist, announce)
+    if why is not None:
+        return why, holding
 
     def on_step(log, rec=rec):
         rec["retrieval"] = {"outcome": "running", "steps": list(log)}
@@ -1490,7 +1509,7 @@ def _attempt_once(env, rec: dict, holding: bool, say=print, persist=lambda state
             rec["circle"] = {"outcome": "running", "steps": list(log)}
             persist()
         c = circle_search(env, say=say, on_step=on_circle, announce=announce)
-        rec["circle"] = {"outcome": c["outcome"], "steps": c["steps"]}
+        rec["circle"] = {"outcome": c["outcome"], "steps": c["steps"], "tub": None if c.get("tub") is None else [round(v, 1) for v in c["tub"]]}
         persist()
         if c["outcome"] != "found":
             rec["retrieval"] = {"outcome": "puck_not_found" if c["outcome"] != "fell" else "fell", "steps": []}
@@ -1498,7 +1517,10 @@ def _attempt_once(env, rec: dict, holding: bool, say=print, persist=lambda state
                 _rest(env, rec)                                                   # two laps without the puck (or the tub lost): the session ends at rest
             return ("fell" if c["outcome"] == "fell" else c["outcome"]), holding
         basket, puck = c["basket"], c["puck"]
-    r = retrieve(env, say=say, on_step=on_step, first=(basket, puck), announce=announce)
+        tub_est = c.get("tub")
+    else:
+        tub_est = None
+    r = retrieve(env, say=say, on_step=on_step, first=(basket, puck), announce=announce, tub=tub_est)
     rec["retrieval"] = r
     persist()
     if r["outcome"] != "retrieved":
@@ -1563,7 +1585,8 @@ def lineup_phase(env, rec: dict, say=print, persist=lambda state="running": None
     drops = 0
     while True:
         try:
-            lu = bl.lineup(watch_for_drop(env) if drops < MAX_DROPS else env.quick_basket, env.mover, say=say, announce=announce, attempt_cap=cap, search_sign=search_sign_from_hint(env))
+            sign, hint = take_tub_hint(env)
+            lu = bl.lineup(watch_for_drop(env) if drops < MAX_DROPS else env.quick_basket, env.mover, say=say, announce=announce, attempt_cap=cap, search_sign=sign, hint_b=hint)
             break
         except PuckDropped as e:
             drops += 1
@@ -1576,7 +1599,7 @@ def lineup_phase(env, rec: dict, say=print, persist=lambda state="running": None
             persist()
             if r["outcome"] != "retrieved":
                 return r["outcome"]
-    where["lineup"] = {"outcome": lu["outcome"], "steps": lu["steps"], "attempts": lu.get("attempts"), "resets": lu.get("resets"), "forced": lu.get("forced")}
+    where["lineup"] = {"outcome": lu["outcome"], "steps": lu["steps"], "attempts": lu.get("attempts"), "resets": lu.get("resets"), "forced": lu.get("forced"), "hint_b": None if hint is None else round(hint, 1)}
     persist()
     return None if lu["outcome"] in LINEUP_GO else lu["outcome"]
 
@@ -1946,7 +1969,7 @@ class RealEnv:
             if pair is not None and cur[0] is not None and not bo.floor_counts(cur[1]):
                 self.confirm_source = "walk-up pictures"
                 return self._note_floor(pair[1], floor_read_needs_two(*pair))
-            earlier = any(v.get("inside") for v in (getattr(self, "look_readings", None) or {}).values()) or any(r is not None and r[2] is not None for r in walk)    # the after-throw looks of this attempt, or one walk-up picture, read a puck inside the tub (2026-12-05, run 11: 56 and 60 px, then the confirm picture at 12.1 in read none and the throw was called a miss)
+            earlier = any(r is not None and r[2] is not None for r in walk)    # one walk-up picture read a puck inside the tub: one more close picture before "missed" (2026-12-05, run 11: 56 and 60 px reads, then the confirm picture at 12.1 in read none and a make was called a miss)
             if earlier and cur[0] is not None:
                 self._quick("width")                                      # one more close picture before "missed"
                 again = self.last_quick

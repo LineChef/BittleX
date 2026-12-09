@@ -83,7 +83,7 @@ class World:
         self.inside = False                 # the puck is in the tub (the confirm look sees it)
         self.hidden = None                  # the puck is behind the tub, seen only after `reveal_legs` circling legs
         self.reveal_legs, self.legs = 3, 0
-        self.walkup = False                 # between the after-throw look and the confirm look a forward walk brings him nearer to the tub
+        self.walkup = False                 # between the throw and the confirm picture a forward walk brings him nearer to the tub
 
     def mover_call(self, kind, v):
         self.moves.append((kind, round(v, 1)))
@@ -124,12 +124,8 @@ class Env:
         p = self.puck_after.pop(0) if t.get("ok") and self.puck_after else None
         self.w.inside, self.w.hidden = p == "in", (14.0, 20.0) if p == "behind" else None
         self.w.puck = None if p in ("in", "behind") else p
+        self.w.walkup = bool(t.get("ok"))                                                                   # every throw is followed by the walk-up to the tub (no look from where he threw)
         return t
-
-    def after_throw(self):
-        basket, puck = self.look()
-        self.w.walkup = puck is None                                                                        # the confirm look follows
-        return basket, puck
 
     def look(self):
         from pi_pipeline.behavior.basket_run import Fell
@@ -188,15 +184,17 @@ def test_a_throw_not_seen_from_sixteen_inches_is_confirmed_from_close_up_and_a_p
     assert env.confirm_looks == 1 and a["after"]["code"] == bo.MADE and a["after"]["first_look"]["code"] == bo.NOT_SEEN
     assert abs(env.w.basket[0] - bl.CONFIRM_READING_IN) <= bl.CONFIRM_TOL_IN                         # he walked up to about 8 inches (the finder reads 9.8) before the look
     assert a["confirm"]["walkup"]["outcome"] == "aligned" and a["confirm"]["look"]["tub_puck"] is not None
-    assert env.quick_calls == 1 and a["confirm"]["standing_s"] >= 0                                  # the first decision used the after-throw look's reading: only the check after the walk took a picture
+    assert env.quick_calls == 2 and a["confirm"]["standing_s"] >= 0                                  # the first picture after the throw, then the check after the walk
 
 
-def test_a_puck_seen_outside_is_a_miss_with_no_walk_up_and_goes_straight_to_the_pick_up():
+def test_every_throw_is_judged_from_the_walk_up_and_a_puck_on_the_floor_goes_to_the_pick_up():
+    """Owner, 2026-12-08: no look from where he threw; every throw is walked up to and judged from close up, a puck seen on the floor there included."""
     env = Env([ok(), ok()], puck_after=[(24.0, 25.0), "in"])
     r = br.run_sequence(env, say=lambda s: None)
     a = r["attempts"][0]
-    assert a["after"]["code"] == bo.MISSED and "confirm" not in a                                           # a puck on the floor is already a certain miss (owner, 2026-11-24)
-    assert a["retrieval"]["outcome"] == "retrieved" and env.picks == 1 and env.confirm_looks == 1             # the only confirm look is the second throw's
+    assert a["after"]["code"] == bo.MISSED and a["confirm"]["walkup"]["outcome"] == "aligned" and a["after"]["first_look"]["code"] == bo.NOT_SEEN
+    assert a["retrieval"]["outcome"] == "retrieved" and env.picks == 1 and env.confirm_looks == 2             # one walk-up per throw
+    assert getattr(env, "claw_up_looks", 0) == 0                                                              # no claw look anywhere
 
 
 def test_nothing_inside_is_a_miss_and_he_circles_the_tub_until_he_sees_the_puck_then_fetches_it():
@@ -206,6 +204,7 @@ def test_nothing_inside_is_a_miss_and_he_circles_the_tub_until_he_sees_the_puck_
     assert a["after"]["code"] == bo.MISSED and a["circle"]["outcome"] == "found" and a["retrieval"]["outcome"] == "retrieved"
     assert any(s["action"] == "arc" and s["value"] == br.CIRCLE_ARC_DEG for s in a["circle"]["steps"])
     assert r["outcome"] == "made" and env.thrown == [False, True]                                          # then lined up and threw again without a pick-up
+    assert a["circle"]["tub"] is not None and a["retrieval"]["tub_end"] is not None and "hint_b" in a["lineup"]   # the tub's place goes from the circle through the retrieval to the line-up, and is logged at each
 
 
 def test_two_laps_without_the_puck_end_the_session_at_rest():
@@ -217,7 +216,7 @@ def test_two_laps_without_the_puck_end_the_session_at_rest():
     env = E([ok()], puck_after=[None])                                                                      # in no picture: not inside, not on the floor, not behind
     r = br.run_sequence(env, say=lambda s: None)
     a = r["attempts"][0]
-    assert r["outcome"] == "circled_twice" and a["circle"]["outcome"] == "circled_twice" and E.lies == 1
+    assert r["outcome"] == "circled_twice" and a["circle"]["outcome"] == "circled_twice" and E.lies == 2     # once after the throw (out of the lob's end pose), once at the end
     arcs = [s for s in a["circle"]["steps"] if s["action"] == "arc"]
     assert len(arcs) == 16 and a["circle"]["steps"][-1]["angle_deg"] >= 720                                  # two laps are 16 arcs of 45 degrees
 
@@ -413,9 +412,9 @@ def test_he_stands_up_again_from_rest_only_when_a_look_is_needed():
 
 
 def test_a_failed_picture_after_the_throw_is_never_a_make_and_no_picture_is_taken_before_the_attention_pose():
-    env = Env([ok()], puck_after=[None])
-    env.picture_ok = False
-    r = br.run_sequence(env, say=lambda s: None)
+    class Dark(Env):
+        last_quick_failed = True
+    r = br.run_sequence(Dark([ok()], puck_after=[None]), say=lambda s: None)
     assert r["outcome"] == "no_picture" and r["attempts"][0]["after"]["code"] == "no_picture"            # not counted as a make
     import inspect
     assert "GripLooker" not in inspect.getsource(br.main) and "snapshot()" not in inspect.getsource(br.main)   # no warm-up picture, no check picture at the start
@@ -547,13 +546,13 @@ def test_a_make_lies_down_at_once_and_a_miss_starts_the_retrieval_from_the_looks
 
     env = E([ok()], puck_after=["in"])
     r = br.run_sequence(env, say=lambda s: None)
-    assert r["outcome"] == "made" and lies == [1]                                                           # lie-down straight after the decision, before anything else
+    assert r["outcome"] == "made" and lies == [1, 1]                                                        # after the throw, then straight after the decision, before anything else
     lies.clear()
     looks.clear()
     env = E([ok(), ok()], puck_after=[(24.0, 25.0), "in"])
     br.run_sequence(env, say=lambda s: None)
     kinds = [m[0] for m in env.w.moves]
-    assert kinds and kinds[0] in ("pivot", "nudge", "forward") and len(lies) == 1                           # the miss did not lie down (the look ends standing), the retrieval began moving at once, and only the final make lay him down
+    assert kinds and kinds[0] in ("pivot", "nudge", "forward") and len(lies) == 3                           # down after each throw and at the final make: the miss itself added none (the walk-up ends standing and the retrieval moves at once); was down
     first_look_index = len(looks)
     assert first_look_index >= 1
     got = []
@@ -583,15 +582,11 @@ def test_a_make_lies_down_from_the_stand_and_a_miss_starts_walking_with_no_rest_
             return True
 
     r = br.run_sequence(E([ok()], puck_after=["in"]), say=lambda s: None)
-    assert r["outcome"] == "made" and events == ["lie_down"]                                # a make: rest, from the stand
+    assert r["outcome"] == "made" and events == ["lie_down", "lie_down"]                    # down after the throw, then a make: rest, from the stand
     events.clear()
     env = E([ok(), ok()], puck_after=[(24.0, 25.0), "in"])
     br.run_sequence(env, say=lambda s: None)
-    assert events == ["lie_down"] and env.w.moves                                           # a miss: no lie-down, no stand-up, walking; only the final make lay him down
-    events.clear()
-    bad = E([ok()], puck_after=["in"])
-    bad.picture_ok = False
-    assert br.run_sequence(bad, say=lambda s: None)["outcome"] == "no_picture" and events == ["lie_down"]
+    assert events == ["lie_down"] * 3 and env.w.moves                                      # a miss: no lie-down of its own, walking; down after each throw and at the final make
 
 
 def test_the_shared_claw_look_has_no_tail_option_and_still_ends_standing():
@@ -661,7 +656,8 @@ def test_the_walk_ups_own_last_picture_is_the_confirm_picture_and_a_make_lies_do
     r = br.run_sequence(env, say=lambda s: None)
     assert r["outcome"] == "made" and getattr(env, "claw_up_looks", 0) == 0                                 # no attention-pose cycle: the quick picture was the confirm
     assert r["attempts"][0]["confirm"]["look"]["mode"] == "quick"
-    assert events[-1] == "lie_down" and events.count("lie_down") == 1                                       # lying down is the last thing: he does not stand about with the answer
+    assert events[:2] == ["lie_down", "picture"] and events.count("lie_down") == 2                         # down out of the lob's end pose first, then the first picture (it stands him up)
+    assert events[-1] == "lie_down"                                                                         # lying down is the last thing: he does not stand about with the answer
 
 
 def test_the_claw_up_confirm_is_still_available_by_name():
@@ -687,8 +683,14 @@ def test_a_camera_that_stops_answering_while_he_stands_lies_him_down_after_two_m
             return None
     env = Dead([ok()], puck_after=["in"])
     r = br.run_sequence(env, say=lambda s: None)
-    assert r["outcome"] == "no_picture" and lies == [1] and len(asked) == br.CAMERA_MISSES_MAX              # not a make, not a search: he lies down rather than stand turning on the spot
-    assert r["attempts"][0]["confirm"]["walkup"]["outcome"] == "camera_stalled"
+    assert r["outcome"] == "no_picture" and lies == [1, 1] and len(asked) == br.CAMERA_MISSES_MAX           # not a make, not a search: he lies down rather than stand turning on the spot
+    assert r["attempts"][0]["after"]["code"] == "no_picture" and "confirm" not in r["attempts"][0]
+    env = Dead([ok()], puck_after=["in"])
+    env.last_quick_failed = False
+    env.quick_basket = lambda: (asked.append(1), setattr(env, "last_quick_failed", len(asked) > 1), Env.quick_basket(env) if len(asked) == 1 else None)[2]   # the first picture after the throw comes, then the camera stops in the walk-up
+    asked.clear(), lies.clear()
+    r = br.run_sequence(env, say=lambda s: None)
+    assert r["outcome"] == "no_picture" and r["attempts"][0]["confirm"]["walkup"]["outcome"] == "camera_stalled" and lies == [1, 1]
 
 
 def test_every_way_an_attempt_can_stop_but_a_fall_ends_with_him_lying_down():
@@ -701,9 +703,9 @@ def test_every_way_an_attempt_can_stop_but_a_fall_ends_with_him_lying_down():
                         ({"puck_after": [None]}, "circled_twice")):
         lies.clear()
         r = br.run_sequence(E([ok()], **kwargs), say=lambda s: None)
-        assert r["outcome"] == why and lies == [1], (why, lies)                                                  # once: never standing about with the legs sagging, never twice
+        assert r["outcome"] == why and lies == [1, 1], (why, lies)                                               # after the throw, then once at the end: never standing about with the legs sagging
     lies.clear()
-    assert br.run_sequence(E([ok()], fell_in_look=True), say=lambda s: None)["outcome"] == "fell" and lies == []   # a fall is the guards' to handle: no command is sent to a fallen G2
+    assert br.run_sequence(E([ok()], fell_in_look=True), say=lambda s: None)["outcome"] == "fell" and lies == [1]  # only the lie-down after the throw: a fall is the guards' to handle, no command is sent to a fallen G2
 
 
 def test_he_says_target_acquired_when_he_finds_the_puck_and_only_then():
@@ -835,6 +837,8 @@ def test_a_puck_dropped_during_the_line_up_is_fetched_again():
     class Drop(Env):
         """After the first pick-up the line-up's pictures show the puck on the floor 6 inches ahead (dropped); the second pick-up holds it."""
         def quick_basket(self):
+            if self.picks == 0:
+                return super().quick_basket()                                                         # the walk-up after the throw sees the real tub
             if self.picks == 1 and not getattr(self, "did_drop", False):
                 self.did_drop, self.w.puck = True, (8.0, 0.0)                                         # it fell out of the claw
             super().quick_basket()
@@ -1169,11 +1173,64 @@ def test_the_retrieval_remembers_where_the_tub_was_and_the_line_up_searches_that
     from types import SimpleNamespace
     env = SimpleNamespace()
     br._set_tub_hint(env, -40.0)
-    assert br.search_sign_from_hint(env) == -1 and env.tub_bearing_hint is None      # used once
+    assert br.take_tub_hint(env) == (-1, -40.0) and env.tub_bearing_hint is None    # used once
     br._set_tub_hint(env, 25.0)
-    assert br.search_sign_from_hint(env) == 1
-    assert br.search_sign_from_hint(SimpleNamespace()) == 1
+    assert br.take_tub_hint(env) == (1, 25.0)
+    assert br.take_tub_hint(SimpleNamespace()) == (1, None)
     assert br._wrap_deg(190.0) == -170.0
+
+
+def test_the_retrieval_carries_the_tub_through_its_walks_and_the_line_up_turns_toward_it_first():
+    """Owner approved 2026-12-08: the tub's place (inches, bearing) is carried through every move of the retrieval, walks included, and the line-up after the pick turns toward it once before any scan."""
+    import math
+    d, b = bl.carry((16.0, 0.0), "forward", 6.0)
+    assert abs(d - 10.0) < 1e-9 and abs(b) < 1e-9                                                     # straight at it: nearer, same bearing
+    d, b = bl.carry((10.0, 90.0), "forward", 10.0)
+    assert abs(d - math.hypot(10.0, 10.0)) < 1e-6 and abs(b - 135.0) < 1e-6                            # beside him: a walk forward leaves it behind his shoulder
+    d, b = bl.carry((16.0, 0.0), "pivot", 54.0)
+    assert d == 16.0 and abs(b - (-bl.TURN_REAL_RATIO * 54.0)) < 1e-9                                   # a turn right puts it to his left, by the measured share of the turn
+    d, b = bl.carry((10.0, 0.0), "back", 3.0)
+    assert d > 13.0 and b < 0                                                                          # a back-up drifts him right: the tub ends a little to his left
+    assert bl.carry(None, "forward", 5.0) is None and bl.carry((10.0, 0.0), "arc", 45.0) is None
+    assert abs(bl.carry((10.0, 170.0), "pivot", -27.0)[1] - (170.0 + bl.TURN_REAL_RATIO * 27.0 - 360.0)) < 1e-9     # wrapped to -180..180
+    assert bl.turn_chunks(40.0) == [40.0] and bl.turn_chunks(-162.0) == [-54.0, -54.0, -54.0] and br.pivot_chunks(40.0) == [27.0] and br.pivot_chunks(-135.0) == [-54.0, -54.0, -27.0]
+
+    c = br.CircleState(side=-1, arcs=3, last_d=7.5)
+    assert br.circle_tub_estimate(None, c) == (7.5, -90.0)                                              # the circle keeps the tub beside him on its side
+    assert br.circle_tub_estimate(B(9.0, 20.0), c) == (9.0, 20.0) and br.circle_tub_estimate(B(30.0, 5.0), c) == (7.5, -90.0)   # its own reading first; a far read is not believed
+    assert br.circle_tub_estimate(None, br.CircleState()) is None                                       # before the first arc it is not known
+
+    env = Env([ok()], puck_after=[(14.0, 0.0)])
+    env.w.puck = (14.0, 0.0)
+    env.look = lambda: (None, P(*env.w.puck) if env.w.puck else None)                                 # the tub is seen once (the walk-up's reading), never again in the retrieval's pictures
+    r = br.retrieve(env, say=lambda s: None, first=(B(8.0, -60.0), P(14.0, 0.0)))
+    assert r["outcome"] == "retrieved"
+    want = (8.0, -60.0)
+    for m in env.w.moves:
+        want = bl.carry(want, m[0], m[1])
+    assert len(env.w.moves) >= 2 and env.tub_bearing_hint is not None and abs(env.tub_bearing_hint - want[1]) < 1e-6 and want[1] < -90.0   # every walk of the retrieval: the tub ends behind his left shoulder
+
+    moves = []
+
+    class M:
+        def __getattr__(self, kind):
+            if kind == "set_distance":
+                raise AttributeError(kind)
+            return lambda v: (moves.append((kind, v)), "ok")[1]
+    looks = iter([None, B(16.5, 0.0)])
+    lu = bl.lineup(lambda: next(looks, B(16.5, 0.0)), M(), say=lambda s: None, search_sign=-1, hint_b=-95.0)
+    want = bl._pivot_for(-95.0 / bl.TURN_REAL_RATIO)                                                    # sized so the real turn is about 95 degrees (a pivot turns 0.78 of the ask)
+    assert want == -135.0 and moves[:3] == [("scan", -54.0), ("scan", -54.0), ("scan", -27.0)]          # one turn toward it, made as moves of two cycles at most with no picture between
+    assert "where the tub should be" in lu["steps"][0]["why"] and lu["steps"][0]["value"] == want
+    assert lu["outcome"] == "aligned"
+    moves.clear()
+    looks = iter([None, None, B(16.5, 0.0)])
+    bl.lineup(lambda: next(looks, B(16.5, 0.0)), M(), say=lambda s: None, hint_b=-8.0)
+    assert moves[0] == ("scan", bl.SCAN_STEP_DEG)                                                       # a hint nearly straight ahead is no turn: the scan as before
+    moves.clear()
+    looks = iter([B(16.5, 30.0), None, B(16.5, 0.0)])
+    bl.lineup(lambda: next(looks, B(16.5, 0.0)), M(), say=lambda s: None, hint_b=-95.0)
+    assert all(v > 0 for k, v in moves if k == "scan")                                                  # seen in the first picture: the hint is dropped, never used for a later loss (the search goes right as before)
 
 
 def test_one_throw_ends_the_run_right_after_the_first_throw():
@@ -1214,7 +1271,7 @@ def test_two_throws_in_a_row_that_keep_the_puck_end_the_session_at_rest():
             E.lies += 1
     env = E([ok(), ok()], puck_after=[None, None])
     r = br.run_sequence(env, say=lambda s: None)
-    assert r["outcome"] == "not_released" and len(r["attempts"]) == 2 and env.thrown == [False, True] and E.lies == 1
+    assert r["outcome"] == "not_released" and len(r["attempts"]) == 2 and env.thrown == [False, True] and E.lies == 3     # after each throw, then once at the end
 
 
 def test_an_empty_jaw_after_the_throw_changes_nothing_and_takes_at_most_one_extra_picture():
@@ -1290,11 +1347,11 @@ def test_a_floor_puck_read_beside_a_puck_in_the_tub_needs_a_second_picture_to_ma
     assert br.floor_read_needs_two((None, None, inside), cur) is cur
 
 
-def test_a_confirm_picture_with_no_puck_inside_takes_one_more_when_the_after_throw_looks_read_one():
+def test_a_confirm_picture_with_no_puck_inside_takes_one_more_when_a_walk_up_picture_read_one():
     cur = (_bk(), None, None)
     env = br.RealEnv.__new__(br.RealEnv)
     env.last_quick, env.quick_hist = cur, [cur]
-    env.look_readings = {"centre": {"inside": (120, 116, 60)}}
+    env.quick_reads, env.walkup_from = [(1, (_bk(), None, _tp(120.0, 116.0))), (2, cur)], 0
     taken = []
     again = (_bk(), None, _tp(120.0, 116.0))
     env._quick = lambda by: (taken.append(by), setattr(env, "last_quick", again))[0]
@@ -1302,8 +1359,8 @@ def test_a_confirm_picture_with_no_puck_inside_takes_one_more_when_the_after_thr
     env.last_quick, taken[:] = cur, []
     env._quick = lambda by: (taken.append(by), setattr(env, "last_quick", (_bk(), None, None)))[0]
     assert env.quick_confirm()[2] is None and taken == ["width"]                                        # the extra picture reads none either: a miss, as before
-    env.look_readings, env.last_quick, taken[:] = {"centre": {"inside": None}}, cur, []
-    assert env.quick_confirm() is cur and not taken                                                    # the earlier looks read none: no extra picture
+    env.quick_reads, env.last_quick, taken[:] = [(1, cur), (2, cur)], cur, []
+    assert env.quick_confirm() is cur and not taken                                                    # no walk-up picture read one: no extra picture
 
 
 def test_any_two_walk_up_pictures_that_agree_on_a_puck_inside_are_a_make():
@@ -1380,34 +1437,3 @@ def test_the_link_lists_only_the_holds_of_the_current_stand():
     assert lk.stand_holds_before(now=110.0) == {"stand_s": 10.0, "holds_s_before": [6.0, 2.0]}
     lk.hold_times = None
     assert lk.stand_holds_before(now=110.0) == {"stand_s": 10.0, "holds_s_before": []}
-
-
-class DisagreeEnv(Env):
-    """The after-throw look reads a far floor puck in one picture while `inside` pictures read a puck inside the tub (2026-12-08, run 2)."""
-    def __init__(self, inside, *a, **k):
-        super().__init__(*a, **k)
-        self.inside_pictures = inside
-
-    def after_throw(self):
-        basket, _ = self.look()
-        labels = ["look_left", "centre", "look_right"]
-        self.look_readings = {lab: {"inside": (120, 116, 40) if i < self.inside_pictures else None} for i, lab in enumerate(labels)}
-        self.w.walkup = True
-        return basket, P(13.2, 52.0, h=7)                                                                    # the far orange object read as a floor puck
-
-
-def test_a_floor_read_against_two_in_tub_reads_goes_to_the_close_confirm_and_a_puck_inside_is_a_make():
-    env = DisagreeEnv(2, [ok()], puck_after=["in"])
-    r = br.run_sequence(env, say=lambda s: None)
-    a = r["attempts"][0]
-    assert r["outcome"] == "made" and env.confirm_looks == 1 and env.picks == 0
-    assert a["after"]["disagree"] == {"was": bo.MISSED, "inside_looks": 2} and a["after"]["first_look"]["code"] == bo.NOT_SEEN
-
-
-def test_a_single_in_tub_read_next_to_a_floor_read_stays_a_miss_with_no_walk_up():
-    assert bo.after_look_code(bo.MISSED, 1) == bo.MISSED and bo.after_look_code(bo.MISSED, 2) == bo.NOT_SEEN
-    assert bo.after_look_code(bo.NOT_SEEN, 3) == bo.NOT_SEEN and bo.after_look_code(bo.NO_BASKET, 3) == bo.NO_BASKET
-    env = DisagreeEnv(1, [ok(), ok()], puck_after=[(24.0, 25.0), "in"])
-    r = br.run_sequence(env, say=lambda s: None)
-    a = r["attempts"][0]
-    assert a["after"]["code"] == bo.MISSED and "disagree" not in a["after"] and "confirm" not in a
