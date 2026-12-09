@@ -332,7 +332,14 @@ class Remote:
             r = subprocess.run(["rsync", "-a", f"{self.pi}:{src}", dst], capture_output=True, text=True, timeout=300)
             if r.returncode != 0:
                 msgs.append((r.stderr.strip().splitlines() or ["none yet"])[-1])
-        r = subprocess.run(["rsync", "-a", f"{self.pi}:.local/share/g2/wall_dryrun.jsonl", str(WALL_CACHE / "wall_dryrun.jsonl")], capture_output=True, text=True, timeout=120)     # what the estimator said at each look, to judge the roam pictures against
+        side = WALL_CACHE / ".wall_dryrun.pi.jsonl"          # what the estimator said at each look, to judge the roam pictures against: the Pi keeps 7 days, so only its new lines are added to the Mac copy (tools/g2_log_append.py)
+        r = subprocess.run(["rsync", "-a", f"{self.pi}:.local/share/g2/wall_dryrun.jsonl", str(side)], capture_output=True, text=True, timeout=120)
+        if r.returncode == 0:
+            sys.path.insert(0, str(Path(__file__).resolve().parent))
+            import g2_log_append
+            g2_log_append.append_new(str(side), str(WALL_CACHE / "wall_dryrun.jsonl"))
+        with contextlib.suppress(OSError):
+            side.unlink()
         return "ok" if not msgs else "; ".join(msgs)
 
 

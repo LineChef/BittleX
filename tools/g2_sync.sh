@@ -142,7 +142,10 @@ do_task() {
       mkdir -p "$MEM/g2_pictures/wall/ring"
       rsync -a "$G2_PI:g2_wall_pics/" "$MEM/g2_pictures/wall/" 2>/dev/null
       rsync -a "$G2_PI:.local/share/g2/wall_pics/" "$MEM/g2_pictures/wall/ring/" 2>/dev/null
-      rsync -a "$G2_PI:.local/share/g2/wall_dryrun.jsonl" "$MEM/g2_pictures/wall/wall_dryrun.jsonl" 2>/dev/null
+      # the Pi keeps its wall look log 7 days: copy it aside and add only its new lines, so the Mac copy keeps the history (2026-12-09: a copy over it had left none)
+      rsync -a "$G2_PI:.local/share/g2/wall_dryrun.jsonl" "$MEM/g2_pictures/wall/.wall_dryrun.pi.jsonl" 2>/dev/null \
+        && python3 "$ROOT/tools/g2_log_append.py" "$MEM/g2_pictures/wall/.wall_dryrun.pi.jsonl" "$MEM/g2_pictures/wall/wall_dryrun.jsonl" > /dev/null
+      rm -f "$MEM/g2_pictures/wall/.wall_dryrun.pi.jsonl"
       mkdir -p "$MEM/g2_pictures/wall_calibration"            # the calibration sets: their own folder, copied without --delete, pinned and locked read-only (tools/g2_cal_verify.py)
       rsync -a "$G2_PI:g2_wall_calibration/" "$MEM/g2_pictures/wall_calibration/" 2>/dev/null
       python3 "$ROOT/tools/g2_cal_verify.py" --quiet || say "WALL CALIBRATION SET DIFFERS from its pinned copy: run python3 tools/g2_cal_verify.py"

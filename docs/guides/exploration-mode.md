@@ -82,6 +82,7 @@ Where to look afterwards
   (`TURN_IN`, 24 in to start), the other wall distances and the turn for the next roam: bumps push them out, turning with lots of room to spare pulls them in (`goals/walls.py`; the operator's own values: `python -m pi_pipeline.behavior.wall_settings`). `g2goal report walls` shows what it learned.
 - After the session, its recap is kept in `~/.local/share/g2/experiences.jsonl` ("how was your exploration?"), saved as a memory sighting ("where's the chair?") and noted in the body state (`personality/body.py`).
 - `~/.local/share/g2/wall_dryrun.jsonl` and `python -m pi_pipeline.vision.wall_stats`: every wall look in inches, the state, the turn it would make, the saved near-wall pictures.
+  The Pi keeps this log 7 days; the Mac copy (`g2_pictures/wall/wall_dryrun.jsonl`, filled by the sync) only gains the new lines, so it holds the whole history.
 - `~/g2_runs/auto/<date>/`: the policy walk logs (CSV plus a JSON sidecar).
 - `~/.local/share/g2/noise.jsonl`: every command sent to the BiBoard, with the source that sent it.
 
