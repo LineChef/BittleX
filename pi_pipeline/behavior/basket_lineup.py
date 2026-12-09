@@ -46,6 +46,7 @@ CONFIRM_TOL_IN = (CONFIRM_FAR_IN - CONFIRM_NEAR_IN) / 2       # 1.75. A forward 
 CORNER_WIDTH_JUMP, CORNER_BEARING_DEG = 1.15, 8.0   # a back-up that makes the strip wider by this much, seen this far off his nose, means he is looking at a corner of the tub (two faces make the strip wider and the distance read short: 51 pixels at 18.6 inches became 72 at "12.6" after a back-up, 2026-11-25): face it squarely before trusting the distance
 TURN_REAL_RATIO = 0.78         # a pivot or scan turns about this fraction of what is asked (Dec 1-2 runs: 27 asked, median 20 to 22 real, spread 22 to 25)
 NUDGE_CREEP_IN = 1.8           # a timed turn (nudge) walks him about this much nearer (Dec 1-2: kwkL median +2.3, kwkR +1.3 inches)
+NUDGE_CREEP_MAX_IN = 2.3       # the larger of those medians (kwkL +2.3, kwkR +1.3 inches, Dec 1-2), one number for both directions: the confirm walk-up sends no turn from inside its window that could creep him nearer than its near edge (`next_action(near_in=)`); 2026-12-09 run 1: a 12.9 degree turn from 6.4 inches ended about 4.5 inches out, where the tub filled the picture and was not read (owner approved 2026-12-09)
 HINT_TURN_MIN_DEG = 20.0        # an unconfirmed first sighting at least this far off to a side is turned back toward once (one pivot cycle turns about 27 degrees; a smaller bearing would overshoot; owner approved 2026-12-07)
 HINT_CLOSER_IN = FWD_STEP_MAX_IN   # after the turn toward where the tub should be after a pick-up, a tub still not in view is most likely just too far to read: one step this long and another look before the normal search (owner, 2026-12-09)
 FIRST_SIGHT_CONFIRM_IN = 14.0   # a tub first seen (after the search, or at the start) this far out or farther is confirmed by one more picture before he turns or walks toward it: a lone far read is where the false ones are (a rug edge, the puck's colour, a bed's edge), and a real tub reads again in the next picture. A second picture that does not agree, or reads nothing, counts as not seen and the search goes on
@@ -141,9 +142,10 @@ def back_inches_to_target(d: float, bearing_deg: float, target_in: float | None 
     return max(MIN_STEP_IN, min(BACK_STEP_MAX_IN, (lo + hi) / 2))
 
 
-def next_action(reading, st: LineupState, target_in: float | None = None, dist_tol: float | None = None, align_tol: float | None = None, close_tol: float | None = None) -> Action:
+def next_action(reading, st: LineupState, target_in: float | None = None, dist_tol: float | None = None, align_tol: float | None = None, close_tol: float | None = None, near_in: float | None = None) -> Action:
     """The next step from a fresh reading (a BasketReading-like object with `claw_in` and `bearing_deg`, or None when the basket is not in the picture). `target_in`, `dist_tol` and `align_tol` default to the shot's (TARGET_IN, DIST_TOL_IN, ALIGN_TOL_DEG as they
-    are NOW: the basket goal sets them for each attempt; as default arguments they were frozen at import, so the learned standoff and tolerances never took effect until 2026-11-28); the confirm look's walk-up gives its own (CONFIRM_*). `close_tol`: how much nearer than the target is accepted; by default SHOT_CLOSE_TOL_IN for the shot (no target given), else CLOSE_TOL_RATIO of `dist_tol`."""
+    are NOW: the basket goal sets them for each attempt; as default arguments they were frozen at import, so the learned standoff and tolerances never took effect until 2026-11-28); the confirm look's walk-up gives its own (CONFIRM_*). `close_tol`: how much nearer than the target is accepted; by default SHOT_CLOSE_TOL_IN for the shot (no target given), else CLOSE_TOL_RATIO of `dist_tol`.
+    `near_in`: None (the shot), or the confirm walk-up's near edge (CONFIRM_NEAR_IN): a reading inside the distance window that would get a small alignment turn counts as aligned instead when the turn's creep (NUDGE_CREEP_MAX_IN) could carry him nearer than this (the tub is in the picture; owner approved 2026-12-09)."""
     if close_tol is None:
         close_tol = SHOT_CLOSE_TOL_IN if target_in is None else (DIST_TOL_IN if dist_tol is None else dist_tol) * CLOSE_TOL_RATIO
     target_in = TARGET_IN if target_in is None else target_in
@@ -232,6 +234,8 @@ def next_action(reading, st: LineupState, target_in: float | None = None, dist_t
         st.last_back_in = back_inches_to_target(d, b, target_in)
         return Action("back", st.last_back_in, "too close: back up")
     if abs(b) > align_tol:
+        if near_in is not None and -close_tol - EDGE_IN <= d - target_in <= dist_tol + EDGE_IN and d - NUDGE_CREEP_MAX_IN < near_in:
+            return Action("shoot", 0.0, "aligned: in the window, and a turn could creep him nearer than its near edge")
         st.bump()
         return Action("nudge", b, "small alignment turn")
     return Action("shoot", 0.0, "aligned at the shot distance")
@@ -321,10 +325,16 @@ def nearer_prediction(a, b, pred: tuple):
     return a if cost(a) <= cost(b) else b
 
 
-def lineup(look, mover, max_steps: int = 120, say=print, target_in: float | None = None, dist_tol: float | None = None, align_tol: float | None = None, first=None, announce=None, attempt_cap: int | None = ALIGN_ATTEMPTS, search_sign: int = 1, close_tol: float | None = None, hint_b: float | None = None) -> dict:
+def lineup(look, mover, max_steps: int = 120, say=print, target_in: float | None = None, dist_tol: float | None = None, align_tol: float | None = None, first=None, announce=None, attempt_cap: int | None = ALIGN_ATTEMPTS, search_sign: int = 1, close_tol: float | None = None, hint_b: float | None = None,
+           stop_when=None, near_in: float | None = None) -> dict:
     """Run the line-up. `search_sign`: -1 to search for the tub to the left first (it was last seen there), else to the right. `look()` takes a fresh picture and returns a reading or None; `mover` has scan(deg), pivot(deg), nudge(deg), forward(inches), back(inches) (each one step, then still, and answering "fell" when he went over). Returns
-    {"outcome": "aligned" | "forced" (the shot is taken after ALIGN_ATTEMPTS attempts, aligned or not) | "basket_not_found" | "could_not_align" | "too_many_steps" | "fell", "steps": [...], "last": reading}."""
+    {"outcome": "aligned" | "forced" (the shot is taken after ALIGN_ATTEMPTS attempts, aligned or not) | "basket_not_found" | "could_not_align" | "too_many_steps" | "fell", "steps": [...], "last": reading}.
+    `stop_when`: None (the shot's line-up), or a callable asked after every picture `look()` takes; an outcome it returns (not None) ends the line-up at once with that outcome, no further move or picture (the confirm walk-up: two pictures that agree on a puck inside the tub are the answer, owner approved 2026-12-09). `near_in`: passed to `next_action` (the confirm walk-up's near edge; None for the shot)."""
     st, reading = LineupState(cap=attempt_cap, search_sign=-1 if search_sign < 0 else 1), None
+
+    def ended(r):
+        out = stop_when() if stop_when is not None else None
+        return None if out is None else {"outcome": out, "steps": st.log, "last": r, "first_sights": sights}
     if hint_b is not None:
         st.hint_b, st.hint_why, st.hint_carried = float(hint_b), "where the tub should be after the retrieval", True      # `hint_b`: the tub's bearing carried through the retrieval's moves (`carry`): not in the first picture, he turns toward it once before any scan
     pred = None                                                                          # where the last move should have put the tub (predict)
@@ -334,9 +344,14 @@ def lineup(look, mover, max_steps: int = 120, say=print, target_in: float | None
     for _ in range(max_steps):
         if stop_requested():
             return {"outcome": "stopped", "steps": st.log, "last": reading, "first_sights": sights}
+        took = first is None
         reading, first = (first, None) if first is not None else (look(), None)         # `first`: a reading he already has (the claw look just before), used for the first decision with no picture and no wait: every second standing still is leg sag
+        if took and (out := ended(reading)) is not None:
+            return out
         if doubted(reading, pred):
             again = look()                                                               # far from where the move should have put the tub: one more picture before acting on it (plan item 3)
+            if (out := ended(again)) is not None:
+                return out
             kept = nearer_prediction(reading, again, pred)
             st.log.append({"action": "doubt", "value": 0.0, "why": "reading far from the prediction: a second picture", "claw_in": round(reading.claw_in, 1), "bearing_deg": round(reading.bearing_deg, 1),
                            "predicted": [round(pred[0], 1), round(pred[1], 1)], "again": None if again is None else [round(again.claw_in, 1), round(again.bearing_deg, 1)]})
@@ -344,6 +359,8 @@ def lineup(look, mover, max_steps: int = 120, say=print, target_in: float | None
             reading = kept
         if unseen and pred is None and reading is not None and float(reading.claw_in) >= FIRST_SIGHT_CONFIRM_IN:
             again = look()                                                               # no move between the two pictures: they should agree (plan item 5)
+            if (out := ended(again)) is not None:
+                return out
             agreed = again is not None and not doubted(again, (float(reading.claw_in), float(reading.bearing_deg)))
             sights.append({"confirmed": agreed, "claw_in": round(reading.claw_in, 1), "bearing_deg": round(reading.bearing_deg, 1),
                            "again": None if again is None else [round(again.claw_in, 1), round(again.bearing_deg, 1)]})        # kept apart from the move log: the log's entries are the line-up's moves
@@ -351,7 +368,7 @@ def lineup(look, mover, max_steps: int = 120, say=print, target_in: float | None
             if not agreed:
                 st.hint_b, st.hint_why, st.hint_carried = float(reading.bearing_deg), "the unconfirmed sighting", False
             reading = again if agreed else None
-        act = next_action(reading, st, target_in, dist_tol, align_tol, close_tol)
+        act = next_action(reading, st, target_in, dist_tol, align_tol, close_tol, near_in)
         unseen = reading is None
         pred = predict(reading, act)
         st.log.append({"action": act.kind, "value": round(act.value, 1), "why": act.why, "claw_in": None if reading is None else round(reading.claw_in, 1),

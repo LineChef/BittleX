@@ -1268,6 +1268,9 @@ def tub_puck_agrees(a, b) -> bool:
     return ra is not None and rb is not None and abs(ra[0] - rb[0]) <= AGREE_X and abs(ra[1] - rb[1]) <= AGREE_Y
 
 
+SEEN_INSIDE = "seen_inside"        # the confirm walk-up's outcome when two of its pictures agree on a puck inside the tub (`walkup_make`): it ends at once and the confirm decides from them (owner approved 2026-12-09)
+
+
 def walkup_make(reads: list):
     """The confirm walk-up's pictures (oldest first, each (tub, floor puck, puck inside)): the latest two that both read a puck inside the tub in the same place (`tub_puck_agrees`), as (earlier, later), or None. ANY two pictures of the
     walk-up count, not only its last two (2026-12-07 round 3: quick09, 10 and 12 read the puck inside on the way in, the last picture at 4.6 inches did not, and the make was called a miss); one picture alone is still not a make (owner, 2026-11-25)."""
@@ -1356,7 +1359,9 @@ def confirm_throw(env, rec: dict, say=print, persist=lambda state="running": Non
         env.confirm_source = None
         if quick:
             env.walkup_from = n0                                                 # every picture of the walk-up counts toward the make (`walkup_make`)
-        lu = bl.lineup(walk_look, env.mover, say=say, target_in=bl.CONFIRM_READING_IN, dist_tol=bl.CONFIRM_TOL_IN, align_tol=bl.CONFIRM_ALIGN_TOL_DEG, first=first, announce=announce, attempt_cap=None, close_tol=bl.CONFIRM_TOL_IN)      # the walk-up before the look into the tub has no cap: the 4 attempts are the shot's line-up (owner, 2026-11-29)
+        seen = (lambda: SEEN_INSIDE if walkup_make(env.walkup_reads()) is not None else None) if quick and hasattr(env, "walkup_reads") else None   # two walk-up pictures agree on a puck inside: the walk-up ends at that picture (owner approved 2026-12-09: run 1 read it at 13.1 and 6.4 inches, then a turn lost the tub and the make was never called)
+        lu = bl.lineup(walk_look, env.mover, say=say, target_in=bl.CONFIRM_READING_IN, dist_tol=bl.CONFIRM_TOL_IN, align_tol=bl.CONFIRM_ALIGN_TOL_DEG, first=first, announce=announce, attempt_cap=None, close_tol=bl.CONFIRM_TOL_IN,
+                       stop_when=seen, near_in=bl.CONFIRM_NEAR_IN)      # the walk-up before the look into the tub has no cap: the 4 attempts are the shot's line-up (owner, 2026-11-29); no turn from inside the window that could creep him under its near edge (owner approved 2026-12-09)
         if lu["outcome"] == "aligned" and quick and getattr(env, "quick_count", 0) == n0:
             walk_look()                                                          # he was already in place on the first reading: the confirm picture is taken now
     except CameraStalled:
@@ -1367,14 +1372,16 @@ def confirm_throw(env, rec: dict, say=print, persist=lambda state="running": Non
         return {"stop": "no_picture", "code": None, "basket": None, "puck": None}
     rec["confirm"] = {"walkup": {"outcome": lu["outcome"], "steps": lu["steps"]}, "standing_s": round(time.monotonic() - t_stand, 1), "look": look_mode}        # how long he stood walking up and looking: the legs sag after about 10 s
     persist()
-    if lu["outcome"] != "aligned":
+    if lu["outcome"] not in ("aligned", SEEN_INSIDE):
         if lu["outcome"] != "fell":
             _rest(env, rec)
         return {"stop": lu["outcome"], "code": None, "basket": None, "puck": None}
     try:
         if quick:
-            basket, floor, tub = env.quick_confirm()                              # the picture just taken, read at once (the finders take milliseconds): he does not wait on it
+            basket, floor, tub = env.quick_confirm()                              # the picture just taken, read at once (the finders take milliseconds): he does not wait on it. After SEEN_INSIDE that picture is the later of the agreeing pair, so the make comes from the pair with no extra picture
             env.confirm_picture_ok = bool(getattr(env, "last_quick", None))
+            if lu["outcome"] == SEEN_INSIDE and tub is not None and getattr(env, "confirm_source", None) is None:
+                env.confirm_source = "walk-up pictures"                           # the pair was the last two pictures: still the walk-up's pictures that made it
         else:
             basket, floor, tub = env.confirm_look()
     except Fell:

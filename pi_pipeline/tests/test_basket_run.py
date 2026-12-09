@@ -1685,3 +1685,68 @@ def test_the_drill_and_the_chained_start_share_one_drop_and_back_off():
     assert "drop_and_back_off(" in drill and "drop_and_back_off(" in chained
     for src in (drill, chained):
         assert "drop(lower=False)" not in src and "mover.back(" not in src
+
+
+_TRUE_SCALE = {k: getattr(bl, k) for k in ("TARGET_IN", "DIST_TOL_IN", "BUFFER_IN", "CLOSE_MARGIN_IN", "FAR_IN", "CONFIRM_READING_IN", "CONFIRM_TOL_IN", "CLOSE_TOL_RATIO")}   # read at import, before conftest's old-scale fixture patches them
+
+
+@pytest.fixture
+def _true_scale(monkeypatch):
+    """The walk-up tests below are in true inches (the 2026-12-09 run's readings), not the old scale the rest of this module runs with."""
+    for k, v in _TRUE_SCALE.items():
+        monkeypatch.setattr(bl, k, v)
+
+
+def _walkup_env(script):
+    """A RealEnv with no hardware whose quick pictures read `script` in turn ((tub, floor puck, puck inside) each), logging the mover's calls in `moves`."""
+    env = br.RealEnv.__new__(br.RealEnv)
+    env.quick_log, env.quick_reads, env.quick_hist, env.last_quick, env.walkup_from, env.moves = [], [], [], None, None, []
+
+    def quick(by):
+        r = script.pop(0) if script else (None, None, None)
+        env.last_quick, env.quick_hist = r, (env.quick_hist + [r])[-3:]
+        env.quick_log.append({"n": len(env.quick_log) + 1})
+        env.quick_reads.append((len(env.quick_log), r))
+        return r[0], r[1]
+    env._quick = quick
+    env.lie_down = lambda: env.moves.append(("rest", 0.0))
+
+    class M:
+        def __getattr__(self, kind):
+            if kind not in ("scan", "pivot", "nudge", "forward", "back", "arc"):
+                raise AttributeError(kind)
+            return lambda v: (env.moves.append((kind, round(v, 1))), "ok")[1]
+    env.mover = M()
+    return env
+
+
+def _tub(d, b):
+    from types import SimpleNamespace as NS
+    return NS(width_px=89, left=80, right=168, rim_row=104.0, claw_in=d, bearing_deg=b)
+
+
+def test_the_confirm_walk_up_ends_at_the_second_picture_that_agrees_on_a_puck_inside_and_calls_the_make(_true_scale):
+    """Owner approved 2026-12-09: two walk-up pictures that agree on a puck inside the tub end the walk-up at once (no further walk, turn or search) and the confirm calls the make from them."""
+    env = _walkup_env([(_tub(10.5, 0.0), None, _tp(120.0, 116.0)), (_tub(9.5, 0.0), None, _tp(122.0, 117.0))])   # 9.5 in is still too far: without the stop he would walk on
+    rec = {"after": {}}
+    res = br.confirm_throw(env, rec, say=lambda s: None, first=_tub(16.0, 0.0))
+    assert res["stop"] == "made" and rec["confirm"]["walkup"]["outcome"] == br.SEEN_INSIDE
+    assert [m for m in env.moves if m[0] != "rest"] == [("forward", 6.0), ("forward", 4.2)] and env.quick_count == 2   # one walk after `first` and one after picture 1, nothing after picture 2, no extra picture
+    assert rec["confirm"]["look"]["code"] == bo.MADE and rec["confirm"]["look"]["source"] == "walk-up pictures"
+    env = _walkup_env([(_tub(10.5, 0.0), None, _tp(120.0, 116.0)), (_tub(9.5, 0.0), None, _tp(160.0, 116.0)), (_tub(7.0, 0.0), None, None)])   # another place in the tub: not the same blob
+    rec = {"after": {}}
+    br.confirm_throw(env, rec, say=lambda s: None, first=_tub(16.0, 0.0))
+    assert rec["confirm"]["walkup"]["outcome"] == "aligned" and env.quick_count >= 3                     # no agreeing pair: the walk-up goes on to the window as before
+
+
+def test_run_1_of_2026_12_09_the_make_is_called_from_the_walk_up_pictures_with_no_turn_and_no_search(_true_scale):
+    """Session eadc9664 run 1: quick09 (13.1 in) and quick11 (6.4 in, +12.9 deg) both read the puck inside in the same place; the walk-up sent a 12.9 degree turn, the tub filled the picture at about 4.5 inches and the search turned him away. Replayed: a make, no turn, no search."""
+    env = _walkup_env([(_tub(13.1, 0.0), None, _tp(120.0, 116.0)), (_tub(6.4, 12.9), None, _tp(121.0, 117.0))])
+    rec = {"after": {}}
+    res = br.confirm_throw(env, rec, say=lambda s: None, first=_tub(16.0, 0.0))
+    assert res["stop"] == "made" and rec["confirm"]["walkup"]["outcome"] == br.SEEN_INSIDE
+    assert not any(m[0] in ("nudge", "pivot", "scan", "arc") for m in env.moves) and env.quick_count == 2
+    env = _walkup_env([(_tub(13.1, 0.0), None, None), (_tub(6.4, 12.9), None, None)])                  # nothing inside: 6.4 in at +12.9 deg is looked from where he stands (no turn that could creep him under 4.5 in)
+    rec = {"after": {}}
+    res = br.confirm_throw(env, rec, say=lambda s: None, first=_tub(16.0, 0.0))
+    assert rec["confirm"]["walkup"]["outcome"] == "aligned" and res["code"] == bo.MISSED and not any(m[0] == "nudge" for m in env.moves)

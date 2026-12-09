@@ -1,5 +1,6 @@
 """The basket finder (vision/basket_finder.py) and the line-up logic (behavior/basket_lineup.py), on pictures made up in code and a simulated floor."""
 import numpy as np
+import pytest
 
 from pi_pipeline.behavior import basket_lineup as bl
 from pi_pipeline.vision import basket_finder as bf
@@ -536,3 +537,63 @@ def test_an_unconfirmed_first_sighting_is_turned_back_toward_once():
     st.hint_b = 30.0
     a = bl.next_action(None, st)
     assert a.kind == "scan" and a.value > 0 and "unconfirmed" in a.why and st.scan_steps == 1 and st.hint_b is None
+
+
+TRUE_SCALE = {k: getattr(bl, k) for k in ("TARGET_IN", "DIST_TOL_IN", "BUFFER_IN", "CLOSE_MARGIN_IN", "FAR_IN", "CONFIRM_READING_IN", "CONFIRM_TOL_IN", "CLOSE_TOL_RATIO")}   # read at import, before conftest's old-scale fixture patches them
+
+
+@pytest.fixture
+def true_scale(monkeypatch):
+    """The tests below are in true inches (the 2026-12-09 run's readings): the line-up's own values, not the old scale this module's other tests run with."""
+    for k, v in TRUE_SCALE.items():
+        monkeypatch.setattr(bl, k, v)
+
+
+def test_the_confirm_walk_up_sends_no_turn_from_inside_its_window_that_could_creep_him_under_its_near_edge(true_scale):
+    """Owner approved 2026-12-09 (run 1): a 12.9 degree turn from 6.4 inches crept him to about 4.5, the tub filled the picture and was not read, and the search turned him away. Inside the confirm window a turn whose creep (NUDGE_CREEP_MAX_IN) could carry him under CONFIRM_NEAR_IN counts as aligned; the shot's line-up is unchanged."""
+    confirm = dict(target_in=bl.CONFIRM_READING_IN, dist_tol=bl.CONFIRM_TOL_IN, align_tol=bl.CONFIRM_ALIGN_TOL_DEG, close_tol=bl.CONFIRM_TOL_IN)
+    a = bl.next_action(Read(6.4, 12.9), bl.LineupState(cap=None), near_in=bl.CONFIRM_NEAR_IN, **confirm)
+    assert a.kind == "shoot" and "aligned" in a.why                                                          # 6.4 - 2.3 is under 4.5: no turn, the tub is in the picture
+    a = bl.next_action(Read(7.5, 12.9), bl.LineupState(cap=None), near_in=bl.CONFIRM_NEAR_IN, **confirm)
+    assert a.kind == "nudge" and a.value == 12.9                                                             # 7.5 - 2.3 stays above 4.5: the turn as before
+    assert bl.next_action(Read(10.0, 12.9), bl.LineupState(cap=None), near_in=bl.CONFIRM_NEAR_IN, **confirm).kind in ("forward", "nudge")   # outside the window: walks (or turns) as before
+    assert bl.next_action(Read(6.4, 12.9), bl.LineupState(cap=None), **confirm).kind == "nudge"            # off by default
+    assert bl.next_action(Read(15.0, 6.0), bl.LineupState()).kind == "nudge"                                # the shot's alignment unchanged
+    moves = []
+
+    class M:
+        def nudge(self, v):
+            moves.append(v)
+            return "ok"
+    r = bl.lineup(lambda: Read(6.4, 12.9), M(), say=lambda s: None, attempt_cap=None, near_in=bl.CONFIRM_NEAR_IN, **confirm)
+    assert r["outcome"] == "aligned" and not moves
+
+
+def test_a_stop_hook_ends_the_line_up_at_the_picture_it_answers_with_no_further_move(true_scale):
+    """Owner approved 2026-12-09: the confirm walk-up asks after every picture whether two of its pictures already agree on a puck inside the tub, and ends there. The shot's line-up passes no hook."""
+    import inspect
+    from pi_pipeline.behavior import basket_run as br
+    reads = [Read(13.1, 0.0), Read(9.5, 0.0), Read(7.0, 0.0)]
+    looks, moves = [], []
+
+    class M:
+        def forward(self, v):
+            moves.append(v)
+            return "ok"
+
+    def look():
+        looks.append(1)
+        return reads[len(looks) - 1]
+    r = bl.lineup(look, M(), say=lambda s: None, target_in=bl.CONFIRM_READING_IN, dist_tol=bl.CONFIRM_TOL_IN, align_tol=bl.CONFIRM_ALIGN_TOL_DEG, attempt_cap=None,
+                  stop_when=lambda: "seen_inside" if len(looks) >= 2 else None)
+    assert r["outcome"] == "seen_inside" and len(looks) == 2 and len(moves) == 1 and r["last"] is reads[1]   # one walk after the first picture, nothing after the second
+    looks.clear(), moves.clear()
+    r = bl.lineup(look, M(), say=lambda s: None, target_in=bl.CONFIRM_READING_IN, dist_tol=bl.CONFIRM_TOL_IN, align_tol=bl.CONFIRM_ALIGN_TOL_DEG, attempt_cap=None)
+    assert r["outcome"] == "aligned" and len(looks) == 3 and len(moves) == 2                                # no hook: the walk-up goes on as before
+    looks.clear(), moves.clear()
+    asked = []
+    r = bl.lineup(lambda: (looks.append(1), reads[len(looks)])[1], M(), say=lambda s: None, target_in=bl.CONFIRM_READING_IN, dist_tol=bl.CONFIRM_TOL_IN, align_tol=bl.CONFIRM_ALIGN_TOL_DEG, attempt_cap=None,
+                  first=reads[0], stop_when=lambda: asked.append(1))
+    assert r["outcome"] == "aligned" and len(asked) == len(looks) == 2                                      # asked after every picture taken, never for the reading he already had (`first`)
+    src = inspect.getsource(br.lineup_phase)
+    assert "stop_when" not in src and "near_in" not in src                                                  # the shot's line-up: no hook, no near edge
