@@ -396,6 +396,17 @@ def recover(link, imu, *, settle_s: float = SETTLE_S, max_tries: int = MAX_TRIES
 
 
 # ---------------------------------------------------------------------------------------------------- the tally (g2flip tally) and the per-fall summary
+def right_before_start(link, imu, *, settle_s: float = 0.5, clock=time.monotonic, sleep=time.sleep) -> dict:
+    """Before a session the coordinator starts on its own (owner, 2026-12-09): "if for any reason g2 isn't on his belly when you are ready to start a new test, execute the flip move at max twice. if you can get him upright,
+    start the next test, if you can't. end the run and wait for me to reset the course." Reads how he lies; on a side, the claw flip up to MAX_TRIES (two) tries (`recover`, tally rows marked `source start`).
+    Returns {"ok": he lies on his belly or stands, "result": recover's result, "lie": the first read, "tries": the number of flips}. On his back, no frames, or two misses: not ok. Never raises."""
+    out = recover(link, imu, settle_s=settle_s, source="start", clock=clock, sleep=sleep)
+    lie = out.get("lie") or {}
+    r = out.get("result")
+    upright = r == "righted" or (r == "not_on_side" and lie.get("tilt") is not None and lie["tilt"] <= ROLLED_DEG)
+    return {"ok": bool(upright), "result": r, "lie": lie, "tries": len(out.get("tries") or [])}
+
+
 def flip_dir() -> str:
     return os.path.expanduser(os.environ.get("G2_CLAW_FLIP_DIR", "") or FLIP_DIR)
 
@@ -484,7 +495,9 @@ def _summary_line(out: dict) -> None:
 def _report(out: dict) -> None:
     r = out.get("result")
     tries = len(out.get("tries") or [])
-    if r == "righted":
+    if out.get("source") == "start" and r == "not_on_side":
+        log.info("self-righting check before the start: not on a side (lie %s)", out.get("lie"))
+    elif r == "righted":
         log.warning("self-righting: rolled onto his belly on try %d", tries)
     elif r == "failed":
         log.error("self-righting: %d tries did not roll him; he stays where he lies (the session ends)", tries)

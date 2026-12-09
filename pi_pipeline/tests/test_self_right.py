@@ -849,3 +849,14 @@ def test_g2flip_run_takes_only_a_side():
     gf = importlib.util.module_from_spec(spec)
     spec.loader.exec_module(gf)
     assert gf.run(["0.62"]) == 2 and gf.run(["left", "right"]) == 2
+
+
+# --- before a session the coordinator starts on its own (owner, 2026-12-09) -------------------------------------------------------
+
+def test_before_a_chained_start_he_is_flipped_at_most_twice_and_ok_only_on_his_belly_or_feet(_events):
+    for poses, ok, flips in (([BELLY], True, 0), ([RIGHT, BELLY], True, 1), ([LEFT, LEFT, BELLY], True, 2), ([RIGHT, RIGHT, RIGHT], False, 2), ([BACK], False, 0)):
+        link = Link()
+        clock = Clock()
+        r = SR.right_before_start(link, Imu(link, poses), clock=clock, sleep=clock.sleep)
+        assert r["ok"] is ok and r["tries"] == flips and len(link.claw_jumps()) == flips, poses
+    assert not any("not run" in str(e) for e in _read(_events) if e.get("source") == "start")

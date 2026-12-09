@@ -2,6 +2,8 @@
 import random
 import types
 
+import pytest
+
 from pi_pipeline.behavior import basket_lineup as bl
 from pi_pipeline.behavior import basket_run as br
 from pi_pipeline.goals import approach, basket, spec
@@ -259,3 +261,26 @@ def test_the_goal_hands_its_start_mode_to_the_env_before_each_attempt(monkeypatc
     a.start_mode = "chained"
     a.run_attempt(a.base_settings(), AttemptContext())
     assert seen == ["normal", "chained"]
+
+
+def test_a_chained_session_checks_how_he_lies_once_and_ends_when_two_flips_do_not_right_him(monkeypatch):
+    from pi_pipeline.behavior import basket_run as br
+    ran = []
+    monkeypatch.setattr(br, "attempt_once", lambda env, rec, holding, say, **kw: (ran.append(1), (None, True))[1])
+    checks = iter([{"ok": False, "result": "failed", "lie": {"tilt": 104}, "tries": 2}])
+    a = basket.BasketGoal(env=types.SimpleNamespace())
+    a.start_mode = "chained"
+    monkeypatch.setattr(a, "_right_before_start", lambda: next(checks))
+    r = a.run_attempt(a.base_settings(), AttemptContext())
+    assert r.ended == "not_righted" and ran == [] and "not_righted" in a.ends_session
+    assert a.score(r, a.base_settings()).score is None                          # not counted
+    b = basket.BasketGoal(env=types.SimpleNamespace())
+    b.start_mode = "chained"
+    seen = []
+    monkeypatch.setattr(b, "_right_before_start", lambda: seen.append(1) or {"ok": True, "result": "not_on_side", "lie": {"tilt": 3}, "tries": 0})
+    b.run_attempt(b.base_settings(), AttemptContext())
+    b.run_attempt(b.base_settings(), AttemptContext())
+    assert seen == [1] and ran == [1, 1]                                         # once per session, then the attempts as usual
+    c = basket.BasketGoal(env=types.SimpleNamespace())
+    monkeypatch.setattr(c, "_right_before_start", lambda: pytest.fail("a normal session never checks"))
+    c.run_attempt(c.base_settings(), AttemptContext())

@@ -125,7 +125,7 @@ class BasketGoal:
     diagnosis = DIAGNOSIS
     stage_of = STAGE_OF
     # An attempt that ended any of these ways leaves no puck in the claw and nothing to line up on: the session ends there (owner, 2026-11-24: after "could not get the puck back" it went on to pick up a puck that was not there and throw it at nothing). "made" ends it for the owner's reset.
-    ends_session = ("made", "puck_not_found", "could_not_reach_puck", "pick_failed", "circled_twice", "tub_lost", "camera_stalled", "no_basket", "basket_not_found", "could_not_align", "too_near_the_basket", "too_many_steps", "no_picture", "throw_failed", "not_released")
+    ends_session = ("made", "puck_not_found", "could_not_reach_puck", "pick_failed", "circled_twice", "tub_lost", "camera_stalled", "no_basket", "basket_not_found", "could_not_align", "too_near_the_basket", "too_many_steps", "no_picture", "throw_failed", "not_released", "not_righted")
 
     def __init__(self, *, shared=None, env=None, pace=None):
         self._shared, self.env, self.pace = shared, env, pace
@@ -140,6 +140,7 @@ class BasketGoal:
         self._log_path = None
         self.last_pack_pct = None
         self.start_mode = "normal"                   # "chained": set by goals/inprocess.py for a session the coordinator started on its own (behavior/basket_run.py chained_start)
+        self._start_checked = False
 
     # ---------------------------------------------------------------------------------------------------- settings
     @property
@@ -233,6 +234,14 @@ class BasketGoal:
         go_on = False
         if self.env is not None:
             self.env.start_mode = self.start_mode
+        if self.start_mode == "chained" and not self._start_checked:
+            self._start_checked = True
+            rec["start_check"] = check = self._right_before_start()
+            ctx.say(f"start check: {check}")
+            if not check.get("ok"):
+                ctx.say("start check: he is not on his belly or feet after the flips: the session ends for the owner's reset")
+                self._log_attempt(rec, "not_righted", ctx)
+                return AttemptResult("not_righted", round(time.monotonic() - t0, 1), [], {"rec": rec, "settings": {k: settings.get(k) for k in KNOBS}})
         with applied(settings), env_restored():
             try:
                 prev_forced = self._forced_next
@@ -247,6 +256,22 @@ class BasketGoal:
         self._log_attempt(rec, why, ctx)
         return AttemptResult(why or "ready", round(time.monotonic() - t0, 1), [], {"rec": rec, "settings": {k: settings.get(k) for k in KNOBS}},
                              repeat=bool(rec.get("not_released") or rec.get("bad_lob")) and why is None, go_on=go_on)
+
+    def _right_before_start(self) -> dict:
+        """A chained session's first step, before anything moves: on a side, the claw flip up to twice (behavior/self_right.right_before_start, owner 2026-12-09). Inside the voice service it uses the
+        service's link and its own copy of the IMU stream, as the fall guard's self-righting does; with neither (a test env, a standalone run) it is skipped and counted ok."""
+        sh = self._shared
+        if sh is None or getattr(sh, "fan", None) is None or getattr(sh, "link", None) is None:
+            return {"ok": True, "result": "skipped", "lie": None, "tries": 0}
+        from ..behavior import self_right
+        imu = sh.fan.consumer()
+        try:
+            return self_right.right_before_start(sh.link, imu)
+        finally:
+            try:
+                imu.close()
+            except Exception:  # noqa: BLE001
+                pass
 
     # ---------------------------------------------------------------------------------------------------- after a fall
     def _after_fall(self, rec: dict, ctx: AttemptContext, since: float) -> bool:
@@ -371,6 +396,8 @@ class BasketGoal:
             return Outcome("aborted", None, False, "stopped before the throw: not counted", nums)
         if ended == "battery":
             return Outcome("aborted", None, False, "the battery was too low: not counted", nums)
+        if ended == "not_righted":
+            return Outcome("aborted", None, False, "he was not on his belly or feet before the session and two flips did not right him: not counted", nums)
         if ended == "not_released" or rec.get("not_released"):
             return Outcome("aborted", None, False, "the puck stayed in the claw after the throw: not counted", nums)
         if rec.get("bad_lob") and ended not in ("made", "fell", "round_over"):         # a weak or rolled lob that missed (owner, 2026-12-04): a failed throw that says nothing about the aim settings, so it is not counted and the next throw takes its place

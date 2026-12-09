@@ -3,10 +3,11 @@
 #   g2_basket_chain.sh [--max N] [--first-chained]
 # The first session starts as usual (the owner set the course up: G2 at rest, the puck at the claw tip); every later one
 # starts with `g2goal run basket --chained`: the hold check, then a drop, a back-up and a new pick-up when the puck is in the
-# claw, else the search round the tub. It stops, and says why, when: a session ended "made" (the puck is in the basket:
-# the owner resets the course), a self-righting did not roll him or did not run after a fall (he may lie flipped: a new
-# session would start with a stand-up), the board went silent, a session was stopped or refused (the pack gate) or did not
-# run, the Pi stops answering, or N sessions ran (default 8). One line per start, end and stop on stdout. Needs G2_PI.
+# claw, else the search round the tub. A chained session first checks how he lies: on a side, the claw flip up to twice;
+# not on his belly or feet after that, the session ends "not_righted" (owner, 2026-12-09). The chain stops, and says why,
+# when: a session ended "made" (the puck is in the basket: the owner resets the course) or "not_righted", the board went
+# silent, a session was stopped or refused (the pack gate) or did not run, the Pi stops answering, or N sessions ran
+# (default 8). One line per start, end and stop on stdout. Needs G2_PI.
 set -u
 : "${G2_PI:?set G2_PI to user@host of the Pi}"
 ROOT="$(cd "$(dirname "$0")/.." && pwd)"
@@ -51,10 +52,9 @@ for n in $(seq 1 "$MAX"); do
   notrun=$(grep -c "self-righting: not run" <<<"$j")
   silent=$(grep -c "the board is not answering" <<<"$j")
   say "RUN $n END (why: ${why:-none, rc $rc}; falls $falls, righted $righted, self-righting failed $failed, not run $notrun, board silent $silent)"
-  [ "$notrun" -gt 0 ] && { say "CHAIN STOP: a fall the self-righting did not take (not on a side: he may lie on his back or belly)"; exit 5; }
-  [ "$failed" -gt 0 ] && { say "CHAIN STOP: the self-righting did not roll him (he may lie on his side)"; exit 5; }
   [ "$silent" -gt 0 ] && { say "CHAIN STOP: the board went silent in run $n"; exit 5; }
   [ "$why" = "made" ] && { say "CHAIN STOP: G2 scored a make, so the puck should be in the basket: reset the course"; exit 0; }
+  [ "$why" = "not_righted" ] && { say "CHAIN STOP: he was not on his belly or feet and two flips did not right him: reset the course"; exit 5; }
   if [ -z "$why" ] || grep -qiE "pack|battery|refus|not start|stop" <<<"$why"; then
     say "CHAIN STOP: run $n was stopped, refused or did not run: $(tail -2 "$OUT/run_$n.out" | tr '\n' ' ')"; exit 6
   fi

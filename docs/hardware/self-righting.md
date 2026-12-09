@@ -32,6 +32,8 @@ With the pod on his back, G2 lands on his side after a fall and the firmware's `
 - In the basket goal only, a fall that ends righted does not end the session: he gets the eased stand-up, searches for the puck, picks it up, lines up and throws again. The attempt still counts as a fall. This is a registered exception ([`../specification/mode-exceptions.md`](../specification/mode-exceptions.md)).
 - The outcome is logged as a `self_right` motion event, with each try's start arm, write timing and IMU trace (up to 100 rows of time, tilt and sideways acceleration). Each try is also a row of the hand tool's tally (marked `source service`) and each fall a line of `falls.tsv` beside it, so `g2flip tally` shows the in-service rate per fall and per try. Every command it sends is in the command log (`g2cmds`, source `self_right`). `G2_SELF_RIGHT=0` switches it off.
 
+**Before a session started on its own:** a basket session that follows the last one with no reset by hand first checks how he lies, and on a side plays the claw flip up to twice; if he is still not on his belly or feet, the session ends there ([`../goals/basket.md`](../goals/basket.md), "Sessions back to back").
+
 **Calling the recovery by hand:**
 
 - `g2fall_recovery_right` and `g2fall_recovery_left` play one try of the same skill a fall calls, from the Mac. Each moves nothing unless the accelerometer reads him lying on the side it names. `g2flip run` plays the one for the side he lies on.

@@ -39,13 +39,15 @@ Sessions back to back
 
 A session normally starts from a course set up by hand: G2 at rest, the puck at the claw tip and the tub's centre 16 inches away. To run sessions one after another with no reset by hand, `g2basketchain` starts every session after the first with a chained start (`g2goal run basket --chained`, inside the voice service only). A session started by hand or by voice always starts the usual way.
 
-The chained start replaces the round's opening pick-up. Where the puck is depends on how the last session ended:
+Before anything else moves, a chained session checks how he lies. On a side (after a fall the self-righting could not undo), he plays the claw flip up to twice; still not on his belly or feet after that, or on his back, the session ends as "not righted" (not counted) and the chain stops for a reset by hand.
+
+The chained start then replaces the round's opening pick-up. Where the puck is depends on how the last session ended:
 
 1. The puck is in the basket (the last session ended in a make): no session starts. The chain stops for the course to be reset by hand.
 2. The puck is in the claw: the hold check finds it (or finds nothing anywhere, which is treated the same way). He drops it, backs up 4 inches and picks it up again with the usual retrieval, which finds it wherever it fell.
 3. The puck is not in the claw: the circle search. He finds the tub, walks in or backs up to the turn distance, turns so the tub is beside him and walks arcs round it until he sees the puck, then fetches it.
 
-He then lines up and throws as in any round. The chain also stops after a fall the self-righting did not roll him out of (or did not run for), when the board goes silent, when a session is stopped or refused (the pack gate) and after 8 sessions (`--max N`).
+He then lines up and throws as in any round. The chain also stops when the board goes silent, when a session is stopped or refused (the pack gate) and after 8 sessions (`--max N`).
 
 Scoring and learning
 --------------------
