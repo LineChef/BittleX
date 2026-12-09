@@ -212,6 +212,7 @@ class DiscoverObjects:
     def score(self, result: AttemptResult, settings: dict) -> Outcome:
         x = result.extra
         n = {k: x.get(k) for k in ("new_candidates", "grown_candidates", "pictures", "usable", "people")}
+        n["seconds"] = round(float(result.seconds or 0.0), 1)                 # the roam's length, so the time per usable picture can be measured (an exploration's roam carried 0 s before)
         ended = (result.ended or "").lower()
         if "fell" in ended:
             return Outcome("fell", 0.0, False, "I fell while looking for new objects", n, stages={"find": 0.0})

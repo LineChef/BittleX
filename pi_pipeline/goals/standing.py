@@ -61,6 +61,14 @@ def apply(goal_id: str = "walls", *, conditions: dict | None = None, state=None)
         return None
 
 
+def _seconds(outcome) -> float:
+    """How long the attempt took when its outcome says so (an exploration's roam for discover_objects); a wall encounter has no length: 0."""
+    try:
+        return float((outcome.numbers or {}).get("seconds") or 0.0)
+    except (TypeError, ValueError, AttributeError):
+        return 0.0
+
+
 def learn(goal_id: str, events: list, source: str, *, used: dict | None = None, conditions: dict | None = None, state=None, journal=None, outcomes: list | None = None) -> int:
     """Score `events` (goals/walls.py events) as encounters and judge each one, or judge the ready-made `outcomes` (a task goal an activity feeds: discover_objects). Returns how many were counted."""
     try:
@@ -88,7 +96,7 @@ def learn(goal_id: str, events: list, source: str, *, used: dict | None = None, 
             from .journal import next_number
             n = next_number(judge.state)
             judge.state["last_number"] = n
-            journal.write("attempt", session=session, goal=goal.id, index=i, scoring_epoch=epoch_now(goal.id), number=n, ended=o.code, seconds=0.0, settings=settings,
+            journal.write("attempt", session=session, goal=goal.id, index=i, scoring_epoch=epoch_now(goal.id), number=n, ended=o.code, seconds=_seconds(o), settings=settings,
                           outcome={"code": o.code, "score": o.score, "success": o.success, "text": o.text, "stages": o.stages}, numbers=o.numbers, extra={}, trace=[])
             for d in judge.update(n, o, settings):
                 journal.write("decision", session=session, goal=goal.id, index=i, **d.as_dict())
@@ -96,7 +104,7 @@ def learn(goal_id: str, events: list, source: str, *, used: dict | None = None, 
         # no finish() here: a standing goal keeps exploring from one activity to the next (finish puts every setting back on its best value)
         judge.state["updated"] = time.time()
         state.save()
-        journal.write("session_end", session=session, goal=goal.id, why=source, attempts=len(outcomes), successes=ok, minutes=0.0, lessons=[], lessons_saved=0,
+        journal.write("session_end", session=session, goal=goal.id, why=source, attempts=len(outcomes), successes=ok, minutes=round(sum(_seconds(o) for o in outcomes) / 60.0, 1), lessons=[], lessons_saved=0,
                       settings_now=judge.settings(ap.base_settings()), mode=source)
         if callable(getattr(ap, "apply", None)):
             ap.apply(judge.settings(ap.base_settings()))                    # the next activity starts with what he just learned

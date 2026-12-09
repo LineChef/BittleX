@@ -121,3 +121,23 @@ def test_an_exploration_starts_with_his_learned_look_settings_and_puts_the_varia
     assert os.environ["G2_INTEREST_EVERY_S"] == "6.0" and os.environ["G2_INTEREST_FALLBACK_S"] == "123"
     discover.restore_env()
     assert "G2_INTEREST_EVERY_S" not in os.environ and os.environ["G2_INTEREST_FALLBACK_S"] == "123"
+
+
+def test_an_explorations_roam_keeps_its_length_in_the_journal(tmp_path, monkeypatch):
+    """2026-12-09: every discover attempt judged from an exploration was written with 0 seconds, so the time per usable picture could not be measured."""
+    from pi_pipeline.goals import standing
+    from pi_pipeline.goals.journal import Journal
+    monkeypatch.setenv("G2_EXPLORE_PICTURES_DIR", str(tmp_path))
+    gal = tmp_path / "gallery.json"
+    gal.write_text(json.dumps({"entries": {}}))
+    monkeypatch.setattr(discover, "gallery_path", lambda: gal)
+    before = discover.gallery_state()
+    started = time.time()
+    for i in range(3):
+        _pic(tmp_path, "survey/20261209", f"p{i}")
+    o = discover.outcome_of_exploration("roam time limit", before, started - 1, 212.4)
+    assert o.numbers["seconds"] == 212.4
+    cond = {"attachment": "arm", "floor": "hardwood", "hw": "h"}
+    assert standing.learn("discover_objects", [], "exploration", conditions=cond, outcomes=[o]) == 1
+    rows = Journal().sessions("discover_objects")
+    assert rows[-1]["attempts"][0]["seconds"] == 212.4 and rows[-1]["end"]["minutes"] == 3.5
