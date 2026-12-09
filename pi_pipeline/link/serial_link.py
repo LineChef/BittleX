@@ -374,7 +374,7 @@ class SerialLink:
             return False
         since = round(time.monotonic() - self.fall_latched_at, 1)
         what = "the board went silent" if self.fall_latched_why.startswith("board silent") else "G2 fell"
-        log.warning("refusing %r: %s %.1f s ago (%s); nothing moves him until the next goal session or exploration, or the owner says he is back up", c[:30], what, since, self.fall_latched_why)
+        log.warning("refusing %r: %s %.1f s ago (%s); nothing moves him until he reads upright for a few seconds, the next goal session or exploration, or the owner says he is back up", c[:30], what, since, self.fall_latched_why)
         now = time.monotonic()
         if since >= FALL_HORN_AFTER_S and now - (self._fall_horn_t or 0.0) >= FALL_HORN_EVERY_S:
             self._fall_horn_t = now
@@ -398,7 +398,8 @@ class SerialLink:
         self.fall_count += 1
         if self.fall_latched_at is None:
             self.fall_latched_at, self.fall_latched_why = time.monotonic(), str(why)[:80]
-            log.error("G2 fell (%s): every move is refused until the next goal session or exploration", why)
+            self._upright_since = None                    # the self-clearing count (_note_upright) starts after the fall
+            log.error("G2 fell (%s): every move is refused until he reads upright for a few seconds, the next goal session or exploration", why)
             try:
                 motion_events.write("fall_latched", why=str(why)[:80], last_stand_up=self.last_stand_up)
             except Exception:  # noqa: BLE001
@@ -410,7 +411,8 @@ class SerialLink:
         if self.fall_latched_at is None:
             why = "board silent" + ("" if seconds is None else f" {float(seconds):.0f} s")
             self.fall_latched_at, self.fall_latched_why = time.monotonic(), why
-            log.error("the board stopped answering: every move is refused until the next goal session or exploration, or the owner says he is back up")
+            self._upright_since = None                    # the self-clearing count (_note_upright) starts after the latch
+            log.error("the board stopped answering: every move is refused until it answers with him upright for a few seconds, the next goal session or exploration, or the owner says he is back up")
             try:
                 motion_events.write("board_silent_latched", why=why)
             except Exception:  # noqa: BLE001
@@ -1352,9 +1354,30 @@ class SerialLink:
                     if r is not None:
                         self._still_frames += 1
                         self._still_peak = max(self._still_peak, math.degrees(max(abs(r[0]), abs(r[1]))))
+                        self._note_upright(line, r)
             except Exception:  # noqa: BLE001
                 pass
         return out
+
+    _upright_since: float | None = None           # when the motion data last started reading him upright (under body.UPRIGHT_CLEAR_DEG), None while it does not
+
+    def _note_upright(self, line: str, r) -> None:
+        """One motion frame: while a fall or a silent board is latched, the latch clears on its own once he has read upright for body.UPRIGHT_CLEAR_S (owner, 2026-12-08: no confirmation needed
+        before the next test). The tilt is the accelerometer's (steady past 90 degrees on the side, where the firmware's roll and pitch flip), else the larger of roll and pitch."""
+        from .. import body
+        from ..gait.imu_parse import accel_tilt_from_vertical, parse_imu_accel
+        acc = parse_imu_accel(line)
+        tilt = accel_tilt_from_vertical(*acc) if acc else None
+        if tilt is None:
+            tilt = math.degrees(max(abs(r[0]), abs(r[1])))
+        now = time.monotonic()
+        if tilt >= body.UPRIGHT_CLEAR_DEG:
+            self._upright_since = None
+            return
+        if self._upright_since is None:
+            self._upright_since = now
+        if self.fall_latched_at is not None and now - self._upright_since >= body.UPRIGHT_CLEAR_S:
+            self.clear_fall(by="upright")
 
     def pop_other(self) -> list[str]:
         """Non-IMU lines (e.g. a `Voltage:` reply) that `poll_imu()` saw since the last call."""

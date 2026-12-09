@@ -220,7 +220,7 @@ The following have not been run on G2:
 - "G2, practise"
 - The spoken goal suggestions and operator overrides
 - The policy walk toward a ball with self-measured pace
-- The fall latch (after a fall every move is refused until a goal session or exploration starts, or "G2, you're back up"), its horn and spoken hint
+- The fall latch (after a fall, or a silent board, every move is refused until the motion data reads him upright for 5 seconds, a goal session or exploration starts, or "G2, you're back up"; the self-clearing is new and untested on G2), its horn and spoken hint
 - The powered rest before a rise from rest, and the stand-up's tilt trace through the rise
 - Fall recovery and the firmware gyro balance off everywhere, and the board-restart watch (what the board prints at start-up is not captured yet)
 - Room-light logging per session (`python -m pi_pipeline.vision.room_light`)

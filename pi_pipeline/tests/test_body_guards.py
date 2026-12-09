@@ -120,3 +120,38 @@ def test_a_deaf_board_latches_the_link_so_nothing_stands_him_up_again():
     assert not lk._refused_after_fall("krest") and not lk._refused_after_fall("gb")      # the rest and the balance switch still go out
     assert lk.fall_count == falls and lk.fall_latched_why == "board silent 20 s"         # not counted as a fall
     assert lk.clear_fall(by="session") and not lk._refused_after_fall("kbalance")        # a new session or "you're back up" clears it
+
+
+def test_the_move_block_clears_on_its_own_once_he_reads_upright_and_steady(monkeypatch):
+    """Owner, 2026-12-08: no confirmation before the next test. After a fall or a silent board the block clears itself once the motion data reads him upright (under 20 deg) for 5 s."""
+    from pi_pipeline import body
+    from pi_pipeline.link import serial_link as SL
+    from pi_pipeline.gait.imu_parse import parse_imu_line
+    now = [1000.0]
+    monkeypatch.setattr(SL.time, "monotonic", lambda: now[0])
+    level, side = "MCU:  0.00  0.00  10.0    0.0   0.0   0.0", "MCU:  0.00  9.80  0.50    0.0   0.0   0.0"
+    lk = SL.SerialLink("/dev/null")
+
+    def frame(line, dt=1.0):
+        now[0] += dt
+        lk._note_upright(line, parse_imu_line(line))
+    lk.note_fall("tilt 70")
+    for _ in range(10):
+        frame(side)                                                   # on his side: stays blocked however long
+    assert lk._refused_after_fall("kbalance")
+    frame(level)
+    for _ in range(int(body.UPRIGHT_CLEAR_S) - 1):
+        frame(level)
+    assert lk._refused_after_fall("kbalance")                        # not yet 5 s upright
+    frame(side); frame(level)                                         # a wobble starts the count again
+    for _ in range(int(body.UPRIGHT_CLEAR_S)):
+        frame(level)
+    assert lk.fall_latched_at is None and not lk._refused_after_fall("kbalance")
+    for _ in range(3):
+        frame(level)
+    lk.note_board_silent(20.0)                                       # an upright stretch from before the latch does not count
+    frame(level, 0.5)
+    assert lk._refused_after_fall("kbalance")
+    for _ in range(int(body.UPRIGHT_CLEAR_S) + 1):
+        frame(level)
+    assert not lk._refused_after_fall("kbalance")                    # the board answers again and he is level: cleared
