@@ -102,6 +102,17 @@ def lineup_uses_pivot(ball_in=None) -> bool:
     return False
 
 
+def pivot_distance_in(ball_in=None, default_in: float = 20.0) -> float:
+    """A distance that makes `lineup_tokens` pick the in-place pivot: `ball_in` held inside the pivot range (`G2_PIVOT_MIN_IN` to `G2_PIVOT_MAX_IN`, 8 to 40), or `default_in` when unknown.
+    The one way a turn asks for the pivot whatever the target's distance (the basket's every turn, the ball punt's close turns of PIVOT_MIN_DEG or more)."""
+    import os
+    try:
+        lo, hi = float(os.environ.get("G2_PIVOT_MIN_IN", "8")), float(os.environ.get("G2_PIVOT_MAX_IN", "40"))
+    except ValueError:
+        lo, hi = 8.0, 40.0
+    return min(max(float(default_in if ball_in is None else ball_in), lo), hi)
+
+
 CARPET_WALK = "kcarpetF"        # OpenCat gait tuned for carpet (higher foot clearance,
                                # different push) -- CarpetDetector switches to this on
                                # sustained slip. See pi_pipeline/gait/carpet.py + carpet_ref.npy.

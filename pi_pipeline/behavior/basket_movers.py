@@ -112,7 +112,7 @@ class BasketMover:
 
     def set_distance(self, inches: float | None) -> None:
         """How far the target was at the decision the next turn belongs to. The ball goal's run loop sets `robot.lineup_ball_in` before every line-up turn; without it `opencat.lineup_tokens` has no distance and always picks the walking arc turn (`kwkR` / `kwkL`), which creeps FORWARD while it turns: 2026-11-23 the line-up's "pivots" all moved him toward the basket and it never aligned. With a distance of 8 to 40 inches the turn is the in-place pivot."""
-        self.robot.lineup_ball_in = PIVOT_DISTANCE_IN if inches is None else min(max(float(inches), PIVOT_MIN_IN), PIVOT_MAX_IN)
+        self.robot.lineup_ball_in = opencat.pivot_distance_in(inches, PIVOT_DISTANCE_IN)
 
     def _rate(self, degrees: float, pulse: bool) -> float:
         side = 1 if degrees > 0 else -1

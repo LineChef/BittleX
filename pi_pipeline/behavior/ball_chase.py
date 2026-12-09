@@ -262,6 +262,8 @@ PIVOT_TOKENS = ("kvtL", "kvtR")
 PIVOT_CYCLE_S = 0.86            # one pivot cycle (72 frames), measured on G2 2026-11-18; the measured file (gait_cycles.json) wins when it has it
 PIVOT_DEG_PER_CYCLE = 26.0      # how far one pivot cycle turns the ball's bearing in the camera picture, either side (owner, 2026-11-19: was 20; the turn test with the ball 18 in straight ahead read 26.5, 29.4, 27.8 deg right and 32.1, 23.4, 21.4 deg left per 0.86 s cycle, with no forward push; the camera sits ahead of the turning centre, so this is the bearing the planner works in, a few degrees more than the body turns)
 PIVOT_MIN_DEG = 18.0            # a line-up turn smaller than this stays on the gyro-stopped arc (owner, 2026-11-19: was 10, then 14 before; one pivot cycle turns the camera bearing 26 to 28 deg, so an ask under about 70% of a cycle overshoots: a 10 deg ask would get 2.6 times too much). 18 deg and up: one cycle to about 39 deg, two cycles above that, up to about 52
+CLOSE_PIVOT = os.environ.get("G2_CLOSE_PIVOT", "1").strip().lower() in ("1", "on", "true", "yes")      # (owner approved 2026-12-08) a close line-up turn of PIVOT_MIN_DEG or more (the ball inside the pivot range, nearer than G2_PIVOT_MIN_IN) is the in-place pivot, as the basket turns, instead of the gyro-stopped arc pulse: within 6 in of the puck the basket's pivot turned 0.75 to 1.01 of the ask (middle half, 22 turns) and never crept toward it; the arc pulse turned 0.17 to 2.83 (95 punt pulses). The back-up for room inside LINEUP_MIN_IN still comes first. G2_CLOSE_PIVOT=0 reverts
+PIVOT_CLOSE_DEG_PER_CYCLE = 23.0  # how far one pivot cycle turns the bearing of an object within 6 in (the basket's pivots there: 0.85 of a 27 deg cycle, median of 22, Nov 25 to Dec 8)
 PIVOT_MAX_CYCLES = 2            # a pivot line-up turn is one or two cycles (about 20 or 40 deg), then a new picture
 SAG_RESEAT = os.environ.get("G2_SAG_RESEAT", "1").strip().lower() in ("1", "on", "true", "yes")      # (owner, 2026-11-19) a sag of SAG_RESEAT_MIN_ROLL_DEG or more is first answered by re-seating the legs WITHOUT lying down (link.reseat_eased: the legs bend part way and straighten); five lie-downs from a rolled stand flipped him. 0 = always the lie-down
 SAG_RESEAT_MIN_ROLL_DEG = float(os.environ.get("G2_SAG_RESEAT_MIN_ROLL_DEG", "12.0"))      # (owner, 2026-12-05) was 15.0: a roll of 14.9 went straight to the lie-down on Dec 5 (one held, one flipped him); from this roll up the stand angles go first, then the re-seat. 15.0 brings the old limit back.
@@ -353,6 +355,7 @@ class Action:
     scripted: bool = False     # a walk: Petoi's scripted walk (kwkF) instead of the learned policy (the dialing-in steps, NUDGE_GAIT)
     aim_deg: float | None = None   # a claw look aimed at this body bearing (+ = right): the pans are centred on it instead of the usual left, right, centre
     stop_deg: float = 0.0      # a line-up turn: stop on the gyro once he has turned this many degrees (`seconds` is then only the fallback when no IMU frames arrive)
+    pivot: bool = False        # a close line-up turn made with the in-place pivot whatever the ball's distance (CLOSE_PIVOT)
 
 
 
@@ -644,11 +647,18 @@ class ChasePlanner:
                 side = 1 if ball.bearing_deg > 0 else -1
                 gain = ALIGN_GAIN * (ALIGN_CLOSE_GAIN if ball.distance_in <= ALIGN_CLOSE_IN else 1.0)
                 want = max(ALIGN_MIN_DEG, min(gain * abs(ball.bearing_deg), ALIGN_MAX_DEG))
+                close_pivot = (CLOSE_PIVOT and PIVOT_FULL_BEARING and abs(ball.bearing_deg) >= PIVOT_MIN_DEG and not opencat.lineup_uses_pivot(ball.distance_in)
+                               and os.environ.get("G2_LINEUP_GAIT", "auto").strip().lower() == "auto")                  # G2_LINEUP_GAIT=arc keeps the arc pulses
                 if PIVOT_FULL_BEARING and abs(ball.bearing_deg) >= PIVOT_MIN_DEG and opencat.lineup_uses_pivot(ball.distance_in):
                     want = min(abs(ball.bearing_deg), PIVOT_DEG_PER_CYCLE * PIVOT_MAX_CYCLES)       # a pivot turns in whole cycles of about 20 deg and the camera corrects what is left: asking 6 never reached it (2026-11-19 goal run)
+                elif close_pivot:
+                    cycles = max(1, min(PIVOT_MAX_CYCLES, int(round(abs(ball.bearing_deg) / PIVOT_CLOSE_DEG_PER_CYCLE))))
+                    want = cycles * PIVOT_DEG_PER_CYCLE                                          # asks the robot for exactly `cycles` whole pivot cycles (it rounds by PIVOT_DEG_PER_CYCLE)
                 rate = self._turn_rate(side, True)
                 floor_s = min(ALIGN_PULSE_MIN_S, max(ALIGN_PULSE_FLOOR_MIN_S, ALIGN_PULSE_FLOOR_DEG / rate))      # per side: the same degrees take longer to the slower side
                 secs = max(floor_s, min(ALIGN_PULSE_MAX_S, want / rate))
+                if close_pivot:
+                    return Action("align", secs, float(ball.bearing_deg), stop_deg=want, pivot=True, why=f"ball {ball.bearing_deg:+.0f} deg off at {ball.distance_in:.0f} in: {cycles} in-place pivot cycle(s) to line the claw up ({self.align_turns} of {ALIGN_TRIES})")
                 return Action("align", secs, float(ball.bearing_deg), stop_deg=want, why=f"ball {ball.bearing_deg:+.0f} deg off at {ball.distance_in:.0f} in: a small turn to line the claw up ({self.align_turns} of {ALIGN_TRIES})")
             if WHEN_MISALIGNED == "back_up" and self._can_back(BACK_UP_S):
                 self.align_turns = 0
@@ -2506,6 +2516,8 @@ def _chase_loop(robot: Robot, camera: Camera, stop: Callable[[], bool], *, plann
             state = robot.turn(act.degrees, act.seconds)
         elif act.kind in ("turn", "search_turn", "align"):
             robot.lineup_ball_in = None if ball is None else float(ball.distance_in)          # the line-up turn picks arc or pivot by how far the ball is (link/opencat.lineup_tokens)
+            if act.pivot:
+                robot.lineup_ball_in = opencat.pivot_distance_in(robot.lineup_ball_in)       # a close pivot (CLOSE_PIVOT): the same pivot the basket uses at any distance
             state = robot.turn(act.degrees, act.seconds, stop_deg=act.stop_deg) if act.stop_deg > 0 else robot.turn(act.degrees, act.seconds)
             last_turn_got = getattr(robot, "last_turn_deg", None)
             if act.kind in ("turn", "align"):

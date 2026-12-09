@@ -900,7 +900,11 @@ def test_a_gyro_turn_that_barely_moves_ends_at_the_cap_and_no_imu_means_the_time
 
 def test_the_line_up_target_is_small_and_inside_its_limits(monkeypatch):
     """The arc pulse is at most ALIGN_MAX_DEG. Where the line-up is a pivot (the ball 8 to 40 in away, 18 deg or more off) it is asked for the whole bearing, up to two cycles (owner, 2026-11-19; tests/test_turn_gait.py)."""
-    for bearing, dist in ((75, 3), (13, 4), (8, 6), (40, 6)):                                         # closer than the band (8 in): the small arc pulse
+    for bearing, dist in ((13, 4), (8, 6), (17, 6)):                                                  # closer than the band (8 in), under 18 deg: the small arc pulse
+        a = bc.ChasePlanner().decide(reading(dist, bearing))
+        assert a.kind == "align" and bc.ALIGN_MIN_DEG <= a.stop_deg <= bc.ALIGN_MAX_DEG and not a.pivot
+    monkeypatch.setattr(bc, "CLOSE_PIVOT", False)
+    for bearing, dist in ((75, 3), (40, 6)):                                                         # 18 deg or more with the close pivot off: the small arc pulse too
         a = bc.ChasePlanner().decide(reading(dist, bearing))
         assert a.kind == "align" and bc.ALIGN_MIN_DEG <= a.stop_deg <= bc.ALIGN_MAX_DEG
     monkeypatch.setenv("G2_PIVOT_MIN_IN", "5")                                                       # (the band is widened to reach the align pulses, which belong to a ball within the nudge range)

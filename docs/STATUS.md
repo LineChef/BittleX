@@ -351,6 +351,7 @@ Testing follows a simple rule: collect data from normal runs first, then run a t
 28. Ball punt changes (Dec 8 evening), not yet seen on G2:
    - A close line-up turn is sized from one picture: of 93 second pictures in the Nov 16 to Dec 8 punt runs, 81 agreed with the first within 8 degrees, and each cost about 4 s.
    - Every stand-up's length and its time in the attempt go into the punt record (`stand_ends`): the first move starts a median 12.3 s into an attempt, and the stand-up's share of that is not yet measured.
+   - Closer than 8 in, a ball 18 degrees or more off is lined up with the in-place pivot (one or two cycles), the basket's turn, instead of the arc pulse; inside 5 in only after the back-ups for room (`G2_CLOSE_PIVOT`, [the punt guide](guides/punt.md)). Stepping in before lining up was dropped: inside 5 in the back-up for room stays first.
 19. Memory on the Pi (read from the memory log, Nov 1 to Dec 2): available memory has a median of about 90 MB, swap peaks near 377 MB and there have been no out-of-memory kills. Goal sessions run with more free memory (median low of about 140 to 200 MB) and showed no link between swapping and falls or results; speech lag is the same under pressure (0.8 s against 0.6 s). The pressure is in the voice service itself, at the speech engine reload after a goal. Before adding a sensor that uses memory, read `g2mem` on the Pi with the service running; running goals with the voice service off is the fallback if memory runs short.
 
 Open question:

@@ -183,7 +183,9 @@ def test_in_the_pivot_band_the_line_up_is_asked_for_the_whole_bearing_up_to_two_
 
 
 def test_outside_the_band_or_for_a_small_bearing_it_is_still_the_small_arc_pulse(monkeypatch):
-    assert _planner_ask(monkeypatch, 3.0, 34.0, G2_PIVOT_MIN_IN="8").stop_deg <= bc.ALIGN_MAX_DEG            # closer than the band (8 in): the arc, small
+    monkeypatch.setattr(bc, "CLOSE_PIVOT", False)
+    assert _planner_ask(monkeypatch, 3.0, 34.0, G2_PIVOT_MIN_IN="8").stop_deg <= bc.ALIGN_MAX_DEG            # closer than the band (8 in) with the close pivot off: the arc, small
+    monkeypatch.setattr(bc, "CLOSE_PIVOT", True)
     assert _planner_ask(monkeypatch, 6.0, 15.0).stop_deg <= bc.ALIGN_MAX_DEG            # under 18 deg: a pivot cycle would overshoot
     assert _planner_ask(monkeypatch, 6.0, 34.0, G2_LINEUP_GAIT="arc").stop_deg <= bc.ALIGN_MAX_DEG     # the arc setting keeps the small pulses
 
@@ -213,3 +215,45 @@ def test_a_ball_closer_than_five_inches_that_needs_a_line_up_gets_a_back_up_to_a
     assert r.decide(reading(3.0, 25.0)).kind in ("align", "look")
     monkeypatch.setattr(bc, "LINEUP_BACKUP", False)
     assert bc.ChasePlanner().decide(reading(3.0, 25.0)).kind in ("align", "look")         # switched off
+
+
+def test_a_close_turn_of_eighteen_degrees_or_more_is_whole_pivot_cycles_sized_by_the_close_range_rate(monkeypatch):
+    """Owner 2026-12-08: closer than the pivot band, a ball 18 deg or more off gets the basket's in-place pivot, not the arc pulse (within 6 in the pivot turned 0.75 to 1.01 of the ask, the arc pulse 0.17 to 2.83)."""
+    monkeypatch.setattr(bc, "CLOSE_PIVOT", True)
+    one = _planner_ask(monkeypatch, 6.0, 29.0, G2_PIVOT_MIN_IN="8")
+    assert one.pivot and one.stop_deg == bc.PIVOT_DEG_PER_CYCLE                            # 29 / 23 rounds to one cycle
+    two = _planner_ask(monkeypatch, 4.0, -45.0, G2_PIVOT_MIN_IN="8")
+    assert two.pivot and two.stop_deg == bc.PIVOT_DEG_PER_CYCLE * bc.PIVOT_MAX_CYCLES and two.degrees < 0
+    assert _planner_ask(monkeypatch, 6.0, 70.0, G2_PIVOT_MIN_IN="8").stop_deg == bc.PIVOT_DEG_PER_CYCLE * bc.PIVOT_MAX_CYCLES   # never more than the cap
+    small = _planner_ask(monkeypatch, 6.0, 15.0, G2_PIVOT_MIN_IN="8")
+    assert not small.pivot and small.stop_deg <= bc.ALIGN_MAX_DEG                          # under 18 deg: the arc pulse
+    assert not _planner_ask(monkeypatch, 6.0, 29.0, G2_PIVOT_MIN_IN="8", G2_LINEUP_GAIT="arc").pivot    # the arc setting keeps the arc pulses
+    band = _planner_ask(monkeypatch, 6.0, 29.0, G2_PIVOT_MIN_IN="5")
+    assert not band.pivot and band.stop_deg == 29.0                                         # in the band (widened here to reach 6 in) the old pivot rule is unchanged
+    monkeypatch.setattr(bc, "CLOSE_PIVOT", False)
+    assert not _planner_ask(monkeypatch, 6.0, 29.0, G2_PIVOT_MIN_IN="8").pivot              # G2_CLOSE_PIVOT=0 reverts
+
+
+def test_the_back_up_for_room_still_comes_before_a_close_pivot(monkeypatch):
+    """Owner 2026-12-08: no exception to the back-up rule: inside 5 in the pivot runs only once the back-ups are used up."""
+    from pi_pipeline.tests.test_ball_chase import reading
+    for k in ("G2_LINEUP_GAIT", "G2_PIVOT_MIN_IN", "G2_PIVOT_MAX_IN"):
+        monkeypatch.delenv(k, raising=False)
+    monkeypatch.setattr(bc, "CLOSE_PIVOT", True)
+    monkeypatch.setattr(bc, "LINEUP_BACKUP", True)
+    monkeypatch.setattr(bc, "ALIGN_CONFIRM_IN", 0.0)
+    p = bc.ChasePlanner()
+    assert [p.decide(reading(3.0, 29.0)).kind for _ in range(bc.LINEUP_BACKUP_TRIES)] == ["back"] * bc.LINEUP_BACKUP_TRIES
+    a = p.decide(reading(3.0, 29.0))
+    assert a.kind == "align" and a.pivot
+
+
+def test_a_close_pivot_makes_the_robot_pick_the_pivot_skill_and_the_basket_shares_the_distance_rule(monkeypatch):
+    for k in ("G2_LINEUP_GAIT", "G2_PIVOT_MIN_IN", "G2_PIVOT_MAX_IN"):
+        monkeypatch.delenv(k, raising=False)
+    assert opencat.pivot_distance_in(3.0) == 8.0 and opencat.pivot_distance_in(None) == 20.0 and opencat.pivot_distance_in(60.0) == 40.0
+    assert opencat.lineup_uses_pivot(opencat.pivot_distance_in(3.0))
+    import inspect
+    assert "opencat.pivot_distance_in(" in inspect.getsource(bc)                           # the run loop
+    from pi_pipeline.behavior import basket_movers
+    assert "opencat.pivot_distance_in(" in inspect.getsource(basket_movers)                # the basket's turns, one rule
