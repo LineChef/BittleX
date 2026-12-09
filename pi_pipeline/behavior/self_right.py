@@ -1,8 +1,10 @@
 """Self-righting after a fall onto a side: the claw flip, ONE definition for every mode (docs/hardware/self-righting.md, "The claw flip").
 
 Called by the one fall guard every mode installs (gait/body_guards.install), on its own thread, after the guard's own response to the fall. It waits for him to settle, reads from the accelerometer
-whether he lies on his right or left side, and plays the claw flip: the legs from the rest position and the arm from its start for that side (`start_arm`), the firmware recovery's kick as a `K` gait (mirrored for the left side), then the claw jump (pan
--90 on the right, +90 on the left, the jaw open) at CLAW_S, and the rest pose as an `o` command. If he did not roll onto his belly the side is read again and the flip is played once more; after
+whether he lies on his right or left side, and plays the claw flip (owner, 2026-12-09, both sides): the legs from the rest position, the arm centred and folded down (ARM_CENTRED) with a full-speed jump
+as the last command before the kick (the claw sags toward the floor side while he lies there and blocks the legs' swing), the firmware recovery's kick as a `K` gait (mirrored for the left side), the
+legs frozen up at LEGS_UP_S, SETTLE_UP_S for him to settle, then the claw jump (pan -90 on the right, +90 on the left, lift 120, the jaw open) only if the kick carried him to CLAW_GUARD_DEG or less
+(else the rest pose on his side), and the rest pose as an `o` command only once he lies fully on his belly (BELLY_DEG, two frames in a row, within BELLY_WAIT_S of the claw jump; else none). If he did not roll onto his belly the side is read again and the flip is played once more; after
 MAX_TRIES misses he is left where he lies (a miss that leaves him on his back still gets the second try, from the side he leans toward) and every rest command is refused (link.set_lying_on_side) until a session clears the fall: a rest command makes the board stand him up by itself while he lies
 flipped (owner, 2026-12-06 and 2026-12-07: "try to recover twice and if neither succeeded, end the round"; "if it fails the second time end the session").
 
@@ -27,8 +29,14 @@ import time
 
 log = logging.getLogger("g2.self_right")
 
-CLAW_S = 0.62            # seconds from the board's echo of the kick to the claw jump (4 of 7 right, the first left roll, 2026-12-06/07)
-REST_AFTER_S = 1.0       # seconds from the claw jump to the rest pose
+LEGS_UP_S = 0.62         # seconds from the board's echo of the kick to the `o` that stops the gait with the legs up (the old claw time)
+SETTLE_UP_S = 1.0        # then he settles with the legs up before the claw jump (owner, 2026-12-09: arm down, settle, claw jump rolled 2 of 3 by hand)
+CLAW_S = LEGS_UP_S + SETTLE_UP_S   # seconds from the echo to the claw jump
+CLAW_GUARD_DEG = 105.0   # the claw jump only when the kick has carried him to this gravity tilt or less (the rolls were at about 90; the miss at 120 went onto his back, 2026-12-09)
+BELLY_DEG = 20.0         # the rest pose only once he reads this close to level ...
+BELLY_WAIT_S = 4.0       # ... within this long after the claw jump (two frames in a row); else no rest pose (owner, 2026-12-09)
+ARM_LAST_S = 0.15        # the arm's centring jump goes out this long before the kick
+ARM_CENTRED = [0, 59, 0]  # pan, lift, jaw: the arm centred and folded down for the kick on both sides (owner, 2026-12-09)
 BOTTOM_SHOULDER = -176   # the bottom front leg's shoulder in the held pose (the firmware recovery's value)
 BOTTOM_KNEE = 84         # the bottom front leg's knee in the held pose
 JAW = 60                 # the jaw opens in the claw jump (its tip props him)
@@ -40,7 +48,7 @@ SIDE_TILT = (60.0, 140.0)  # gravity tilt of a side lie (about 100 to 110 measur
 BACK_LEAN_AY = 1.0      # on his back, the sideways acceleration that says which side he leans toward
 SIDE_AY = 6.0            # |ay| of a side lie (about 9.4 to 9.9 measured): + left side, - right side
 LATE_WRITE_S = 0.40      # (owner 2026-12-07: a normal write on the Pi measured 0.254 to 0.258 s in round 1, so the first limit of 0.25 skipped every try; dial in from the logged write_s) the kick's chunked write took longer than this: the gait may be broken up (2026-12-07 round 5: "Undefined token!" with the hold frames as text), no claw jump
-LATE_CLAW_S = 0.2        # the claw jump would go out more than this after CLAW_S: the kick's roll is over, no claw jump
+LATE_CLAW_S = 0.2        # the legs' stop would go out more than this after LEGS_UP_S: the kick is over, no claw jump
 LATE_RETRIES = 1         # aborted_late tries per fall that do not count against MAX_TRIES
 TRACE_ROWS = 100         # IMU rows kept per try in the self_right event
 WAIT_S = 60.0            # a session end waits at most this long for a running recovery
@@ -69,7 +77,7 @@ def start_arm(side: str) -> list:
 
 def arm_name(arm) -> str:
     a = list(arm or [])[:3]
-    return "raised" if a == ARM_RAISED else ("folded" if a == ARM_FOLDED else str(a))
+    return "raised" if a == ARM_RAISED else ("folded" if a == ARM_FOLDED else ("centred" if a == ARM_CENTRED else str(a)))
 
 
 def _ease(a, b, n):
@@ -102,6 +110,12 @@ def rest_pose_o() -> bytes:
 def claw_jump(side: str, jaw: int = JAW) -> bytes:
     pan = -90 if side == "right" else 90
     return _o([(0, pan), (1, 120)] + ([(2, jaw)] if jaw else []), 0)
+
+
+def _tilt_of(line):
+    from ..gait.imu_parse import accel_tilt_from_vertical, parse_imu_accel
+    acc = parse_imu_accel(line)
+    return accel_tilt_from_vertical(*acc) if acc else None
 
 
 def read_lie(imu, seconds: float = READ_S, *, clock=time.monotonic, sleep=time.sleep) -> dict:
@@ -178,16 +192,17 @@ def _trace_rows(stamped: list, t0: float) -> list:
         g = accel_tilt_from_vertical(*acc) if acc else None
         if g is not None:
             rows.append([round(t - t0, 3), round(g, 1), round(acc[1], 2)])
-    if len(rows) > TRACE_ROWS:
-        step = len(rows) / TRACE_ROWS
-        rows = [rows[int(i * step)] for i in range(TRACE_ROWS)]
+    if len(rows) > TRACE_ROWS:                         # evenly thinned, the first and the LAST row kept (the end is where he lies after the claw jump)
+        n = len(rows) - 1
+        rows = [rows[round(i * n / (TRACE_ROWS - 1))] for i in range(TRACE_ROWS)]
     return rows
 
 
-def flip_once(link, imu, side: str, *, claw_s: float = CLAW_S, rest_after_s: float = REST_AFTER_S, jaw: int = JAW,
+def flip_once(link, imu, side: str, *, legs_up_s: float = LEGS_UP_S, settle_s: float = SETTLE_UP_S, jaw: int = JAW,
               clock=time.monotonic, sleep=time.sleep) -> dict:
     """One claw flip from `side`. Writes only through link.write_raw (the caller holds every other writer); every write goes to the command log once the flip is over.
-    Returns {"side", "start_arm", "echo", "claw_at", "rest_at", "write_s", "chunk_max_s", "trace"}, plus "aborted_late" ("write" or "claw") and "late_s" when the claw jump was not sent."""
+    Returns {"side", "start_arm", "echo", "legs_up_at", "tilt_before_claw", "claw_at", "belly_at", "rest_at", "write_s", "chunk_max_s", "trace"}, plus "aborted_late" ("write" or "claw") and "late_s"
+    when the kick was cut short, or "guard": "tilt" when the kick did not carry him to CLAW_GUARD_DEG (no claw jump, the rest pose on his side). rest_at is None when he never lay fully on his belly."""
     sent: list = []
     stamped: list = []
 
@@ -202,20 +217,22 @@ def flip_once(link, imu, side: str, *, claw_s: float = CLAW_S, rest_after_s: flo
             lines = []
         now = clock()
         stamped.extend((now, ln) for ln in lines)
-    arm = start_arm(side)
+    arm = list(ARM_CENTRED)
     try:
         w(b"gb\n")                                     # the board's balance, and with it its own flip recovery, off
         sleep(0.3)
         w(b"L" + struct.pack("16b", *REST_ALL) + b"~")     # the legs' rest (the binary pose: an `o` leg start left the bottom leg short of its raised position)
         sleep(0.6)
-        w(_o([(j, arm[j]) for j in (0, 1, 2)], 2))    # the arm's start for this side (start_arm), the last move before the kick
+        w(_o([(j, arm[j]) for j in (0, 1, 2)], 2))    # the arm eased to centred and folded down (after a real fall it can be anywhere)
         sleep(1.2)
         w(b"gP\n")                                     # the IMU print on (the verdict reads it)
-        sleep(0.3)                                     # as the hand tool: the arm's eased move has finished before the gait (after a real fall the arm can be anywhere)
+        sleep(0.3)
         try:
             link.pop_other()
         except Exception:  # noqa: BLE001
             pass
+        w(_o([(j, arm[j]) for j in (0, 1, 2)], 0))    # the same at full speed as the LAST command before the kick: the claw sags toward the floor side while he lies there and blocks the legs' swing (owner, 2026-12-09)
+        sleep(ARM_LAST_S)
         msg = gait_message(side)
         timing = _write_chunked(link, msg, sleep, clock)
         sent.append(f"K self-righting gait {side} ({len(msg)} bytes, {timing['chunks']} pieces in {timing['write_s']:.3f} s)")
@@ -241,24 +258,49 @@ def flip_once(link, imu, side: str, *, claw_s: float = CLAW_S, rest_after_s: flo
             sleep(0.005)
         t0 = t_echo if t_echo is not None else t_sent
         out["echo"] = t_echo is not None
-        while clock() < t0 + claw_s:
-            if t0 + claw_s - clock() > 0.02:           # no read in the last 20 ms before the jump
+        while clock() < t0 + legs_up_s:
+            if t0 + legs_up_s - clock() > 0.02:        # no read in the last 20 ms before the stop
                 poll()
             sleep(0.002)
-        late = clock() - (t0 + claw_s)
-        if late > LATE_CLAW_S:                         # the process stalled (2026-12-07 round 5: 14.8 s): a claw jump after the kick's roll has died puts him on his back
+        late = clock() - (t0 + legs_up_s)
+        if late > LATE_CLAW_S:                         # the process stalled (2026-12-07 round 5: 14.8 s): the kick ran on and eased back, no claw jump after it
             w(rest_pose_o())
-            log.warning("self-righting: the claw jump would go out %.2f s late (more than %.2f): not sent, the rest pose instead", late, LATE_CLAW_S)
+            log.warning("self-righting: the legs' stop would go out %.2f s late (more than %.2f): no claw jump, the rest pose instead", late, LATE_CLAW_S)
             out.update(aborted_late="claw", late_s=round(late, 3), claw_at=None, rest_at=round(clock() - t0, 3), trace=_trace_rows(stamped, t0))
             return out
-        w(claw_jump(side, jaw))                        # any token stops the running gait where it is: the legs stay up
-        tc = clock()
-        while clock() < tc + rest_after_s:
+        w(_o([(j, arm[j]) for j in (0, 1, 2)], 0))    # any token stops the running gait where it is: the legs stay up, the claw held centred
+        tf = clock()
+        out["legs_up_at"] = round(tf - t0, 3)
+        while clock() < tf + settle_s:                 # he settles with the legs up
             poll()
             sleep(0.01)
-        w(rest_pose_o())                               # the rest pose as a direct move: the board does not break it off while he lies flipped
-        tr = clock()
-        out.update(claw_at=round(tc - t0, 3), rest_at=round(tr - t0, 3), trace=_trace_rows(stamped, t0))
+        recent = [g for g in (_tilt_of(ln) for _, ln in stamped[-6:]) if g is not None][-3:]
+        before = sorted(recent)[len(recent) // 2] if recent else None
+        out["tilt_before_claw"] = None if before is None else round(before, 1)
+        if before is None or before > CLAW_GUARD_DEG:  # the kick did not carry him toward his belly: a claw jump from there rolls him onto his back (2026-12-09)
+            w(rest_pose_o())
+            log.warning("self-righting: the kick left him at tilt %s (more than %.0f): no claw jump, the rest pose on his side", out["tilt_before_claw"], CLAW_GUARD_DEG)
+            out.update(guard="tilt", claw_at=None, belly_at=None, rest_at=round(clock() - t0, 3), trace=_trace_rows(stamped, t0))
+            return out
+        w(claw_jump(side, jaw))
+        tc = clock()
+        seen, run, belly = len(stamped), 0, None
+        while clock() < tc + BELLY_WAIT_S:             # the rest pose only once he lies fully on his belly (owner, 2026-12-09)
+            poll()
+            for _, ln in stamped[seen:]:
+                g = _tilt_of(ln)
+                if g is not None:
+                    run = run + 1 if g <= BELLY_DEG else 0
+            seen = len(stamped)
+            if run >= 2:
+                belly = clock()
+                break
+            sleep(0.01)
+        tr = None
+        if belly is not None:
+            w(rest_pose_o())                           # the rest pose as a direct move: the board does not break it off while he lies flipped
+            tr = clock()
+        out.update(claw_at=round(tc - t0, 3), belly_at=None if belly is None else round(belly - t0, 3), rest_at=None if tr is None else round(tr - t0, 3), trace=_trace_rows(stamped, t0))
         return out
     finally:
         _log_sent(sent)
@@ -411,9 +453,10 @@ def _pack_and_lie_note(t: dict) -> str:
 def _tally_try(t: dict) -> None:
     """One in-service try as a row of the hand tool's tally (same columns; the start and end are tilts from upright, the trace is in the self_right event). Never raises."""
     try:
-        settings = (f"source service goal {_activity()} side {t.get('side')} start_arm {list(t.get('start_arm') or [])} claw_s {CLAW_S} rest_after {REST_AFTER_S} "
+        settings = (f"source service goal {_activity()} side {t.get('side')} start_arm {list(t.get('start_arm') or [])} claw_s {CLAW_S} legs_up_s {LEGS_UP_S} settle_s {SETTLE_UP_S} "
+                    f"guard_deg {CLAW_GUARD_DEG} tilt_before_claw {t.get('tilt_before_claw')} rest_on_belly {t.get('rest_at') is not None} "
                     f"frs {BOTTOM_SHOULDER} frk {BOTTOM_KNEE} jaw {JAW} try {t.get('try_n')} counted {'yes' if t.get('counted', True) else 'no'} write_s {t.get('write_s')}"
-                    + (f" late {t.get('aborted_late')} {t.get('late_s')}" if t.get("aborted_late") else "")
+                    + (f" late {t.get('aborted_late')} {t.get('late_s')}" if t.get("aborted_late") else "") + (" guard tilt" if t.get("guard") else "")
                     + _pack_and_lie_note(t))
         claw = "-" if t.get("claw_at") is None else f"{t['claw_at']:.3f}"
         tilt = lambda v: "none" if v is None else f"tilt {v:.0f}"    # noqa: E731

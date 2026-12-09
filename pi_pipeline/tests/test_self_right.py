@@ -33,7 +33,11 @@ class Clock:
 
 
 def is_claw_jump(b):
-    return b.startswith(b"o90 0 ")
+    return b.startswith(b"o90 0 0 -90 ") or b.startswith(b"o90 0 0 90 ")
+
+
+CENTRED = SR._o([(j, SR.ARM_CENTRED[j]) for j in (0, 1, 2)], 0)       # the arm's centring jump before the kick, and the stop of the kick with the legs up
+KICKED = (0.0, -9.9, 0.0)      # where the kick leaves him on his right side, legs up (gravity tilt 90: the rolls of 2026-12-09)
 
 
 class Link:
@@ -65,12 +69,14 @@ class Link:
 
 class Imu:
     """poll_imu gives frames of the pose after as many claw jumps as the link has seen: poses[0] before any flip, poses[1] after the first, ..."""
-    def __init__(self, link, poses):
-        self.link, self.poses = link, poses
+    def __init__(self, link, poses, kicked=KICKED):
+        self.link, self.poses, self.kicked = link, poses, kicked
 
     def poll_imu(self):
         if not self.poses:
             return []
+        if self.link.raw and self.link.raw[-1][0] == CENTRED and self.kicked is not None:
+            return [icm(*self.kicked)]                                  # the legs stopped up after the kick, before the claw jump
         pose = self.poses[min(len(self.link.claw_jumps()), len(self.poses) - 1)]
         return [icm(*pose)]
 
@@ -367,7 +373,8 @@ def test_through_the_voice_services_locked_link_the_hold_and_the_side_reach_the_
             return [icm(*RIGHT)]
     clock = Clock()
     out = SR.recover(w, WImu(), clock=clock, sleep=clock.sleep)
-    assert out["result"] == "failed" and sum(1 for x in lk._ser.out if x.startswith("o90 0 ")) == 2
+    assert out["result"] == "failed" and sum(1 for x in lk._ser.out if x.startswith("o90 0 0 0 0 1 0 1 59")) == 4    # each try: the claw centred before the kick and the legs' stop after it
+    assert not any(x.startswith("o90 0 0 -90") for x in lk._ser.out) and all(t.get("guard") == "tilt" for t in out["tries"])   # still at his side's tilt after the kick: no claw jump
     assert during and all(held == "self-righting" and nothing for held, nothing in during)     # the INNER link held every other write
     assert lk.writes_held_by is None and lk.lying_on_side == "right" and w.lying_on_side == "right"
     before = list(lk._ser.out)
@@ -498,17 +505,42 @@ def test_a_slow_kick_write_sends_the_rest_pose_and_no_claw_jump():
 
 # --- the arm's start, per side ------------------------------------------------------------------------------------------------------
 
-def test_the_arm_starts_raised_on_the_right_side_and_folded_on_the_left():
-    assert SR.start_arm("right") == [0, 120, 0] and SR.start_arm("left") == [-1, 59, 0] == SR.REST_ALL[:3]
-    for pose, side, arm in ((RIGHT, "right", b"o90 2 0 0 0 1 0 1 120 0 1 0 2 0 0 1 0\n"), (LEFT, "left", b"o90 2 0 -1 0 1 0 1 59 0 1 0 2 0 0 1 0\n")):
+def test_on_both_sides_the_claw_is_centred_down_at_full_speed_as_the_last_command_before_the_kick():
+    """Owner 2026-12-09: the claw sags toward the floor side while he lies there and blocks the legs' swing; it is centred and folded down, the last command before the kick."""
+    assert SR.ARM_CENTRED == [0, 59, 0] and CENTRED == b"o90 0 0 0 0 1 0 1 59 0 1 0 2 0 0 1 0\n"
+    for pose, side in ((RIGHT, "right"), (LEFT, "left")):
         out, link = run([pose, BELLY])
         stream = [b for b, _ in link.raw]
         k = next(i for i, b in enumerate(stream) if b.startswith(b"K"))
-        assert arm in stream[:k] and stream.index(arm) > next(i for i, b in enumerate(stream) if b.startswith(b"L"))     # the legs' L first, then the arm, then the kick
-        assert out["tries"][0]["start_arm"] == SR.start_arm(side)
+        assert stream[k - 1] == CENTRED and b"o90 2 0 0 0 1 0 1 59 0 1 0 2 0 0 1 0\n" in stream[:k]       # eased there first, then the full-speed jump right before the kick
+        assert stream.index(b"o90 2 0 0 0 1 0 1 59 0 1 0 2 0 0 1 0\n") > next(i for i, b in enumerate(stream) if b.startswith(b"L"))     # the legs' L first
+        after = stream[k:]
+        stop = next(i for i, b in enumerate(after) if b == CENTRED)
+        assert is_claw_jump(after[stop + 1]) and after[stop + 1] == SR.claw_jump(side)           # the legs stopped up with the claw held centred, then the claw jump
+        t = out["tries"][0]
+        assert t["start_arm"] == SR.ARM_CENTRED and abs(t["legs_up_at"] - SR.LEGS_UP_S) < 0.05 and abs(t["claw_at"] - SR.CLAW_S) < 0.05
     from pathlib import Path
     tool = (Path(__file__).resolve().parents[2] / "tools" / "g2_claw_flip_try.py").read_text()
-    assert "START = sr.start_arm(side)" in tool                             # the hand tool starts the arm the same way
+    assert "START = sr.start_arm(side)" in tool                             # the hand tool keeps its own start (it plays the earlier version)
+
+
+def test_no_claw_jump_unless_the_kick_carried_him_toward_his_belly():
+    """2026-12-09: the kick that left him at 120 degrees, then the claw jump, put him on his back; under CLAW_GUARD_DEG the claw jumps, over it he gets the rest pose on his side."""
+    link = Link()
+    clock = Clock()
+    out = SR.recover(link, Imu(link, [RIGHT, BELLY], kicked=(0.0, -9.0, -4.2)), clock=clock, sleep=clock.sleep)      # tilt about 115 after the kick
+    assert out["result"] == "failed" and link.claw_jumps() == [] and all(t["guard"] == "tilt" and t["tilt_before_claw"] > SR.CLAW_GUARD_DEG for t in out["tries"])
+    assert sum(1 for b, _ in link.raw if b == SR.rest_pose_o()) == SR.MAX_TRIES                # the rest pose on his side after each
+
+
+def test_the_rest_pose_waits_until_he_lies_fully_on_his_belly():
+    """Owner 2026-12-09: the rest only once he is fully on his belly; a claw jump that leaves him on his side sends none."""
+    out, link = run([RIGHT, BELLY])
+    t = out["tries"][0]
+    stream = [b for b, _ in link.raw]
+    assert t["belly_at"] is not None and t["rest_at"] >= t["belly_at"] > t["claw_at"] and stream.index(SR.rest_pose_o()) > stream.index(SR.claw_jump("right"))
+    out, link = run([RIGHT, RIGHT, RIGHT])
+    assert all(t["rest_at"] is None and t["belly_at"] is None for t in out["tries"]) and SR.rest_pose_o() not in [b for b, _ in link.raw]
 
 
 # --- the log: the command log, the IMU trace, the tally and the per-fall line -----------------------------------------------------------
@@ -530,7 +562,7 @@ def test_each_try_keeps_its_write_timing_and_a_capped_imu_trace(_events):
     t = out["tries"][0]
     assert 0 < t["write_s"] < SR.LATE_WRITE_S and t["chunk_max_s"] >= 0
     assert 0 < len(t["trace"]) <= SR.TRACE_ROWS and all(len(r) == 3 for r in t["trace"])
-    assert t["trace"][0][0] < SR.CLAW_S < t["trace"][-1][0]                  # seconds from the echo, across the claw jump
+    assert t["trace"][0][0] < SR.LEGS_UP_S < t["trace"][-1][0]               # seconds from the echo, across the legs' stop (the trace is thinned to TRACE_ROWS)
     assert any(r[1] > 60 for r in t["trace"]) and any(r[1] < 45 for r in t["trace"])     # on his side before the jump, on his belly after it
     ev = [e for e in _read(_events) if e["event"] == "self_right"][0]
     assert ev["tries"][0]["trace"] == t["trace"]
@@ -548,10 +580,10 @@ def test_every_try_is_a_tally_row_and_every_fall_a_summary_line(tmp_path, monkey
     assert tally[0] == SR.TALLY_HEADER.strip("\n")
     rows = [ln.split("\t") for ln in tally[1:]]
     assert [r[1] for r in rows] == ["ROLLED", "STAYED", "STAYED"] and all(len(r) == 7 and "source service" in r[5] for r in rows)
-    assert "side right start_arm [0, 120, 0]" in rows[0][5] and "side left start_arm [-1, 59, 0]" in rows[1][5] and "goal none" in rows[0][5]
+    assert "side right start_arm [0, 59, 0]" in rows[0][5] and "side left start_arm [0, 59, 0]" in rows[1][5] and "goal none" in rows[0][5]
     assert "pack_v 8.11 pack_pct " in rows[0][5] and "pack_age_s " in rows[0][5] and "start_ay " in rows[0][5] and "end_ay " in rows[0][5]   # pack and start posture are in every row
     falls = [ln.split("\t") for ln in (d / "falls.tsv").read_text().splitlines()[1:]]
-    assert [(f[1], f[2], f[4], f[5]) for f in falls] == [("righted", "1", "right", "raised"), ("failed", "2", "left,left", "folded,folded")]
+    assert [(f[1], f[2], f[4], f[5]) for f in falls] == [("righted", "1", "right", "centred"), ("failed", "2", "left,left", "centred,centred")]
 
 
 def test_g2flip_tally_prints_the_in_service_rate_apart_from_the_hand_tries(tmp_path):
