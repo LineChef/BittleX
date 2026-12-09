@@ -1233,6 +1233,34 @@ def test_the_retrieval_carries_the_tub_through_its_walks_and_the_line_up_turns_t
     assert all(v > 0 for k, v in moves if k == "scan")                                                  # seen in the first picture: the hint is dropped, never used for a later loss (the search goes right as before)
 
 
+def test_after_the_turn_toward_the_carried_tub_a_tub_not_in_view_gets_one_step_closer_and_another_look():
+    """Owner 2026-12-09: after a pick-up he turns toward where the tub should be; not seen, he is most likely just too far away, so he walks closer and looks again; still not seen, the normal search."""
+    moves = []
+
+    class M:
+        def __getattr__(self, kind):
+            if kind == "set_distance":
+                raise AttributeError(kind)
+            return lambda v: (moves.append((kind, v)), "ok")[1]
+    looks = iter([None, None, B(16.5, 0.0)])
+    lu = bl.lineup(lambda: next(looks, B(16.5, 0.0)), M(), say=lambda s: None, hint_b=90.0)
+    turn = bl.turn_chunks(bl._pivot_for(90.0 / bl.TURN_REAL_RATIO))
+    assert moves[:len(turn)] == [("scan", v) for v in turn] and moves[len(turn)] == ("forward", bl.HINT_CLOSER_IN)
+    assert "move closer" in lu["steps"][1]["why"] and lu["outcome"] == "aligned"
+    moves.clear()
+    looks = iter([None, None, None, B(16.5, 0.0)])
+    bl.lineup(lambda: next(looks, B(16.5, 0.0)), M(), say=lambda s: None, hint_b=90.0)
+    assert moves[len(turn)] == ("forward", bl.HINT_CLOSER_IN) and moves[len(turn) + 1] == ("scan", bl.SCAN_STEP_DEG)   # still nothing: the normal search, the closer step only once
+    moves.clear()
+    looks = iter([None, B(12.0, 0.0), None, None, B(16.5, 0.0)])
+    bl.lineup(lambda: next(looks, B(16.5, 0.0)), M(), say=lambda s: None, hint_b=90.0)
+    assert moves[len(turn)][0] == "back" and ("forward", bl.HINT_CLOSER_IN) not in moves                # seen after the turn: no closer step for that, and none for a later loss
+    st = bl.LineupState()
+    st.hint_b = 30.0
+    bl.next_action(None, st)
+    assert bl.next_action(None, st).kind == "scan"                                                      # an unconfirmed sighting's turn (not carried) gets no closer step
+
+
 def test_one_throw_ends_the_run_right_after_the_first_throw():
     """The shot-distance series (plan item 6, 2026-12-02): `--one-throw` stops at once after the throw (the owner gives the verdict): no look, no confirm walk-up, no retrieval."""
     env = Env([ok(), ok()], puck_after=[(24.0, 25.0), "in"])

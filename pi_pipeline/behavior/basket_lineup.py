@@ -47,6 +47,7 @@ CORNER_WIDTH_JUMP, CORNER_BEARING_DEG = 1.15, 8.0   # a back-up that makes the s
 TURN_REAL_RATIO = 0.78         # a pivot or scan turns about this fraction of what is asked (Dec 1-2 runs: 27 asked, median 20 to 22 real, spread 22 to 25)
 NUDGE_CREEP_IN = 1.8           # a timed turn (nudge) walks him about this much nearer (Dec 1-2: kwkL median +2.3, kwkR +1.3 inches)
 HINT_TURN_MIN_DEG = 20.0        # an unconfirmed first sighting at least this far off to a side is turned back toward once (one pivot cycle turns about 27 degrees; a smaller bearing would overshoot; owner approved 2026-12-07)
+HINT_CLOSER_IN = FWD_STEP_MAX_IN   # after the turn toward where the tub should be after a pick-up, a tub still not in view is most likely just too far to read: one step this long and another look before the normal search (owner, 2026-12-09)
 FIRST_SIGHT_CONFIRM_IN = 14.0   # a tub first seen (after the search, or at the start) this far out or farther is confirmed by one more picture before he turns or walks toward it: a lone far read is where the false ones are (a rug edge, the puck's colour, a bed's edge), and a real tub reads again in the next picture. A second picture that does not agree, or reads nothing, counts as not seen and the search goes on
 DOUBT_IN, DOUBT_DEG = 6.0, 35.0    # a reading this far from where the last move should have put the tub (inches, or degrees of bearing) is doubted: one more picture, and the one nearer the prediction is used (owner approved 2026-12-02, plan item 3: the 13:27 follow-up line-up took 40 moves, 23 of them 27 degree pivots, the reading flipping between +31 and -31 between furniture and the tub). Generous on the bearing: a real pivot varies by about 22 degrees
 CONFIRM_ALIGN_TOL_DEG = 12.0    # the tub only has to be well inside the frame (8 until owner, 2026-12-08: "loosen the left / right line up requirements ... so once he gets in range, he isn't backing up and trying to line up perfectly before the turn"; Dec 5-8 walk-ups ping-ponged -10, +14, -13 deg). 12: in the saved walk-up pictures 4.5 to 9 inches from the tub and 8 to 13.5 deg off, the tub never touched the frame edge (only nearer than 2 inches) and a puck inside was still read
@@ -79,6 +80,7 @@ class LineupState:
     hint_b: float | None = None      # the bearing of a first sighting a second picture did not confirm: the search turns back toward it once, then looks again (owner 2026-12-07: round 2 pivoted away from the one read and never saw the tub again)
     hint_carried: bool = False       # `hint_b` is the tub carried through the retrieval (a turn of 90 degrees or more): the turn is sized by TURN_REAL_RATIO so he really turns that far
     hint_why: str = "the unconfirmed sighting"   # what `hint_b` is, in the spoken reason: an unconfirmed sighting, or where the retrieval's moves should have put the tub
+    hint_closer: bool = False        # the turn toward the carried tub was just made: a tub still not in view next gets one step closer and another look before the normal search (HINT_CLOSER_IN)
     dead_steps: int = 0              # small steps forward taken for the loss that is going on, after the looks in place (DEAD_AHEAD_STEPS)
     relooks: int = 0                 # pictures taken in place for the loss that is going on (RELOOK_MAX)
     backed: bool = False             # he just backed up: the tub must be squared up again (a back-up drifts him sideways) before he walks forward (owner, 2026-11-25)
@@ -160,6 +162,9 @@ def next_action(reading, st: LineupState, target_in: float | None = None, dist_t
         if st.backed and st.last_b is not None and abs(st.last_b) <= RELOOK_BEARING_DEG and st.last_d is not None and st.last_d < DEAD_AHEAD_MAX_IN and st.dead_steps < DEAD_AHEAD_STEPS and st.scan_steps == 0:
             st.dead_steps += 1
             return Action("forward", MIN_STEP_IN, "lost after a back-up with the tub dead ahead and the looks in place found nothing: a short step forward for a new view before any turn")
+        if st.hint_closer:
+            st.hint_closer = False                                                     # once: no tub after the turn toward where it should be, so most likely too far to read (owner, 2026-12-09)
+            return Action("forward", HINT_CLOSER_IN, "the tub is not in view after the turn toward where it should be: move closer for another look")
         if st.scan_steps >= SEARCH_MAX_STEPS:
             return Action("give_up", 0.0, "basket_not_found")
         if st.hint_b is not None:
@@ -168,6 +173,7 @@ def next_action(reading, st: LineupState, target_in: float | None = None, dist_t
                 st.scan_steps += 1                                                     # counts against SEARCH_MAX_STEPS
                 turn = _pivot_for(hint / TURN_REAL_RATIO if st.hint_carried else hint)          # carried: sized so the real turn is the bearing (replay of 18 Dec 1-8 circle cases: in view after it 18 of 18, against 8 of 18 unscaled)
                 st.scanned_deg += abs(turn)
+                st.hint_closer = st.hint_carried                                       # after a pick-up: a closer look follows if the turn shows no tub
                 return Action("scan", turn, f"basket not in view: turn toward {st.hint_why} ({hint:+.0f} deg)")
         arc_phase = (st.scan_steps // SEARCH_PHASE_STEPS) % 2 == 1                 # to his right all the way: a pivot scan round, then an arc scan round, and again
         st.scan_steps += 1
@@ -178,7 +184,7 @@ def next_action(reading, st: LineupState, target_in: float | None = None, dist_t
         st.scanned_deg += SCAN_STEP_DEG
         return Action("scan", SCAN_STEP_DEG * st.search_sign, "basket not in view: pivot scan" + side)
     st.scanned_deg, st.scan_steps = 0.0, 0
-    st.hint_b = None                                                                   # the tub is in view: a hint is for the search only, never for a later loss
+    st.hint_b, st.hint_closer = None, False                                            # the tub is in view: a hint is for the search only, never for a later loss
     st.recovered_this_loss = False
     st.relooks, st.dead_steps, st.last_b, st.last_d = 0, 0, float(reading.bearing_deg), float(reading.claw_in)
     if st.lost_after_attempt:
