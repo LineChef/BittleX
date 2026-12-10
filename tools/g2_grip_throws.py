@@ -46,7 +46,7 @@ def bad_throw(t: dict) -> bool:
 def grip(pick: dict) -> dict:
     """What the pick's jaw pictures read: the mean width, fill and column error of the jaw votes, whether both looked puck-sized, and the puck's offset from the pick column before the pick."""
     jaw = ((pick.get("held_detail") or {}).get("jaw") or [])
-    jaw = [j for j in jaw if j.get("shows_puck")]
+    jaw = [j for j in jaw if j and j.get("shows_puck")]
     mean = lambda k: round(statistics.mean(j[k] for j in jaw if j.get(k) is not None), 1) if any(j.get(k) is not None for j in jaw) else None  # noqa: E731
     m = _OFFSET.search(str(pick.get("why") or ""))
     return {"jaw_width": mean("width_px"), "jaw_fill": mean("fill"), "jaw_col_err": None if mean("col_err_px") is None else abs(mean("col_err_px")),

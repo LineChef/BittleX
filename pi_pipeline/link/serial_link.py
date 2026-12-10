@@ -985,6 +985,7 @@ class SerialLink:
             goal = list(standup.rest_pose())
             lift0, lift1 = p.get("arm_walk"), p.get("arm_rest")                # the claw goes down to the floor WITH the body (the firmware rest does; it used to wait for the `d` seconds later)
             data = kskill.message(kskill.entry_payload(start, goal, steps=int(motion_feel.get("REST_STEPS")), speed_raw=int(motion_feel.get("REST_SPEED")), lift0=lift0, lift1=lift1))
+            wall0 = time.time()
             heard = self._play_eased(data, "lie-down", float(motion_feel.get("REST_WATCH_S")), tilt=True)     # silent while it plays (the tilt read passively), the legs polled only after
             trace = heard["trace"]
             waited, reached, jr, silent = heard["silent_s"], False, None, 0
@@ -1001,6 +1002,15 @@ class SerialLink:
                     if silent >= 2:
                         limit = min(limit, motion_feel.get("REST_SILENT_WAIT_S"))
             self.last_rest_eased = self._trace_summary(trace)
+            if (self.last_rest_eased.get("peak_deg") or 0) >= RESEAT_FALL_DEG:               # the lie-down itself tipped him over (owner, 2026-12-10: the 12:12 PM tip left no falls/ record): save what it recorded, as the stand-up and the re-seat do
+                try:
+                    from ..gait import fall_recorder
+                    grav = [g[1] for g in heard.get("gravity_tilt", []) if g[1] is not None]
+                    fall_recorder.record_from_standup({"outcome": "fell", "caller": "link.rest_eased", "start": last, "last_command": last, "echo": {k: heard[k] for k in ("k_at", "ended", "silent_s", "interrupted")},
+                                                       "wait_s": heard.get("silent_s"), "during": {"trace": heard["trace"], "gravity_tilt": heard.get("gravity_tilt", []), "peak_deg": self.last_rest_eased["peak_deg"], "peak_gravity_deg": max(grav, default=None)}},
+                                                      wall_start=wall0, wall_end=time.time(), source="lie_down_trace")
+                except Exception:  # noqa: BLE001
+                    log.debug("lie-down fall record failed", exc_info=True)
             if not reached:
                 log.warning("eased lie-down: the board did not report the rest pose after %.1f s: left to finish", waited)
             else:

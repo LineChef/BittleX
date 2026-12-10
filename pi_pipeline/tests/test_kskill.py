@@ -836,3 +836,29 @@ def test_a_rise_from_a_powered_rest_that_sat_idle_for_a_minute_starts_with_the_p
     lk.last_motion_command = "krest"
     lk._last_motion_t = time.monotonic() - 120.0
     assert lk._stand_up_kskill(standup) is True and b"krest" not in [w.strip() for w in wrote]
+
+
+def test_a_lie_down_that_tips_him_over_saves_a_fall_record_and_a_calm_one_does_not(monkeypatch, tmp_path):
+    """2026-12-10 12:12 PM: the eased lie-down after a second re-seat flipped him to 180 degrees and left no falls/ record (only the lie-down log)."""
+    import json
+    import weakref
+    from pi_pipeline.gait import fall_recorder
+    from pi_pipeline.link.serial_link import SerialLink
+    monkeypatch.setenv("G2_FALL_DIR", str(tmp_path))
+    monkeypatch.setattr(fall_recorder, "_LIVE", weakref.WeakSet())
+    wrote = []
+    lk = _arm_link(monkeypatch, wrote)
+    monkeypatch.setattr(SerialLink, "is_connected", property(lambda self: True))
+    monkeypatch.setattr(kskill, "read_joints", lambda link, **kw: _legs_joints(standup.rest_pose()))
+    monkeypatch.setattr(lk, "_listen_silently", lambda cap_s, **kw: dict(_heard([(0.0, 1.0, -24.0), (0.7, 40.0, -61.0), (1.0, 170.0, -180.0)]), gravity_tilt=[(0.0, 24.0), (0.7, 61.0), (1.0, 150.0)]))
+    monkeypatch.delenv("G2_REST_EASED", raising=False)
+    lk.last_motion_command = "kbalance"
+    assert lk._rest_eased() is True
+    docs = [json.loads(f.read_text()) for f in tmp_path.glob("*.json")]
+    assert len(docs) == 1 and docs[0]["context"]["source"] == "lie_down_trace" and docs[0]["context"]["caller"] == "link.rest_eased" and docs[0]["summary"]["first_over_60_s"] == 0.7
+    for f in tmp_path.glob("*.json"):
+        f.unlink()
+    monkeypatch.setattr(lk, "_listen_silently", lambda cap_s, **kw: _heard([(0.0, 1.0, -8.0), (0.6, 1.0, -3.0)]))
+    lk.last_motion_command = "kbalance"
+    assert lk._rest_eased() is True
+    assert list(tmp_path.glob("*.json")) == []                                                    # a lie-down under 60 degrees writes no fall record
