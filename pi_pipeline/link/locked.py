@@ -37,6 +37,18 @@ class LockedLink:
     def last_motion_command(self) -> str:
         return getattr(self._link, "last_motion_command", "")
 
+    @last_motion_command.setter
+    def last_motion_command(self, value: str) -> None:
+        self._link.last_motion_command = value          # the pose a caller has just read (ball_chase._stand_up_from): the link picks its stand-up from it
+
+    def __setattr__(self, name, value):
+        """A flag a caller sets on the link (`rest_plain_once`, `on_failure`, `last_rest_eased`, ...) goes to the wrapped link, which acts on it; only the wrapper's own fields stay here.
+        Without this the flag landed on the wrapper and the link never saw it (the firmware rest after a fall, the failure horn)."""
+        if name in ("_link", "_lock") or isinstance(getattr(type(self), name, None), property):
+            object.__setattr__(self, name, value)
+        else:
+            setattr(self._link, name, value)
+
     @property
     def imu_print_on(self) -> bool:
         return bool(getattr(self._link, "imu_print_on", False))

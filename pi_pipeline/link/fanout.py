@@ -53,3 +53,11 @@ class _Consumer:
 
     def __getattr__(self, name):
         return getattr(self._fan._link, name)
+
+    def __setattr__(self, name, value):
+        """A flag a caller sets (`rest_plain_once`, `last_motion_command`, ...) goes to the shared link, which acts on it; only the consumer's own fields stay here. Set here, it hid the link's
+        own value from every later read through this consumer and the link never saw it."""
+        if name in ("_fan", "_q"):
+            object.__setattr__(self, name, value)
+        else:
+            setattr(self._fan._link, name, value)

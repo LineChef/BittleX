@@ -2241,6 +2241,8 @@ def main(argv: list | None = None) -> None:
         print("not started: the camera did not open and warm up (check its USB plug); nothing was moved")
         looker.close()
         return
+    from ..link.locked import LockedLink
+    link = LockedLink(link)                               # the stand hold writes from its own thread: under the lock, a hold never interleaves with a command from this one or lands after a walk began (the voice service shares its link the same way)
     robot = chase.SerialRobot(link)
     from ..gait.stand_hold import StandHolder
     holder = StandHolder(link).start()                    # the stand hold the voice service's stand guard gives, for this standalone tool (no guard runs here; 2026-12-10: a service-off drill sagged 10 s after every stand-up)
