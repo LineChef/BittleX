@@ -12,7 +12,7 @@ only call it. This script fails when a mode builds its own.
     R6  a mode reading `settings.default_gait` to choose the walk instead of asking gait_mode.walk_choice()
     R8  a second claw follow: follow_loop( or LiveFollower( called anywhere but behavior/active_look.py (every mode that follows with the claw calls active_look.run_active_look with its own tracking method)
     R9  a turn skill picked outside link/opencat.turn_tokens(): `opencat.WALK_LEFT` / `WALK_RIGHT` in a mode file (every turn G2 makes uses the one choice, arc or pivot; steering while walking says `steering` on its line)
-    R10 a second stand hold: `hold_stand(` called anywhere but gait/stand_guard.py (the hold every mode gets through the one guard) and behavior/ball_chase.py (the rolled sag's first answer); the link defines it
+    R10 a second stand hold: `hold_stand(` called anywhere but gait/stand_guard.py (the hold every mode gets through the one guard), gait/stand_hold.py (the same hold for the standalone basket tools, which run no guard) and behavior/ball_chase.py (the rolled sag's first answer); the link defines it
     R11 a second claw flip: a `claw_jump(` definition or the claw jump's literal `o90 0 0 ` anywhere but behavior/self_right.py (every mode's self-righting after a fall is that module's, through gait/body_guards.install)
     R12 a session end that does not wait for a running self-righting: a mode file that tears a session down (`warm_speech(`, the speech reload, or `approach.close()`) without calling
         `self_right.wait_until_done(` on an earlier line (2026-12-07: a goal's end closed the port and froze the service in the middle of a recovery), or a second wait (a mode reading `self_right._latest` / `self_right.latest()` itself)
@@ -46,7 +46,7 @@ PICK_SEND = re.compile(r"""\bsend\(\s*["']kpickF["']""")
 STANDARD_HOMES = {"behavior/ball_chase.py", "behavior/claw_survey.py"}            # the standard moves live here (SerialRobot: stand_up, sit_down, stand_from_sit, rest)
 FOLLOW_HOMES = {"behavior/active_look.py", "behavior/live_follow.py"}                # the shared active look, and the module that defines the follow loop it uses
 FOLLOW_CALL = re.compile(r"\b(follow_loop|LiveFollower)\(")
-HOLD_HOMES = {"gait/stand_guard.py", "behavior/ball_chase.py", "link/serial_link.py", "link/locked.py"}     # the stand hold (owner, 2026-12-04): defined in the link, called by the guard and the sag recovery only
+HOLD_HOMES = {"gait/stand_guard.py", "gait/stand_hold.py", "behavior/ball_chase.py", "link/serial_link.py", "link/locked.py"}     # the stand hold (owner, 2026-12-04): defined in the link, called by the guard, the sag recovery and (2026-12-10) the standalone tools' StandHolder, which has no guard running
 HOLD_CALL = re.compile(r"\bhold_stand\(")
 FLIP_HOME = "behavior/self_right.py"                                              # the claw flip (owner, 2026-12-07): the one self-righting every mode runs after a fall
 FLIP_COPY = re.compile(r"^\s*def\s+claw_jump\b|o90 0 0 ")

@@ -2242,6 +2242,8 @@ def main(argv: list | None = None) -> None:
         looker.close()
         return
     robot = chase.SerialRobot(link)
+    from ..gait.stand_hold import StandHolder
+    holder = StandHolder(link).start()                    # the stand hold the voice service's stand guard gives, for this standalone tool (no guard runs here; 2026-12-10: a service-off drill sagged 10 s after every stand-up)
     result = {"outcome": "not_run", "attempts": []}
     path = os.path.join(os.path.expanduser(LOG_DIR), time.strftime("%Y%m%d_%H%M%S") + "_basket_run.json")
     env = None
@@ -2312,6 +2314,7 @@ def main(argv: list | None = None) -> None:
     except KeyboardInterrupt:
         result["outcome"] = "interrupted"
     finally:
+        holder.stop()
         looker.close()
         try:
             link._end_quiet()
