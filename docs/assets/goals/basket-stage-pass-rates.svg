@@ -1,6 +1,6 @@
 <svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 640 320" width="640" height="320" role="img" aria-labelledby="t d">
 <title id="t">The basket: how far each round got</title>
-<desc id="d">Bars, one per stage of a round, in the current scoring rule: the average score of the stage (a stage scores 0 to 1; for the basket most are pass or fail), with the number of rounds that reached it under each bar. picked up 89% of 55; lined up 78% of 46; shot made 28% of 43; puck back 67% of 39; re-aligned 73% of 26.</desc>
+<desc id="d">Bars, one per stage of a round, in the current scoring rule: the average score of the stage (a stage scores 0 to 1; for the basket most are pass or fail), with the number of rounds that reached it under each bar. picked up 90% of 59; lined up 80% of 49; shot made 31% of 48; puck back 68% of 40; re-aligned 74% of 27.</desc>
 <style>.bg{fill:#fff}.ax{stroke:#8a8f98;stroke-width:1;fill:none}.gr{stroke:#e3e5e8;stroke-width:1}.tx{fill:#2b2f36;font:12px system-ui,sans-serif}.tt{fill:#2b2f36;font:600 14px system-ui,sans-serif}.sm{fill:#5b616b;font:11px system-ui,sans-serif}.b1{fill:#2f6fdb}.b2{fill:#d9822b}.b3{fill:#8a8f98}.ln{stroke:#d9822b;stroke-width:2;fill:none}.pt{fill:#2f6fdb;fill-opacity:.45}.ep{stroke:#8a8f98;stroke-dasharray:4 3}@media (prefers-color-scheme:dark){.bg{fill:#14171c}.ax{stroke:#7b818c}.gr{stroke:#2a2f37}.tx,.tt{fill:#e6e8eb}.sm{fill:#a2a8b2}.b1{fill:#6aa3ff}.b2{fill:#f0a35a}.pt{fill:#6aa3ff;fill-opacity:.5}.ln{stroke:#f0a35a}}</style>
 <rect class="bg" x="0" y="0" width="640" height="320"/>
 <text class="tt" x="20" y="26">The basket: how far each round got</text>
@@ -16,20 +16,20 @@
 <text class="sm" x="58" y="56.0" text-anchor="end">100%</text>
 <line class="ax" x1="64" y1="264" x2="620" y2="264"/><line class="ax" x1="64" y1="264" x2="64" y2="52"/>
 <text class="sm" x="16" y="158" transform="rotate(-90 16 158)" text-anchor="middle">average stage score</text>
-<rect class="b1" x="80.7" y="75.1" width="77.8" height="188.9"/>
+<rect class="b1" x="80.7" y="73.6" width="77.8" height="190.4"/>
 <text class="sm" x="119.6" y="278" text-anchor="middle">picked up</text>
-<text class="sm" x="119.6" y="291" text-anchor="middle">55</text>
-<rect class="b1" x="191.9" y="98.1" width="77.8" height="165.9"/>
+<text class="sm" x="119.6" y="291" text-anchor="middle">59</text>
+<rect class="b1" x="191.9" y="95.3" width="77.8" height="168.7"/>
 <text class="sm" x="230.8" y="278" text-anchor="middle">lined up</text>
-<text class="sm" x="230.8" y="291" text-anchor="middle">46</text>
-<rect class="b1" x="303.1" y="204.8" width="77.8" height="59.2"/>
+<text class="sm" x="230.8" y="291" text-anchor="middle">49</text>
+<rect class="b1" x="303.1" y="197.8" width="77.8" height="66.2"/>
 <text class="sm" x="342.0" y="278" text-anchor="middle">shot made</text>
-<text class="sm" x="342.0" y="291" text-anchor="middle">43</text>
-<rect class="b1" x="414.3" y="122.7" width="77.8" height="141.3"/>
+<text class="sm" x="342.0" y="291" text-anchor="middle">48</text>
+<rect class="b1" x="414.3" y="120.9" width="77.8" height="143.1"/>
 <text class="sm" x="453.2" y="278" text-anchor="middle">puck back</text>
-<text class="sm" x="453.2" y="291" text-anchor="middle">39</text>
-<rect class="b1" x="525.5" y="109.1" width="77.8" height="154.9"/>
+<text class="sm" x="453.2" y="291" text-anchor="middle">40</text>
+<rect class="b1" x="525.5" y="107.0" width="77.8" height="157.0"/>
 <text class="sm" x="564.4" y="278" text-anchor="middle">re-aligned</text>
-<text class="sm" x="564.4" y="291" text-anchor="middle">26</text>
+<text class="sm" x="564.4" y="291" text-anchor="middle">27</text>
 <text class="sm" x="342" y="312" text-anchor="middle">stages of a round (the number under a bar is the rounds that reached it)</text>
 </svg>
