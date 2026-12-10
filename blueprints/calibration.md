@@ -131,3 +131,27 @@ Socket map to check after any leg comes off:
 - Back left: Upper leg socket: 11; Knee socket: 15
 
 If the calibration pose looks right but Stand does not, check the cables before changing any offset.
+
+Calibration sets the stand's weight split
+-----------------------------------------
+
+The leg offsets decide where G2's weight sits when he stands, and the legs that carry the most weight are the ones that sag. Two calibrations that both look
+right in the calibration pose can sag in opposite directions, so a calibration is judged by repeated stands, not by the calibration pose alone. The best outcome is a
+balanced stand that holds; the next best is a sag onto the two front legs, because the claw helps to hold the front.
+
+How knee offsets move the weight, from the simulation model with the pod and the arm (about 502 g). A positive knee angle straightens the leg; the model takes its
+knee direction from the firmware's stand pose (upper legs 30, knees 30), not from a joint-by-joint check on G2.
+
+- More bent knees at one end: that end drops and the weight moves toward it. Straighter knees at one end: that end rises and the weight moves away from it.
+- Back knees: the strongest lever front to back. With the upper legs at 0, straightening the back pair 30 degrees moves the front legs' share from about 14 to 31 percent.
+- Side to side: about twice as sensitive as front to back, because the paws are about 2.75 in apart across and about 4.3 in front to back.
+- One knee alone: the body tilts toward that corner, but that leg and the leg diagonally across from it are unloaded; the two neighbouring legs take the load and G2 rocks on that diagonal.
+- In the stand pose: both knees of one side 5 degrees more bent lean the body about 2 degrees to that side and put about 54 percent of the weight on it.
+
+Checking a calibration:
+
+1. Calibrate as above and confirm the calibration pose.
+2. Stand G2 up from rest four times, hands near. After each rise read the tilt every 0.5 s for 10 s, and lie him down at the first two readings in a row over 12 degrees.
+3. Count the stands that held. For each sag note when it started and its direction: a roll is a side sag, a pitch is a front or back sag.
+4. Run a second block of four on the same calibration before comparing it with another one, and keep the pack above 50 percent: a low pack can stop the board's motion data.
+5. Record the leg offsets of the calibration that holds best in the list above.
