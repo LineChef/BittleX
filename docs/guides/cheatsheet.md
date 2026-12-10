@@ -68,6 +68,7 @@ Stop and safety
 - `g2rest`: rest G2 when nothing is in control
 - `g2stop voice`: stop the voice service (rests him first)
 - `g2stop explore`: stop an exploration (rests him first)
+- `g2shutdown`: deploy, rest G2, stop the service, shut the Pi down
 - `g2explore halt`: freeze an exploration
 - `g2explore release`: release the freeze
 - `g2app --bench`: work on the bench: no autonomous movement
@@ -424,6 +425,7 @@ Every command on this page (generated; `python tools/gen_cheatsheet_index.py` re
 - `g2seen`: [Most used](#most-used)
 - `g2send`: [Claw and camera](#claw-and-camera)
 - `g2serial`: [Bring-up and hardware](#bring-up-and-hardware)
+- `g2shutdown`: [Stop and safety](#stop-and-safety)
 - `g2ssh`: [Most used](#most-used), [Setup](#setup)
 - `g2standup`: [Most used](#most-used)
 - `g2stepcal`: [Most used](#most-used)

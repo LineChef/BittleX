@@ -823,6 +823,8 @@ g2deploy() { bash "$G2_ROOT/tools/g2_deploy_when_online.sh" "$@"; }
 g2explore() { bash "$G2_ROOT/tools/g2_explore.sh" "$@"; }
 # g2stop [voice|explore]  -- the SAFE stop: rest G2 first, then stop what controls him. Use this, never a plain service stop mid-stride.
 g2stop() { bash "$G2_ROOT/tools/g2_safe_stop.sh" "$@"; }
+# g2shutdown [--dry-run]  -- the wrap-up's last step: deploy what is waiting, rest G2, stop the voice service the safe way, then shut the Pi down (sudo shutdown -h now). Stops at the first step that fails; --dry-run sends nothing.
+g2shutdown() { bash "$G2_ROOT/tools/g2_session_shutdown.sh" "$@"; }
 # g2rest  -- send rest (`d`) to G2 right now. For when he is moving and nothing is in control; if the voice service holds the port, run g2stop voice first.
 g2rest() { : "${G2_PI:?set G2_PI to user@host of the Pi}"; ssh "$G2_PI" "cd ~/bittleX && pi_pipeline/.venv/bin/python -m pi_pipeline.behavior.rest_now"; }
 
