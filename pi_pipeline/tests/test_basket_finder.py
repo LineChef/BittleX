@@ -39,3 +39,20 @@ def test_a_thin_claw_down_blue_band_under_dark_furniture_over_a_bright_floor_is_
     assert bf.find_basket_array(picture((20, 20, 20)), pose="down") is None          # dark furniture above: the edge, not the tub
     assert bf.find_basket_array(picture((150, 150, 150)), pose="down") is not None   # the wall above, as over a real far tub's rim: still the tub
     assert bf.find_basket_array(picture((20, 20, 20)), pose="up") is not None        # the claw-raised read is untouched
+
+
+def test_a_thin_blue_line_behind_the_tub_does_not_widen_the_claw_down_band():
+    """2026-12-09 session 9e919a41, a01_quick40 and others: a 4 row blue line at the base of furniture behind the tub joined the rim's band and carried it about 30 px further, so the tub read about twice as wide and far too near (owner approved #5 2026-12-09)."""
+    import numpy as np
+    from pi_pipeline.vision import basket_finder as bf
+    rgb = np.full((240, 240, 3), 150, dtype=np.uint8)
+    rgb[60:70, 80:125] = (30, 50, 120)                        # the tub's rim: 10 rows deep, 45 wide, bottom row 69
+    rgb[60:64, 125:155] = (30, 50, 120)                       # the thin line behind it: 4 rows, level with the rim's top, 30 px on past its right end
+    r = bf.find_basket_array(rgb, pose="down")
+    assert r is not None and 43 <= r.width_px <= 47 and r.left == 80 and abs(r.x - 102) <= 2
+    up = bf.find_basket_array(rgb, pose="up")
+    assert up is not None and up.width_px == 75                # the claw-raised read is untouched
+    far = np.full((240, 240, 3), 150, dtype=np.uint8)
+    far[63:68, 100:130] = (30, 50, 120)                       # a real far tub's band: 5 rows, 30 wide
+    r = bf.find_basket_array(far, pose="down")
+    assert r is not None and r.width_px == 30                  # read whole, not trimmed away
