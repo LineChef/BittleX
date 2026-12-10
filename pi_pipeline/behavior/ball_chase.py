@@ -1289,7 +1289,8 @@ class SerialRobot:
         self.last_turn_spikes = spikes if stop_yaw_deg is not None else 0
         if yaw0 is None and drift0 is not None and token in ("kwkF", "kbkF", "kbkR", "kbkL") and self._yaw is not None:
             self.last_drift_deg = _yaw_diff(self._yaw, drift0)
-            log.info("walk drift: %s ran %.2f s, the heading changed %.1f deg", token, ran, abs(self.last_drift_deg))
+            from ..gait import back_straight
+            log.info("walk drift: %s ran %.2f s, the heading changed %.1f deg (signed %+.1f, the board's yaw sign; back-up left-gait share %.2f)", token, ran, abs(self.last_drift_deg), self.last_drift_deg, back_straight.SHARE)       # signed since 2026-12-10 (owner: dial in the back-up and the forward walk from the logs); the share is the setting in force
         self._imu_release()
         self._moved_at = self._clock()
         return state
