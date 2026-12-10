@@ -135,6 +135,26 @@ def groups_within(est: "WallEstimate", inches: float) -> int:
     return sum(1 for c in est.group_cm if c is not None and round(c / IN_TO_CM, 1) <= inches)
 
 
+PARALLEL_DEG = 90.0              # parallel to a wall (owner, 2026-12-10): pivot this far away from it ...
+PARALLEL_WALK_IN = 12.0          # ... then walk this far forward to get clear of it
+PARALLEL_ENABLED = os.environ.get("G2_WALL_PARALLEL", "1") != "0"        # G2_WALL_PARALLEL=0 brings back the plain turn-away
+
+
+def parallel_side(group_cm: list, *, enabled: bool | None = None) -> str | None:
+    """THE rule for "G2 is parallel to a wall" (owner, 2026-12-10), used by the exploration driver and the ball chase alike: both outer column groups on one side read a wall at TURN_IN or
+    closer while the centre group and both groups on the other side read open (None or farther than TURN_IN). Returns the side the wall is on ("left" / "right") or None. One look decides;
+    the callers want two looks in a row to agree (`WallLog` for the driver, `ChasePlanner` for the chase)."""
+    if not (PARALLEL_ENABLED if enabled is None else enabled) or len(group_cm) != GROUPS:
+        return None
+    near = [c is not None and round(c / IN_TO_CM, 1) <= TURN_IN for c in group_cm]
+    far = [c is None or round(c / IN_TO_CM, 1) > TURN_IN for c in group_cm]
+    if all(near[:2]) and all(far[2:]):
+        return "left"
+    if all(near[-2:]) and all(far[:-2]):
+        return "right"
+    return None
+
+
 def state_of(est: "WallEstimate") -> str:
     """One word for the log and the statistics: blocked / near / far / clear (open floor to the top of the picture)."""
     if est.blocked:
@@ -172,6 +192,7 @@ class WallReading:
     prev_nearest_in: float | None = None     # the nearest wall of the look before this one, and how long ago it was (for "he is not getting anywhere")
     prev_age_s: float | None = None
     clamped: bool = False             # the nearest base is at or below the calibration's closest row: the distance is a floor (8 in), not a measurement
+    parallel: str | None = None       # the side ("left" / "right") a wall runs along him, when `parallel_side` read it on this look and the look before (two in a row)
 
 
 class WallLog:
@@ -188,6 +209,7 @@ class WallLog:
         if self.keep_all:
             self.ring = max(self.ring, 60)
         self._prev_state = None
+        self._prev_parallel: str | None = None
         self._votes: list = []                                        # per look: True when three or more groups read TURN_IN or closer (the newest three are kept)
         self.last: WallReading | None = None                          # the newest look, read by the behaviour driver
 
@@ -217,8 +239,11 @@ class WallLog:
             self._votes = (self._votes + [near_groups >= AHEAD_GROUPS])[-3:]
             prev = self.last
             mono = time.monotonic()
+            par = parallel_side(est.group_cm)
+            par_confirmed = par if par is not None and par == self._prev_parallel else None
+            self._prev_parallel = par
             self.last = WallReading(mono, st, None if est.nearest_cm is None else round(est.nearest_cm / IN_TO_CM, 1), est.turn, extra["near_confirmed"], near_groups,
-                                    sum(self._votes), None if prev is None else prev.nearest_in, None if prev is None else round(mono - prev.t, 2), clamped=bool(est.clamped))
+                                    sum(self._votes), None if prev is None else prev.nearest_in, None if prev is None else round(mono - prev.t, 2), clamped=bool(est.clamped), parallel=par_confirmed)
         log_dry_run(est, self.path, extra=extra | {"calibrated": self.cal is not None})
         return est
 

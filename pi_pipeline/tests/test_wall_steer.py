@@ -294,3 +294,78 @@ def test_a_single_group_reading_does_not_turn_him_even_when_confirmed_on_two_loo
     d, c = _explorer(monkeypatch)
     t = d.tick(DriverInputs(frame=[], wall=_wall(c, state="near", inches=8.0, confirmed=True, groups=1, turn="right")))
     assert not payloads(t, EffectKind.TURN)                                                                           # the 2026-11-18 tile roam: 15 of 18 near looks had one group at 8 in and the rest far
+
+
+# --- parallel to a wall (owner, 2026-12-10): pivot 90 away, then walk about 12 in; one rule (`parallel_side`) for the driver and the chase ---
+
+def _cm(*inches):
+    return [None if i is None else i * 2.54 for i in inches]
+
+
+def test_parallel_side_reads_both_outer_groups_on_one_side_with_everything_else_open():
+    from pi_pipeline.vision.wall_distance import parallel_side
+    assert parallel_side(_cm(10, 12, None, None, None)) == "left"
+    assert parallel_side(_cm(None, None, None, 12, 10)) == "right"
+    assert parallel_side(_cm(10, 12, 20, None, None)) is None               # the centre reads a wall too: it is ahead, not alongside
+    assert parallel_side(_cm(10, None, None, None, None)) is None           # one outer group alone is not a wall along him
+    assert parallel_side(_cm(10, 12, None, None, 14)) is None               # walls on both sides: no single side to pivot from
+    assert parallel_side(_cm(10, 12, None, 30, 40)) == "left"               # farther than 24 in on the far side counts as open
+    assert parallel_side(_cm(10, 12, None, None, None), enabled=False) is None
+    assert parallel_side([None] * 4) is None
+
+
+def test_two_looks_in_a_row_make_a_wall_log_reading_parallel():
+    from pi_pipeline.vision import wall_distance as wd
+    log = wd.WallLog(None)
+    est = wd.WallEstimate(10 * 2.54, _cm(10, 12, None, None, None), False, "right", "x")
+    for expect in (None, "left"):
+        par = wd.parallel_side(est.group_cm)
+        confirmed = par if par is not None and par == log._prev_parallel else None
+        log._prev_parallel = par
+        assert confirmed == expect
+
+
+def test_a_parallel_wall_pivots_him_90_degrees_away_and_holds_off_other_wall_reactions_until_the_walk_is_done(monkeypatch):
+    import math
+    d, c = _explorer(monkeypatch)
+    w = _wall(c, turn="right", groups=2)
+    w.parallel = "left"                                                      # the wall is on his left: pivot right
+    t = d.tick(DriverInputs(frame=[], wall=w))
+    turns = payloads(t, EffectKind.TURN)
+    assert len(turns) == 1 and abs(turns[0] - math.radians(90)) < 1e-6
+    assert any(p[0] == "wall.parallel" for p in payloads(t, EffectKind.DIAG))
+    c.adv(5.0)                                                               # still turning / walking: a new near look does not start another turn
+    t2 = d.tick(DriverInputs(frame=[], wall=_wall(c, turn="left", age=0.2)))
+    assert not payloads(t2, EffectKind.TURN)
+    d2, c2 = _explorer(monkeypatch)
+    w2 = _wall(c2, turn="left", groups=2)
+    w2.parallel = "right"                                                    # the wall is on his right: pivot left
+    assert payloads(d2.tick(DriverInputs(frame=[], wall=w2)), EffectKind.TURN)[0] < 0
+
+
+def test_the_parallel_switch_off_keeps_the_plain_turn_away(monkeypatch):
+    from pi_pipeline.vision import wall_distance as wd
+    monkeypatch.setattr(wd, "PARALLEL_ENABLED", False)
+    assert wd.parallel_side(_cm(10, 12, None, None, None)) is None
+
+
+def test_the_chase_pivots_90_and_walks_12_in_when_parallel():
+    from pi_pipeline.behavior import ball_chase as bc
+    p = bc.ChasePlanner()
+    a = p._wall_turn(bc.WallSeen(10.0, "right", None, "left"), "a wall 10 in ahead: turn away")
+    assert a.kind == "sidestep" and a.degrees == 90.0 and a.degrees2 == 0.0 and a.seconds > 0
+    assert abs(a.seconds * p._walk_pace() - 12.0) < 1e-6
+    b = p._wall_turn(bc.WallSeen(10.0, "left", None, "right"), "x")
+    assert b.kind == "sidestep" and b.degrees == -90.0
+    assert p._wall_turn(bc.WallSeen(10.0, "left"), "x").kind in ("wall_turn", "three_point")     # not parallel: the usual turn away
+
+
+def test_walls_goal_reads_parallel_only_on_the_second_look_in_a_row(monkeypatch):
+    from pi_pipeline.goals import walls
+    from pi_pipeline.vision import wall_distance as wd
+    est = wd.WallEstimate(10 * 2.54, _cm(10, 12, None, None, None), False, "right", "x")
+    monkeypatch.setattr(wd, "estimate", lambda img, cal: est)
+    monkeypatch.setattr("pi_pipeline.vision.embedder.to_image", lambda j: None)
+    mem: dict = {}
+    assert walls.wall_seen(b"j", None, object(), mem).parallel is None
+    assert walls.wall_seen(b"j", None, object(), mem).parallel == "left"

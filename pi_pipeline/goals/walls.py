@@ -152,14 +152,16 @@ def make_wall_check():
     cal, _when = calibration_info()
     if cal is None:
         return None
-    return lambda jpeg, ball: wall_seen(jpeg, ball, cal)
+    memory: dict = {}                                             # the side the last look read as "parallel", so two looks in a row can agree
+    return lambda jpeg, ball: wall_seen(jpeg, ball, cal, memory)
 
 
-def wall_seen(jpeg: bytes, ball, cal):
-    """The nearest wall base ahead (inches) with the ball's own columns left out, and the side with more room."""
+def wall_seen(jpeg: bytes, ball, cal, memory: dict | None = None):
+    """The nearest wall base ahead (inches) with the ball's own columns left out, and the side with more room. `parallel` is set when this look and the one before (kept in `memory`) both read
+    a wall along one side (`wall_distance.parallel_side`, the rule the exploration driver uses too)."""
     from ..behavior.ball_chase import WallSeen
     from ..vision.embedder import to_image
-    from ..vision.wall_distance import GROUPS, IN_TO_CM, estimate
+    from ..vision.wall_distance import GROUPS, IN_TO_CM, estimate, parallel_side
     if not jpeg:
         return None
     est = estimate(to_image(jpeg), cal)
@@ -178,13 +180,17 @@ def wall_seen(jpeg: bytes, ball, cal):
     beside = sorted({g for b in skip for g in (b - 1, b + 1) if 0 <= g < GROUPS} - skip)             # the columns right beside the ball: is it lying against a wall?
     near_ball = [cm[g] for g in beside if cm[g] is not None]
     near_ball_in = round(min(near_ball) / IN_TO_CM, 1) if near_ball else None
+    par = parallel_side(cm)
+    par_confirmed = par if par is not None and memory is not None and memory.get("parallel") == par else None
+    if memory is not None:
+        memory["parallel"] = par
     if not seen:
         return WallSeen(None, None, near_ball_in)
     half = GROUPS // 2
     left = [c if c is not None else 1e9 for c in cm[:half]]
     right = [c if c is not None else 1e9 for c in cm[half + 1:]]
     side = "left" if min(left) > min(right) else "right" if min(right) > min(left) else ("left" if sum(left) >= sum(right) else "right")
-    return WallSeen(round(min(seen) / IN_TO_CM, 1), side, near_ball_in)
+    return WallSeen(round(min(seen) / IN_TO_CM, 1), side, near_ball_in, par_confirmed)
 
 
 def _row_for_cm(points: list, cm: float) -> float | None:

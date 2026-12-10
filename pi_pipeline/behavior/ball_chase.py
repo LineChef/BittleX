@@ -183,6 +183,7 @@ class WallSeen:
     nearest_in: float | None      # the nearest wall base ahead, inches (the ball's own columns left out)
     turn: str | None              # "left" / "right": the side with more room
     near_ball_in: float | None = None     # the nearest wall base in the columns right beside the ball (is the ball against a wall?); None: no ball, or nothing there
+    parallel: str | None = None           # the side a wall runs along him ("left" / "right"), read by `wall_distance.parallel_side` on two looks in a row; None otherwise
     # (a side wall elsewhere in the picture does not make a ball "by the wall")
 
 
@@ -497,6 +498,11 @@ class ChasePlanner:
         return Action(kind, THREE_POINT_BACK_S, deg, why)
 
     def _wall_turn(self, wall: "WallSeen", why: str) -> Action:
+        if wall.parallel is not None:                         # parallel to a wall (owner, 2026-12-10): pivot 90 deg away, walk about 12 in (the driver's `_wall_parallel` does the same)
+            from ..vision.wall_distance import PARALLEL_DEG, PARALLEL_WALK_IN
+            away = 1 if wall.parallel == "left" else -1           # the wall on his left: pivot right
+            return Action("sidestep", PARALLEL_WALK_IN / self._walk_pace(), PARALLEL_DEG * away,
+                          f"{why}; parallel to a wall on the {wall.parallel}: pivot {PARALLEL_DEG:g} deg {'right' if away > 0 else 'left'}, walk about {PARALLEL_WALK_IN:g} in")
         side = 1 if wall.turn == "right" else -1
         deg = min(wall_turn_deg(), CHASE_WALL_TURN_MAX_DEG) * side
         if WALL_THREE_POINT and self._can_back(THREE_POINT_BACK_S):

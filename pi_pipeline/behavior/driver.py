@@ -25,6 +25,7 @@ Recognition of a bonded person after an absence fires an excited hop in any of
 from __future__ import annotations
 
 import logging
+import math
 import os
 
 import time
@@ -587,6 +588,9 @@ class BehaviorDriver:
         if w.t <= self._wall_seen_t or now - w.t > self.WALL_STALE_S:
             return None
         blocked = w.state == "blocked"
+        parallel = getattr(w, "parallel", None)
+        if parallel is not None and not blocked:
+            return self._wall_parallel(now, w, parallel)
         ahead = w.near_groups >= AHEAD_GROUPS and w.ahead_votes >= 2         # two of the five column groups of one picture read 24 in or closer on two of the newest three looks: a wall is ahead (a one-off glare reading is not)
         very_near = w.nearest_in is not None and w.nearest_in <= self.WALL_STOP_IN
         agree = w.near_groups >= AHEAD_GROUPS      # a close reading needs two column groups behind it (2026-11-18, tile: one group read 8 in off a grout line, 15 of 18 near looks, and cancelled the walk each time); the IMU contact still handles a real bump
@@ -610,6 +614,24 @@ class BehaviorDriver:
         fx.append(Effect(EffectKind.TURN, UrgentTurn(rad), why))
         self._last_reason = why
         return fx
+
+    PARALLEL_TURN_HOLD_S = 15.0  # a 90 degree pivot at his long-turn rate (about 6 deg/s) ...
+    PARALLEL_WALK_S = 4.0        # ... then about 12 in of walking (about 3 in/s): no new wall reaction until both should be done
+
+    def _wall_parallel(self, now: float, w, side: str) -> list:
+        """He is parallel to a wall (owner, 2026-12-10; the rule is `vision.wall_distance.parallel_side`, two looks in a row): pivot 90 degrees away from it, then the roam walks on about
+        12 in to get clear. The ball chase does the same through `ball_chase.ChasePlanner._wall_turn`. `G2_WALL_PARALLEL=0` turns it off."""
+        from ..vision.wall_distance import PARALLEL_DEG, PARALLEL_WALK_IN
+        self._wall_seen_t = w.t
+        self._last_wall_reaction = now
+        away = "right" if side == "left" else "left"
+        rad = math.radians(PARALLEL_DEG) * (1.0 if away == "right" else -1.0)
+        self._wall_turn_until = now + self.PARALLEL_TURN_HOLD_S + self.PARALLEL_WALK_S
+        self._steer_side, self._steer_t = away, now
+        why = f"parallel to a wall on the {side} ({w.nearest_in if w.nearest_in is not None else 0:g} in): pivot {PARALLEL_DEG:g} deg {away}, then walk about {PARALLEL_WALK_IN:g} in"
+        logging.getLogger("g2.wall.steer").info("%s", why)
+        self._last_reason = why
+        return [Effect(EffectKind.DIAG, ("wall.parallel", why), why), Effect(EffectKind.TURN, UrgentTurn(rad), why)]
 
     STEER_REPEAT_N = 3           # this many wall turn-aways ...
     STEER_REPEAT_S = 20.0        # ... within this many seconds ...
