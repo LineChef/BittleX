@@ -303,7 +303,7 @@ class SerialLink:
             if command[:1] == "b" and len(command) > 1 and command[1] in "-0123456789":      # a BiBoard buzzer beep
                 from ..voice import audio_gate
                 if not _deferred and audio_gate.is_busy():          # speech or another beep is sounding: send this beep a moment later from its own thread. NEVER wait here: the link is shared and a wait starved the walk loop of IMU frames (2026-10-10)
-                    threading.Thread(target=lambda: (audio_gate.wait_idle(2.0), self.send(command, read_reply=False, settle=settle, _deferred=True)), name="beep-wait", daemon=True).start()
+                    threading.Thread(target=self._send_deferred_beep, args=(command, settle), name="beep-wait", daemon=True).start()
                     return ""
                 audio_gate.note_beep(audio_gate.beep_seconds(command))
             if gyro_gaits_on() and not opencat.recovery_off() and command[:1] == "k" and command.strip() not in transitions.STOP_SKILLS and transitions.kind(command.strip()) == "gait":
@@ -954,6 +954,25 @@ class SerialLink:
         except Exception as e:  # noqa: BLE001
             log.warning("eased re-seat failed (%s): the caller lies him down as before", e)
             return None
+
+    DEFERRED_BEEP_MAX_WAIT_S = 10.0               # a beep held back for speech also waits out an eased move this long, then is dropped
+
+    def _send_deferred_beep(self, command: str, settle: float) -> None:
+        """A buzzer beep held back while speech sounded, sent from its own thread once the speech is over. This thread writes to the port directly (outside any lock a caller holds), so it
+        also waits for an eased K move to finish: any byte written while one plays aborts it and the board plays its own quick stand-up. Dropped if a move still plays after
+        DEFERRED_BEEP_MAX_WAIT_S (a late chirp does not matter; an interrupted stand-up does). Never raises."""
+        try:
+            from ..voice import audio_gate
+            audio_gate.wait_idle(2.0)
+            end = time.monotonic() + self.DEFERRED_BEEP_MAX_WAIT_S
+            while self._eased_playing:
+                if time.monotonic() >= end:
+                    log.info("a deferred beep was dropped: an eased move was still playing")
+                    return
+                time.sleep(0.05)
+            self.send(command, read_reply=False, settle=settle, _deferred=True)
+        except Exception:  # noqa: BLE001
+            log.debug("deferred beep failed", exc_info=True)
 
     rest_plain_once = False                       # set by a caller that has found him fallen: the next `krest` is the firmware's (an eased skill from a stand pose is wrong for a body that is not standing)
 

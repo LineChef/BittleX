@@ -232,8 +232,8 @@ def run(lk, cmd_fwd, seconds, hz, imu_fmt, disable_firmware_balance, log_path=No
 
     # prime: read one good IMU frame for the reset
     feed = ImuFeed(imu_fmt, rate_mode=imu_rate)
-    t0 = time.time()
-    while feed.frame is None and time.time() - t0 < 3.0:
+    t0 = time.monotonic()
+    while feed.frame is None and time.monotonic() - t0 < 3.0:
         feed.update(lk.poll_imu(), time.monotonic())
         time.sleep(0.01)
     if feed.frame is None:

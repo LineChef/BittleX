@@ -41,9 +41,9 @@ def probe_imu(lk, seconds):
     # 'P' vs 'p' selects continuous-vs-once, it isn't a toggle.
     print("sending 'gP' (start continuous 6-axis print); printing raw lines for", seconds, "s")
     _send(lk, "gP")
-    t0 = time.time()
+    t0 = time.monotonic()
     n = 0
-    while time.time() - t0 < seconds:
+    while time.monotonic() - t0 < seconds:
         for line in lk.poll_imu():
             print(repr(line))
             n += 1
@@ -73,10 +73,10 @@ def probe_imu_under_load(lk, seconds, hz=CONTROL_HZ):
          "(real control-loop load, not idle); counting IMU lines")
     _send(lk, "gP")
     dt = 1.0 / hz
-    t0 = time.time()
+    t0 = time.monotonic()
     t_next = time.perf_counter()
     n = 0
-    while time.time() - t0 < seconds:
+    while time.monotonic() - t0 < seconds:
         _send(lk, cmd)
         for _ in lk.poll_imu():
             n += 1

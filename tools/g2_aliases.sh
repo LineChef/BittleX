@@ -171,7 +171,8 @@ g2promote() {
 #   negatives + add to the library. min-sharpness defaults to 25 (drops the
 #   motion-blur from walking; a flat room scene still passes).
 g2neg() {
-  local sess="${1:-1}" rot="${2:-0}" sharp="${3:-25}" d="$G2_CAP_ROOT/negatives/session_$sess"
+  local sess="${1:-1}" rot="${2:-0}" sharp="${3:-25}"
+  local d="$G2_CAP_ROOT/negatives/session_$sess"      # its own line: in one `local` the session number was not set yet
   _g2py tools/curate_captures.py "$d" "$d/curated" --all-negatives --rotate "$rot" \
     --min-sharpness "$sharp"
   open "$d/curated/_contact_sheet.png" 2>/dev/null
