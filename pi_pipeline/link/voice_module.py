@@ -19,7 +19,11 @@ def set_english(ser, say=print, sleep=time.sleep, gap_s: float = GAP_S) -> dict:
     """Send the sequence on an open serial port; returns {command: reply}. A command whose reply holds no `X` is reported, not hidden."""
     sleep(1.5)
     out = {}
+    from . import opencat
     for tok in SEQUENCE:
+        if opencat.is_disabled(tok):                                     # this writes to the port directly, so it checks the link's refusal list itself (never Xa / XAd)
+            say(f"{tok}: refused (link/opencat.py)")
+            continue
         ser.reset_input_buffer()
         ser.write((tok + "\n").encode("ascii"))
         ser.flush()

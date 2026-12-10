@@ -15,7 +15,7 @@ Operating constraints
 - Floor label: The floor type is set before a walking run with `g2floor <label>`. Each walk log records it.
 - Stopping services: Anything that controls G2 is stopped with `bash tools/g2_safe_stop.sh voice|explore`, which rests or stands G2 first. A plain service stop during a stride is not supported.
 - Deployment: New code is deployed to the Pi only while G2 is idle. The deploy script refuses during an exploration or a walk.
-- Voice module commands: `Xa` and `XAd` are never sent to the BiBoard, because they disable its onboard voice commands without any visible error.
+- Voice module commands: `Xa` and `XAd` are never sent to the BiBoard, because they disable its onboard voice commands without any visible error. The serial link refuses them.
 - AI head: Not fitted in the current build. If it is refitted, the head shares the BiBoard's serial port (G1) and issues commands when spoken to, by its button or its wake word "Hi, Jason". It is used only while G2 is idle or resting, never during a walk or an exploration. After a head session that moved G2, the BiBoard is power-cycled or the IMU stream is checked before the next walk, because the head can send `g` (the gyro toggle). Pi commands that start failing (the wrong-answer horn) indicate this state.
 
 Stopping G2

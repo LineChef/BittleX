@@ -86,6 +86,7 @@ While it is on, a phrase meant for the Pi can also trigger it.
 **Do NOT send `Xa` (lowercase) — or `XAd` — to "disable" it over serial.** The board only ever replies `X` to these, so there is no
 confirmation, and the module's on/off state is saved in the board's settings across reboots. After `Xa` was sent, the module
 kept listening and said "ok" to "stand up", but G2 did nothing, even after a reboot: voice commands had silently stopped working.
+The serial link refuses both (`VOICE_MODULE_NEVER` in `pi_pipeline/link/opencat.py`), in every mode.
 **`XA` (uppercase) fixed it** (voice commands worked again right after). Rule of thumb from `moduleManager.h`: `X` + uppercase letter
 enables a module, `X` + lowercase disables it, and neither prints anything useful. Use the spoken switch above instead. Symptom to
 remember: module answers "ok" but the body does not move → send `XA`, and check the dial on the hat is on "Voice Command".

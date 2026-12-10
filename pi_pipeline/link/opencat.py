@@ -170,9 +170,14 @@ def gyro_balance_allowed() -> bool:
         return False
 
 
+# The BiBoard voice module's disable commands: a bare `Xa` or `XAd` silently breaks its voice commands (owner, 2026-12-10: "disable them"). Refused like DISABLED_SKILLS, in every mode;
+# the recovery sequence (XAc, XAb, XAa) is unaffected.
+VOICE_MODULE_NEVER = frozenset({"Xa", "XAd"})
+
+
 def is_disabled(command: str) -> bool:
     c = command.strip()
-    return c in DISABLED_SKILLS or (c in RECOVERY_SKILLS and recovery_off())
+    return c in DISABLED_SKILLS or c in VOICE_MODULE_NEVER or (c in RECOVERY_SKILLS and recovery_off())
 
 
 def skill(token: str) -> str:
