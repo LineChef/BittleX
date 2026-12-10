@@ -597,3 +597,24 @@ def test_a_stop_hook_ends_the_line_up_at_the_picture_it_answers_with_no_further_
     assert r["outcome"] == "aligned" and len(asked) == len(looks) == 2                                      # asked after every picture taken, never for the reading he already had (`first`)
     src = inspect.getsource(br.lineup_phase)
     assert "stop_when" not in src and "near_in" not in src                                                  # the shot's line-up: no hook, no near edge
+
+
+class EdgeRead(Read):
+    touches_edge = True
+
+
+def test_a_reading_cut_off_by_the_edge_is_a_hint_not_a_position():
+    st = bl.LineupState()
+    a = bl.next_action(EdgeRead(11.0, -35.0), st)
+    assert a.kind == "nudge" and a.value == -bl.EDGE_HINT_MAX_DEG and st.corrections == 0         # a 35 degree edge read: a small turn toward it, never a 27 degree pivot, and not an alignment attempt
+    a = bl.next_action(EdgeRead(3.0, 21.0), bl.LineupState())
+    assert a.kind == "nudge" and a.value == bl.EDGE_HINT_MAX_DEG                                  # a merged band read 3 in: no 12 inch back-up from it
+    a = bl.next_action(EdgeRead(3.0, 1.0), bl.LineupState())
+    assert a.kind == "look"
+    st = bl.LineupState()
+    kinds = [bl.next_action(EdgeRead(3.0, 21.0), st).kind for _ in range(bl.EDGE_HINT_MAX + 1)]
+    assert kinds[:-1] == ["nudge"] * bl.EDGE_HINT_MAX and kinds[-1] == "back"                      # a real, very near tub that stays cut off still gets the usual rule after the hints
+    st = bl.LineupState()
+    bl.next_action(EdgeRead(11.0, -35.0), st)
+    bl.next_action(Read(11.0, -35.0), st)                                                         # a reading that is not cut off starts the count over
+    assert st.edge_hints == 0

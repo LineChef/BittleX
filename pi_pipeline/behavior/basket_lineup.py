@@ -54,6 +54,11 @@ DOUBT_IN, DOUBT_DEG = 6.0, 35.0    # a reading this far from where the last move
 CONFIRM_ALIGN_TOL_DEG = 12.0    # the tub only has to be well inside the frame (8 until owner, 2026-12-08: "loosen the left / right line up requirements ... so once he gets in range, he isn't backing up and trying to line up perfectly before the turn"; Dec 5-8 walk-ups ping-ponged -10, +14, -13 deg). 12: in the saved walk-up pictures 4.5 to 9 inches from the tub and 8 to 13.5 deg off, the tub never touched the frame edge (only nearer than 2 inches) and a puck inside was still read
 
 
+EDGE_HINT_MAX = 2            # a reading cut off by the picture's edge is only a hint (owner, 2026-12-10, run 144: three pivots went by edge-touching reads at 10 to 13 inches, two of them where no tub was, one away from the real tub; a merged band at the edge read 3 in for a tub 9 in out and backed him 12 in, after which he lost it): at most this many times in a row he answers it with a small turn or a look instead of a pivot, a walk or a back-up, then the usual rules apply
+EDGE_HINT_MAX_DEG = 10.0     # the largest turn answering an edge-cut reading
+EDGE_HINT_MIN_DEG = 3.0      # a bearing inside this is just looked at again
+
+
 @dataclass
 class Action:
     kind: str                 # "scan" | "pivot" | "nudge" | "forward" | "back" | "look" (no move: take the next picture) | "shoot" | "give_up"
@@ -84,6 +89,7 @@ class LineupState:
     hint_closer: bool = False        # the turn toward the carried tub was just made: a tub still not in view next gets one step closer and another look before the normal search (HINT_CLOSER_IN)
     dead_steps: int = 0              # small steps forward taken for the loss that is going on, after the looks in place (DEAD_AHEAD_STEPS)
     relooks: int = 0                 # pictures taken in place for the loss that is going on (RELOOK_MAX)
+    edge_hints: int = 0              # edge-cut readings answered with a hint move in a row (EDGE_HINT_MAX); a reading that is not cut by the edge starts it over
     backed: bool = False             # he just backed up: the tub must be squared up again (a back-up drifts him sideways) before he walks forward (owner, 2026-11-25)
     log: list = field(default_factory=list)
 
@@ -195,6 +201,13 @@ def next_action(reading, st: LineupState, target_in: float | None = None, dist_t
     d, b = float(reading.claw_in), float(reading.bearing_deg) + AIM_OFFSET_DEG          # b: the bearing error, how far he is from facing the aim point
     if st.corrections >= MAX_CORRECTIONS:
         return Action("give_up", 0.0, "could_not_align")
+    if not getattr(reading, "touches_edge", False):
+        st.edge_hints = 0
+    elif st.edge_hints < EDGE_HINT_MAX:
+        st.edge_hints += 1                                                             # not an alignment attempt (no bump): it only gets the tub off the edge, or a second picture
+        if abs(b) > EDGE_HINT_MIN_DEG:
+            return Action("nudge", max(-EDGE_HINT_MAX_DEG, min(EDGE_HINT_MAX_DEG, b)), f"the tub is cut off by the picture's edge ({d:.1f} in, {b:+.0f} deg): a small turn toward it, then look again")
+        return Action("look", 0.0, f"the tub is cut off by the picture's edge ({d:.1f} in): look again before moving")
     if d < BUFFER_IN + CLOSE_MARGIN_IN:
         if st.cap is not None and st.corrections >= st.cap:
             st.reset()                                                                 # backing out of the buffer is never refused: it is the one reset

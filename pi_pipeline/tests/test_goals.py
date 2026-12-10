@@ -314,6 +314,11 @@ def test_every_diagnosis_knob_exists_and_every_free_knob_is_named_by_some_outcom
 
 # ------------------------------------------------------------------------------------------------- search moves and the claw look
 
+def ahead(nearest, turn="left", **kw):
+    """A wall look that asks for a turn away (two column groups, two of three looks): the fields `goals.walls.wall_seen` fills."""
+    return bc.WallSeen(nearest, turn, kw.pop("state", "near" if nearest <= 12.0 else "far"), kw.pop("confirmed", True), kw.pop("near_groups", 3), kw.pop("ahead_votes", 2), **kw)
+
+
 def reading(d, b):
     from pi_pipeline.vision.ball_finder import BallReading
     return BallReading(120, 110, 400, 20, 20, 20.0, float(d), float(b), False)
@@ -885,10 +890,9 @@ def test_wall_encounters_are_scored_from_the_events():
     codes = [o.code for o in score_encounters(ev)]
     assert codes == ["turned_early", "turned_but_hit", "bumped"]                             # 20 in was more careful than needed; the two touches 1 s apart are one bump
     assert score_encounters([{"t": 0.0, "kind": "steer", "nearest_in": 9.0}])[0].code == "turned_away"
-    ch = [{"t": 0.0, "kind": "steer", "nearest_in": 10.0, "source": "chase"}, {"t": 20.0, "kind": "hit", "source": "chase"}, {"t": 40.0, "kind": "left_ball", "source": "chase"}]
+    ch = [{"t": 0.0, "kind": "steer", "nearest_in": 10.0, "source": "chase"}, {"t": 20.0, "kind": "hit", "source": "chase"}]
     out = score_encounters(ch)
-    assert [o.code for o in out] == ["chase_turned_away", "chase_bumped", "chase_left_ball"] and all(set(o.stages) == {"chase"} for o in out)
-    assert not score_encounters(ch)[2].success and score_encounters(ch)[2].score < 0.5         # leaving a ball is a miss that votes for going closer
+    assert [o.code for o in out] == ["chase_turned_away", "chase_bumped"] and all(set(o.stages) == {"explore"} for o in out)      # the source label stays; every wall outcome is scored in the one stage
 
 
 def test_the_exploration_tally_keeps_timed_wall_events_for_the_walls_goal():
@@ -926,38 +930,27 @@ def test_the_walls_goal_learns_from_encounters_and_puts_its_values_into_the_code
 import math  # noqa: E402
 
 
-def test_while_chasing_walls_come_first(monkeypatch):
-    monkeypatch.setattr(bc, "WALL_THREE_POINT", False)                                     # the plain wall turn is what this checks
-    bc.CHASE_WALL_IN = 10.0
+def test_while_chasing_walls_come_first():
+    """The chase turns away by the one global rule set (behavior/wall_rules.py): the plain global turn, no cap of its own, no 3-point turn."""
+    from pi_pipeline.behavior.driver import BehaviorDriver
     p = bc.ChasePlanner()
     a = p.decide(reading(20, 0), bc.WallSeen(40.0, "left"))
     assert a.kind == "walk"
-    a = p.decide(reading(20, 0), bc.WallSeen(8.0, "left"))                                  # he is within 10 in of a wall: turn away
-    assert a.kind == "wall_turn" and a.degrees < 0
-    q = bc.ChasePlanner()
-    assert q.decide(reading(10, 0), bc.WallSeen(14.0, "right", 14.0)).kind == "look"         # the ball is 4 in from the wall behind it: look again first
-    monkeypatch.setattr(bc, "WALL_SIDESTEP_TRIES", 0)                                        # with no sidesteps allowed (the old behaviour) ...
-    assert q.decide(reading(10, 0), bc.WallSeen(14.0, "right", 14.0)).kind == "give_up"     # ... then leave it
+    a = p.decide(reading(20, 0), ahead(8.0, "left"))                                          # a wall ahead: turn away, as far as the global turn says
+    assert a.kind == "wall_turn" and abs(a.degrees + math.degrees(BehaviorDriver.WALL_TURN_RAD)) < 1e-6
     side = bc.ChasePlanner()
     for _ in range(3):
-        assert side.decide(reading(20, 0), bc.WallSeen(14.0, "right", None)).kind == "walk"  # a side wall at 14 in is not "behind the ball": walk on (the walk is capped by the loop)
+        assert side.decide(reading(20, 0), bc.WallSeen(14.0, "right")).kind == "walk"        # a look that asks for nothing: walk on (the loop caps the walk)
 
 
-def test_a_walk_is_cut_short_before_a_wall_and_a_ball_by_the_wall_ends_the_attempt_uncounted(monkeypatch):
-    monkeypatch.setattr(bc, "WALL_SIDESTEP_TRIES", 0)
-    bc.CHASE_WALL_IN, bc.LOST_LOOKS = 10.0, 1
+def test_a_walk_is_cut_short_before_a_wall(monkeypatch):
+    bc.LOST_LOOKS = 1
     robot, trace = ClawRobot(), []
     cam = FakeCamera([picture([disc(120, 90, 6)])])                                          # the ball far ahead (about 27 in)
     bc.run_chase(robot, cam, lambda: False, max_steps=1, sleep=lambda s: None, say=lambda m: None, trace=trace,
-                 wall_check=lambda jpeg, ball: bc.WallSeen(13.0, "left"))
+                 wall_check=lambda jpeg, ball: bc.WallSeen(15.0, "left"))
     walks = [m for m in robot.moves if m[0] == "walk"]
-    assert walks and walks[0][1] <= 1.0 + 3.0 / 4.2 + 0.05                                      # only 3 in of room before the 10 in limit
-    robot, trace = ClawRobot(), []
-    out = bc.run_chase(robot, FakeCamera([picture([disc(120, 110, 12)])]), lambda: False, max_steps=5, sleep=lambda s: None, say=lambda m: None, trace=trace,
-                       wall_check=lambda jpeg, ball: bc.WallSeen(ball.distance_in + 3.0, "left", ball.distance_in + 3.0))
-    assert out == "ball_by_wall" and not any(m[0] == "walk" for m in robot.moves)
-    o = ball_punt.BallPunt().score(_res("ball_by_wall", trace), S)
-    assert o.code == "ball_by_wall" and o.score is None                                       # not counted against the punt
+    assert walks and walks[0][1] <= 1.0 + 3.0 / 4.2 + 0.05                                      # only 3 in of room before the global WALL_STOP_IN (12 in)
 
 
 def test_the_chase_wall_check_needs_walls_first_and_any_calibration(tmp_path, monkeypatch):
@@ -1062,32 +1055,13 @@ def test_a_bump_while_chasing_stops_the_walk_and_is_recorded_for_the_walls_goal(
 import numpy as np  # noqa: E402
 
 
-def test_the_chase_wall_distance_settles_between_bumps_and_left_balls_in_a_made_up_world():
-    """A made-up world: closer than 7 in to a wall he often bumps (the turn needs room); farther than 7 in he more and more often leaves balls that were reachable.
-    Bumps push chase_wall_in out, left balls pull it in: it must settle near 7, from either side."""
+def test_chase_encounters_judge_the_shared_wall_knobs(tmp_path):
+    """The chase meets walls by the global rules, so its bumps point at the shared knobs (no chase-only distance any more) and are scored in the one stage."""
     from pi_pipeline.goals import walls
-    knobs = [Knob("chase_wall_in", "float", lo=4.0, hi=24.0, step=1.0)]
-    finals = []
-    rng = random.Random(3)
-    for start in (4.0, 14.0):
-        for _ in range(150):
-            j = Judge(knobs, walls.DIAGNOSIS, rng=rng, stage_of=walls.STAGE_OF)
-            base = {"chase_wall_in": start}
-            j.begin_session(base)
-            for n in range(1, 41):
-                v = j.settings(base)["chase_wall_in"]
-                r = rng.random()
-                if v < 7.0 and r < 0.15 * (7.0 - v) + 0.1:
-                    ev = [{"t": 0.0, "kind": "hit", "source": "chase"}]
-                elif v > 7.0 and r < 0.1 * (v - 7.0) + 0.05:
-                    ev = [{"t": 0.0, "kind": "left_ball", "source": "chase"}]
-                else:
-                    ev = [{"t": 0.0, "kind": "steer", "nearest_in": v, "source": "chase"}]
-                o = walls.score_encounters(ev)[0]
-                j.update(n, o, {"chase_wall_in": v})
-            finals.append(j.best("chase_wall_in", start))
-    near = sum(abs(f - 7.0) <= 1.01 for f in finals) / len(finals)
-    assert near >= 0.7, near
+    assert "chase_wall_in" not in walls.KNOB_INFO and "chase_wall_in" not in walls.DISTANCE_KNOBS
+    assert walls.DIAGNOSIS["chase_bumped"] == [("wall_turn_in", +1)] and ("wall_turn_deg", +1) in walls.DIAGNOSIS["chase_turned_but_hit"]
+    out = walls.score_encounters([{"t": 0.0, "kind": "hit", "source": "chase"}])
+    assert out[0].code == "chase_bumped" and set(out[0].stages) == {"explore"}
 
 
 def test_after_a_new_wall_calibration_the_settings_carry_over_to_the_same_real_distance():
@@ -1095,9 +1069,9 @@ def test_after_a_new_wall_calibration_the_settings_carry_over_to_the_same_real_d
     from pi_pipeline.vision.wall_distance import IN_TO_CM
     old = [[0.30, 100.0], [0.60, 50.0], [0.90, 20.0]]
     new = [[0.30, 120.0], [0.60, 60.0], [0.90, 24.0]]                                          # the new calibration reads 20% farther for the same picture rows
-    out = translate({"chase_wall_in": 50.0 / IN_TO_CM, "wall_turn_in": 20.0 / IN_TO_CM, "wall_turn_deg": 50.0}, old, new)
-    assert abs(out["chase_wall_in"] - 60.0 / IN_TO_CM) < 0.15 and abs(out["wall_turn_in"] - 24.0 / IN_TO_CM) < 0.15 and out["wall_turn_deg"] == 50.0
-    assert translate({"chase_wall_in": 8.0}, old, old) == {"chase_wall_in": 8.0} and translate({"chase_wall_in": 8.0}, None, new) == {"chase_wall_in": 8.0}
+    out = translate({"wall_stop_in": 50.0 / IN_TO_CM, "wall_turn_in": 20.0 / IN_TO_CM, "wall_turn_deg": 50.0}, old, new)
+    assert abs(out["wall_stop_in"] - 60.0 / IN_TO_CM) < 0.15 and abs(out["wall_turn_in"] - 24.0 / IN_TO_CM) < 0.15 and out["wall_turn_deg"] == 50.0
+    assert translate({"wall_stop_in": 8.0}, old, old) == {"wall_stop_in": 8.0} and translate({"wall_stop_in": 8.0}, None, new) == {"wall_stop_in": 8.0}
 
 
 def test_a_new_calibration_starts_fresh_records_from_his_old_settings_carried_over(monkeypatch):
@@ -1105,26 +1079,26 @@ def test_a_new_calibration_starts_fresh_records_from_his_old_settings_carried_ov
     from pi_pipeline.behavior.driver import BehaviorDriver
     from pi_pipeline.goals import standing, walls
     from pi_pipeline.vision import wall_distance
-    keep = (BehaviorDriver.WALL_STOP_IN, BehaviorDriver.WALL_TURN_RAD, BehaviorDriver.LEG_MARGIN_IN, explore_session.NEAR_LOOK_IN, wall_distance.TURN_IN, bc.CHASE_WALL_IN)
+    keep = (BehaviorDriver.WALL_STOP_IN, BehaviorDriver.WALL_TURN_RAD, BehaviorDriver.LEG_MARGIN_IN, explore_session.NEAR_LOOK_IN, wall_distance.TURN_IN)
     try:
         old_pts, new_pts = [[0.3, 100.0], [0.6, 50.0], [0.9, 20.0]], [[0.3, 120.0], [0.6, 60.0], [0.9, 24.0]]
         cond_old = {"attachment": "arm", "floor": "hardwood", "hw": "h", "wallcal": "2026-10-25T10:00:00"}
         cond_new = dict(cond_old, wallcal="2026-11-02T10:00:00")
         monkeypatch.setattr(walls, "calibration_info", lambda: (wall_distance.Calibration([tuple(p) for p in old_pts]), "2026-10-25 10:00:00"))
         standing.apply("walls", conditions=cond_old)
-        s0 = State()                                                                           # under the old calibration he learned to keep 12 in while chasing
+        s0 = State()                                                                           # under the old calibration he learned to act on a single look at 12 in
         rec_old = s0.for_goal("walls", "attachment=arm|floor=hardwood|hw=h|wallcal=2026-10-25T10:00:00")
-        rec_old["values"]["chase_wall_in"] = {"12.0": {"v": 12.0, "n": 6, "hits": 6, "sum": 6.0, "down": 0, "up": 0, "last": 6, "recent": [1] * 6}}
+        rec_old["values"]["wall_stop_in"] = {"12.0": {"v": 12.0, "n": 6, "hits": 6, "sum": 6.0, "down": 0, "up": 0, "last": 6, "recent": [1] * 6}}
         rec_old["count"] = 6
         s0.save()
         monkeypatch.setattr(walls, "calibration_info", lambda: (wall_distance.Calibration([tuple(p) for p in new_pts]), "2026-11-02 10:00:00"))
         used = standing.apply("walls", conditions=cond_new)
         rec = State().data["walls"]["attachment=arm|floor=hardwood|hw=h|wallcal=2026-11-02T10:00:00"]
-        assert abs(used["chase_wall_in"] - 14.4) < 0.3 and rec["started_from"].endswith("wallcal=2026-10-25T10:00:00")   # the same picture row, in the new inches
-        assert not any(r["n"] for r in rec["values"].get("chase_wall_in", {}).values())                                   # fresh records
+        assert abs(used["wall_stop_in"] - 14.4) < 0.3 and rec["started_from"].endswith("wallcal=2026-10-25T10:00:00")   # the same picture row, in the new inches
+        assert not any(r["n"] for r in rec["values"].get("wall_stop_in", {}).values())                                   # fresh records
         assert rec["wallcal_points"] == new_pts
     finally:
-        (BehaviorDriver.WALL_STOP_IN, BehaviorDriver.WALL_TURN_RAD, BehaviorDriver.LEG_MARGIN_IN, explore_session.NEAR_LOOK_IN, wall_distance.TURN_IN, bc.CHASE_WALL_IN) = keep
+        (BehaviorDriver.WALL_STOP_IN, BehaviorDriver.WALL_TURN_RAD, BehaviorDriver.LEG_MARGIN_IN, explore_session.NEAR_LOOK_IN, wall_distance.TURN_IN) = keep
 
 
 def test_every_free_walls_knob_is_named_by_some_outcome():
@@ -1133,7 +1107,7 @@ def test_every_free_walls_knob_is_named_by_some_outcome():
     named = {n for items in walls.DIAGNOSIS.values() for n, _d in items}
     assert all(n in knobs for n in named)
     assert not [n for n, k in knobs.items() if k.control == "free" and n not in named]
-    assert knobs["chase_wall_in"].lo == 4.0 and knobs["chase_wall_in"].control == "free"
+    assert "chase_wall_in" not in knobs
 
 
 # ------------------------------------------------------------------------------------------------- bug sweep (2026-10-31)
@@ -1174,12 +1148,13 @@ def test_a_start_from_his_best_elsewhere_survives_a_short_first_session():
     assert j.begin_session(BASE)["a"] == 2.0                                # not back to your 3.0
 
 
-def test_walls_that_keep_turning_him_away_from_the_ball_end_the_attempt_uncounted(monkeypatch):
-    monkeypatch.setattr(bc, "WALL_THREE_POINT", False)
-    bc.CHASE_WALL_IN = 10.0
+def test_walls_that_keep_turning_him_away_from_the_ball_give_the_hit_sequence():
+    from pi_pipeline.behavior import wall_rules
     p = bc.ChasePlanner()
-    kinds = [p.decide(reading(20, 0), bc.WallSeen(8.0, "left", None)).kind for _ in range(bc.WALL_TURNS_GIVE_UP)]
-    assert kinds == ["wall_turn"] * (bc.WALL_TURNS_GIVE_UP - 1) + ["give_up"]
+    acts = [p.decide(reading(20, 0), ahead(14.0, "left")) for _ in range(wall_rules.REPEAT_N)]
+    assert [a.kind for a in acts] == ["wall_turn"] * (wall_rules.REPEAT_N - 1) + ["hit"]      # the same wall, the same distance, turned away from REPEAT_N times: the global hit sequence
+    hit = acts[-1]
+    assert hit.seconds == wall_rules.HIT_BACK_S and abs(hit.degrees + math.degrees(wall_rules.HIT_TURN_RAD)) < 1e-6 and p.back_s == wall_rules.HIT_BACK_S
 
 
 def test_after_a_bump_he_backs_off_and_the_walk_gives_no_pace_sample(tmp_path):
@@ -1194,7 +1169,7 @@ def test_after_a_bump_he_backs_off_and_the_walk_gives_no_pace_sample(tmp_path):
     book = PaceBook("k", str(tmp_path / "p.json"))
     robot, trace = Bot(), []
     bc.run_chase(robot, FakeCamera([picture([disc(120, 90, 6)]), picture([disc(120, 110, 25)])]), lambda: False, max_steps=2, sleep=lambda s: None, say=lambda m: None, trace=trace, pace=book)
-    assert [m[0] for m in robot.moves][:2] == ["walk", "back"] and not book.log
+    assert [m[0] for m in robot.moves][:3] == ["walk", "back", "turn"] and not book.log          # a bump runs the global hit sequence: back up, turn around
 
 
 def test_no_picture_after_the_punt_is_not_counted_as_a_hit():
@@ -1218,13 +1193,21 @@ def test_a_ball_found_by_a_claw_look_scores_the_search_and_an_after_punt_look_is
     assert ball_punt.BallPunt().score(_res("punted", tr), S).numbers["found_by"] == "straight look"
 
 
-def test_the_wall_reading_says_what_lies_right_beside_the_ball(monkeypatch):
+def test_the_wall_reading_carries_the_fields_the_global_rules_read(monkeypatch):
+    from pi_pipeline.behavior import wall_rules
     from pi_pipeline.goals import walls
     from pi_pipeline.vision import wall_distance as wd
-    monkeypatch.setattr(wd, "estimate", lambda img, cal: wd.WallEstimate(20.0, [90.0, 30.0, 20.0, None, 60.0], False, "left", "x"))
+    monkeypatch.setattr(wd, "estimate", lambda img, cal: wd.WallEstimate(20.0, [60.0, 100.0, 30.0, 55.0, 100.0], False, "right", "x"))
     monkeypatch.setattr("pi_pipeline.vision.embedder.to_image", lambda j: j)
-    seen = walls.wall_seen(b"jpeg", reading(8, 0), object())                                    # the ball in the middle column group
-    assert seen.near_ball_in == round(30.0 / wd.IN_TO_CM, 1) and seen.nearest_in == round(30.0 / wd.IN_TO_CM, 1)
+    mem = {}
+    first = walls.wall_seen(b"jpeg", reading(8, 0), object(), mem)                            # the ball in the middle column group: its columns are left out
+    assert first.nearest_in == round(55.0 / wd.IN_TO_CM, 1) and first.near_groups == 2 and first.ahead_votes == 1 and first.state == "far" and not first.confirmed
+    second = walls.wall_seen(b"jpeg", reading(8, 0), object(), mem)
+    assert second.ahead_votes == 2 and wall_rules.reaction(second, None) == "ahead"              # two of three looks vote: a wall is ahead
+    assert wall_rules.reaction(second, 11.0) is None and wall_rules.reaction(second, 20.0) == "ahead"      # a ball within 12 in: no turn away
+    monkeypatch.setattr(wd, "estimate", lambda img, cal: wd.WallEstimate(0.0, [0.0] * 5, True, "left", "blocked"))
+    blocked = walls.wall_seen(b"jpeg", reading(8, 0), object(), mem)
+    assert blocked.state == "blocked" and wall_rules.reaction(blocked, 5.0) == "blocked"        # blocked still acts with the ball close
 
 
 def test_your_wall_values_stay_yours_after_he_applies_learned_ones():
@@ -1650,24 +1633,15 @@ def test_the_pose_check_says_when_the_board_gave_no_pose(monkeypatch):
     assert bc._stand_if_lying(lk) is False and lk.sent                       # unreadable: he is stood up to be safe, and the caller learns the board said nothing
 
 
-def test_a_wall_reading_that_would_hide_the_ball_or_never_changes_is_not_believed():
-    from pi_pipeline.vision.ball_finder import BallReading
-    ball = BallReading(100.0, 120.0, 400, 22, 22, 22.0, 36.0, -20.0, False)
+def test_a_wall_reading_that_never_changes_is_not_believed():
     wall = bc.WallSeen(8.0, "left")
-    got, why = bc.vet_wall(wall, ball, {})
-    assert got.nearest_in is None and "hide the ball" in why                       # the wall is nearer than a ball seen almost straight on
-    side_ball = BallReading(100.0, 120.0, 400, 22, 22, 22.0, 11.0, 45.0, False)
-    assert bc.vet_wall(wall, side_ball, {})[0].nearest_in is None                     # the 2026-11-01 fall: a ball at +45 deg, 11 in, and a "wall" at 8 in
-    near_ball = BallReading(100.0, 120.0, 400, 22, 22, 22.0, 6.0, -20.0, False)
-    got, why = bc.vet_wall(wall, near_ball, {})
-    assert got.nearest_in == 8.0 and not why                                       # the ball is nearer than the wall: the wall is believed
     st = {}
     for _ in range(2):
-        got, why = bc.vet_wall(wall, None, st)
+        got, why = bc.vet_wall(wall, st)
         assert got.nearest_in == 8.0
-    got, why = bc.vet_wall(wall, None, st)
+    got, why = bc.vet_wall(wall, st)
     assert got.nearest_in is None and "3 looks" in why                             # 8 in three looks in a row: not believed
-    got, why = bc.vet_wall(bc.WallSeen(20.0, "left"), None, st)
+    got, why = bc.vet_wall(bc.WallSeen(20.0, "left"), st)
     assert got.nearest_in == 20.0 and st["stuck"] == 0
 
 
@@ -1718,15 +1692,10 @@ def test_a_ball_gone_after_a_small_step_means_he_pushed_it_so_he_looks_around():
     assert pl3.decide(None).kind == "look"
 
 
-def test_the_three_point_turn_can_be_switched_off_and_backs_then_goes_forward(monkeypatch):
-    monkeypatch.setattr(bc, "WALL_THREE_POINT", False)
+def test_the_three_point_turn_backs_then_goes_forward(monkeypatch):
     pl = bc.ChasePlanner()
-    assert pl._wall_turn(bc.WallSeen(8.0, "left"), "x").kind == "wall_turn"                    # off: a plain turn
-    monkeypatch.setattr(bc, "WALL_THREE_POINT", True)
-    a = pl._wall_turn(bc.WallSeen(8.0, "left"), "x")
+    a = pl._three_point("three_point", -30.0, "x")
     assert a.kind == "three_point" and a.degrees < 0 and a.seconds == bc.THREE_POINT_BACK_S and pl.back_s == bc.THREE_POINT_BACK_S
-    pl.back_s = bc.BACK_BUDGET_S
-    assert pl._wall_turn(bc.WallSeen(8.0, "left"), "x").kind == "wall_turn"                    # no room left to back up: a plain turn
     monkeypatch.setattr(bc, "SEARCH_THREE_POINT", True)
     pl2 = bc.ChasePlanner()
     pl2.claw_ok = False
@@ -1763,10 +1732,12 @@ def test_an_align_turn_that_overshoots_backs_up_and_lines_up_again():
 def test_with_the_ball_within_12_in_a_wall_never_turns_him_away():
     from pi_pipeline.vision.ball_finder import BallReading
     pl = bc.ChasePlanner()
-    a = pl.decide(BallReading(100.0, 120.0, 400, 22, 22, 22.0, 11.0, 30.0, False), bc.WallSeen(10.0, "left"))
-    assert a.kind not in ("wall_turn", "three_point")                                        # a ball 11 in away: lining up goes on
-    far = bc.ChasePlanner().decide(BallReading(100.0, 120.0, 400, 22, 22, 22.0, 20.0, 0.0, False), bc.WallSeen(10.0, "left"))
-    assert far.kind in ("wall_turn", "three_point")                                          # a ball 20 in away beyond a wall 10 in ahead: walls first, as before
+    a = pl.decide(BallReading(100.0, 120.0, 400, 22, 22, 22.0, 12.0, 30.0, False), ahead(10.0, "left"))
+    assert a.kind != "wall_turn"                                                             # a ball 12 in away: lining up goes on
+    far = bc.ChasePlanner().decide(BallReading(100.0, 120.0, 400, 22, 22, 22.0, 20.0, 0.0, False), ahead(10.0, "left"))
+    assert far.kind == "wall_turn"                                                           # a ball 20 in away beyond a wall 10 in ahead: walls first
+    blocked = bc.ChasePlanner().decide(BallReading(100.0, 120.0, 400, 22, 22, 22.0, 8.0, 0.0, False), ahead(0.0, "left", state="blocked", near_groups=5))
+    assert blocked.kind == "wall_turn"                                                       # a blocked wall still acts with the ball close
 
 
 def test_the_claw_look_from_the_attention_pose_raises_the_claw_first_and_lowers_it_last(monkeypatch):
@@ -1778,41 +1749,21 @@ def test_the_claw_look_from_the_attention_pose_raises_the_claw_first_and_lowers_
     assert [m for m in robot.moves if m[0] == "claw"] == [("claw", 0, bc.CLAW_LIFT_DEG), ("claw", 35, bc.CLAW_LIFT_DEG), ("claw", -35, bc.CLAW_LIFT_DEG), ("claw", 0, bc.CLAW_LIFT_DEG), ("claw", 0, 0)]
 
 
-def test_a_ball_against_a_wall_gets_a_sidestep_toward_the_room_then_the_other_side_then_he_leaves_it(monkeypatch):
-    assert bc.WALL_SIDESTEP_BALL_IN >= 10.0
-    """Owner, 2026-11-02: push the ball away from the wall and punt it again, do not leave it. A punch straight into a wall comes straight back; from the side it banks away."""
-    monkeypatch.setattr(bc, "CHASE_WALL_IN", 10.0)
-    p = bc.ChasePlanner(); w = bc.WallSeen(14.0, "right", 14.0)
-    assert p.decide(reading(10, 0), w).kind == "look"                                        # first a second look (a false wall reading is common)
-    a = p.decide(reading(10, 0), w)
-    assert a.kind == "sidestep" and a.degrees == bc.WALL_SIDESTEP_DEG and abs(a.seconds - bc.WALL_SIDESTEP_IN / p._walk_pace()) < 1e-6      # toward the side with more room: right
-    p.decide(reading(10, 0), w); b = p.decide(reading(10, 0), w)
-    assert b.kind == "sidestep" and b.degrees == -bc.WALL_SIDESTEP_DEG                                       # the second try goes the other way
-    p.decide(reading(10, 0), w); p.decide(reading(10, 0), w)
-    kinds = [p.decide(reading(10, 0), w).kind for _ in range(2)]
-    assert kinds[-1] == "give_up" and p.sidesteps == bc.WALL_SIDESTEP_TRIES                  # three tries, then he leaves it
-
-
-def test_the_chase_carries_a_sidestep_out_as_a_turn_and_a_step():
+def test_the_chase_carries_the_parallel_pivot_out_as_a_turn_and_a_walk():
     robot = ClawRobot(); said = []
-    bc.run_chase(robot, FakeCamera([picture([disc(120, 110, 12)])]), lambda: False, max_steps=4, sleep=lambda s: None, say=said.append,
-                 wall_check=lambda jpeg, ball: bc.WallSeen(ball.distance_in + 3.0, "right", ball.distance_in + 3.0))
+    bc.run_chase(robot, FakeCamera([picture([disc(120, 110, 12)])]), lambda: False, max_steps=2, sleep=lambda s: None, say=said.append,
+                 wall_check=lambda jpeg, ball: ahead(10.0, "right", parallel="left"))
     mv = [m for m in robot.moves if m[0] in ("turn", "walk")]
-    assert mv[0][0] == "turn" and mv[0][1] > 0 and mv[1][0] == "walk"                                                  # right 40, the step; then the normal chase turns to the ball
-    assert any("step" in m and "from the side" in m for m in said)
+    assert mv[0][0] == "turn" and mv[0][1] == 90 and mv[1][0] == "walk"                                         # the wall on his left: pivot 90 right, then walk about 12 in
 
 
-def test_a_sidestep_ends_facing_the_ball_again_so_it_stays_in_the_cameras_view():
-    """2026-11-02 sim: after a turn and a step the ball was 65 deg off and out of the picture (about 47 deg either way), so he searched. The closing turn is computed from where the ball is."""
-    import math
-    p = bc.ChasePlanner(); w = bc.WallSeen(14.0, "right", 14.0)
-    p.decide(reading(10, 0), w); a = p.decide(reading(10, 0), w)
-    assert a.kind == "sidestep" and a.degrees > 0 and a.degrees2 < 0                         # turned right to step, then back to the left toward the ball
-    th = math.radians(a.degrees); step = a.seconds * p._walk_pace()
-    px, py = step * math.sin(th), step * math.cos(th)
-    facing = a.degrees + a.degrees2                                                          # the heading after both turns, from straight ahead
-    toward = math.degrees(math.atan2(0.0 - px, 10.0 - py))                                   # the ball is straight ahead at 10 in
-    assert abs(facing - toward) < 1.0
+def test_the_chase_carries_the_hit_sequence_out_as_a_back_up_and_a_turn(monkeypatch):
+    from pi_pipeline.behavior import wall_rules
+    robot = ClawRobot()
+    bc.run_chase(robot, FakeCamera([picture([disc(120, 90, 6)])]), lambda: False, max_steps=wall_rules.REPEAT_N, sleep=lambda s: None, say=lambda m: None,
+                 wall_check=lambda jpeg, ball: ahead(14.0, "left"))
+    kinds = [m[0] for m in robot.moves if m[0] in ("turn", "back")]
+    assert kinds[-2:] == ["back", "turn"] and ("back", round(wall_rules.HIT_BACK_S, 1)) in robot.moves
 
 
 def test_a_claw_look_is_metered_in_the_background_and_its_time_is_in_the_trace(monkeypatch):

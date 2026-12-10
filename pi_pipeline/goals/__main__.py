@@ -353,7 +353,7 @@ def main(argv=None) -> None:
             g = goals[gid]
             print(f"  {i}. {gid:12s} {g.title} ({g.kind})")
         if spec.ranks_above("walls", "ball_punt"):
-            print("walls rank above the punt: he never chases the ball closer to a wall than chase_wall_in")
+            print("walls rank above the punt: every mode turns away from walls by the same global rules (behavior/wall_rules.py)")
     elif a.cmd == "practise":
         from .practice import choose, score_goals
         for c in score_goals():

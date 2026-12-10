@@ -123,7 +123,8 @@ class World:
         if ball is not None:
             ang = cam - ball.bearing_deg
             behind = min(50.0, self._ray(self.x, self.y, ang) * math.cos(math.radians(ball.bearing_deg)) + self.rng.gauss(0, 0.8))
-        return bc.WallSeen(round(n, 1), turn, None if behind is None else round(behind, 1))
+        near = n <= 24.0                                     # the same fields as the real wall check (goals/walls.wall_seen), the sim's single look standing for the three-look vote
+        return bc.WallSeen(round(n, 1), turn, "near" if n <= 12.0 else "far", near, 5 if near else 0, 3 if near else 0)
 
     def rel(self):                                           # the ball in the camera frame: forward f, lateral l (+ right)
         cam = self.h + (self.pan if bc.CLAW_PAN_SIGN == "left" else -self.pan)

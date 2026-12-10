@@ -352,12 +352,12 @@ def test_the_parallel_switch_off_keeps_the_plain_turn_away(monkeypatch):
 def test_the_chase_pivots_90_and_walks_12_in_when_parallel():
     from pi_pipeline.behavior import ball_chase as bc
     p = bc.ChasePlanner()
-    a = p._wall_turn(bc.WallSeen(10.0, "right", None, "left"), "a wall 10 in ahead: turn away")
+    a = p.wall_action(bc.WallSeen(10.0, "right", "near", True, 3, 2, "left"), None, "a wall 10 in ahead: turn away")
     assert a.kind == "sidestep" and a.degrees == 90.0 and a.degrees2 == 0.0 and a.seconds > 0
     assert abs(a.seconds * p._walk_pace() - 12.0) < 1e-6
-    b = p._wall_turn(bc.WallSeen(10.0, "left", None, "right"), "x")
+    b = p.wall_action(bc.WallSeen(10.0, "left", "near", True, 3, 2, "right"), None, "x")
     assert b.kind == "sidestep" and b.degrees == -90.0
-    assert p._wall_turn(bc.WallSeen(10.0, "left"), "x").kind in ("wall_turn", "three_point")     # not parallel: the usual turn away
+    assert p.wall_action(bc.WallSeen(10.0, "left", "near", True, 3, 2), None, "x").kind == "wall_turn"     # not parallel: the usual turn away
 
 
 def test_walls_goal_reads_parallel_only_on_the_second_look_in_a_row(monkeypatch):

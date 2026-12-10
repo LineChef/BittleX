@@ -246,7 +246,7 @@ Run these over `g2ssh` from `~/bittleX`, with the voice service stopped (`g2stop
 - `python -m pi_pipeline.attachments floor-trim tile fl=-0.1`: save a trim measured on one floor
 - `python -m pi_pipeline.behavior.ball_chase --dry-run`: print what the chase would do
 - `python -m pi_pipeline.behavior.punt_test --distances 2 3 4 5`: one punch at each ball distance
-- `python -m pi_pipeline.behavior.wall_settings --set chase_wall_in 10`: your own wall settings
+- `python -m pi_pipeline.behavior.wall_settings --set wall_stop_in 12`: your own wall settings
 - `python -m pi_pipeline.voice.wake_log --days 7`: wake triggers, false ones, suggested confidence
 - `python -m pi_pipeline.power runtime test start`: a timed Pi battery-life test
 

@@ -7,15 +7,15 @@ An attempt is one wall encounter, in any activity. Exploration (the driver's wal
   turned_but_hit   turned away and still touched it within ENCOUNTER_S                      failure -> turn sooner and farther
   bumped           touched a wall with no turn away before it                               failure -> turn sooner, look sooner, stop walks shorter
 
-The ball chase (its wall check, and the policy walk's IMU contact signal):
+The ball chase (its wall check, and the policy walk's IMU contact signal) meets walls by the same global rules (`behavior/wall_rules.py`), so its encounters judge the same knobs; the
+outcome codes keep a "chase_" prefix so reports show where it happened:
 
-  chase_turned_away      turned away at chase_wall_in, no touch                             success
-  chase_left_ball        left a ball lying nearer the wall than chase_wall_in allows        a miss that votes for going closer (too careful)
-  chase_turned_but_hit   turned away and still touched it                                   failure -> keep farther
-  chase_bumped           walked into something with no turn away                            failure -> keep farther
+  chase_turned_away      turned away, no touch                                              success
+  chase_turned_but_hit   turned away and still touched it                                   failure -> turn sooner and farther
+  chase_bumped           walked into something with no turn away                            failure -> turn sooner
 
-Each knob is judged by the part it acts in (`STAGE_OF`): the exploration distances by exploration encounters, `chase_wall_in` by chase encounters, the turn by both. Bumps push
-the distances out, the "too careful" outcomes pull them in, so they settle where he turns in time without wasting room. `chase_wall_in` never goes below 4 in.
+Every wall outcome from any activity is scored in the one "explore" stage (`STAGE_OF`), so every knob is judged by all of them. Bumps push the distances out, the "too careful" outcome
+(exploring only) pulls them in, so they settle where he turns in time without wasting room.
 
 The wall reading is used as it is, calibrated or not: he learns the distances in the reading's own inches, so a consistent error cancels out. A new calibration is a new condition
 (its time is part of the conditions key): his records start fresh and his settings start from the old ones carried through both calibrations to the same picture rows
@@ -39,18 +39,16 @@ KNOB_INFO = {                  # name -> (step, control, label, unit)
     "wall_turn_deg": (10.0, "free", "turning away from walls by", "deg"),
     "leg_margin_in": (2.0, "free", "stopping my walks", "in from a wall"),
     "near_look_in": (3.0, "free", "looking fast once a wall is within", "in"),
-    "chase_wall_in": (1.0, "free", "keeping", "in from walls while chasing"),
 }
-DISTANCE_KNOBS = ("wall_turn_in", "wall_stop_in", "leg_margin_in", "near_look_in", "chase_wall_in")
-STAGE_OF = {"wall_turn_in": "explore", "wall_stop_in": "explore", "leg_margin_in": "explore", "near_look_in": "explore", "chase_wall_in": "chase"}      # wall_turn_deg: both
+DISTANCE_KNOBS = ("wall_turn_in", "wall_stop_in", "leg_margin_in", "near_look_in")
+STAGE_OF = {"wall_turn_in": "explore", "wall_stop_in": "explore", "leg_margin_in": "explore", "near_look_in": "explore", "wall_turn_deg": "explore"}      # every wall outcome, from any activity, is scored in the one stage
 
 DIAGNOSIS = {
     "turned_early": [("wall_turn_in", -1)],
     "turned_but_hit": [("wall_turn_in", +1), ("wall_turn_deg", +1), ("wall_stop_in", +1)],
     "bumped": [("wall_turn_in", +1), ("near_look_in", +1), ("wall_stop_in", +1), ("leg_margin_in", +1)],
-    "chase_left_ball": [("chase_wall_in", -1)],
-    "chase_turned_but_hit": [("chase_wall_in", +1), ("wall_turn_deg", +1)],
-    "chase_bumped": [("chase_wall_in", +1)],
+    "chase_turned_but_hit": [("wall_turn_deg", +1), ("wall_turn_in", +1)],       # the chase judges the shared knobs (owner, 2026-12-10: one global rule set)
+    "chase_bumped": [("wall_turn_in", +1)],
 }
 
 _NEAR = re.compile(r"\((\d+(?:\.\d+)?) in")
@@ -62,7 +60,7 @@ def events_from_trace(trace: list) -> list[dict]:
     for e in trace or []:
         if e.get("kind") != "wall":
             continue
-        kind = {"steer": "steer", "bump": "hit", "ball_by_wall": "left_ball"}.get(e.get("event"))
+        kind = {"steer": "steer", "bump": "hit"}.get(e.get("event"))
         if kind:
             out.append({"t": float(e.get("t", 0.0)), "kind": kind, "nearest_in": e.get("wall_in"), "source": "chase"})
     return out
@@ -81,7 +79,7 @@ def events_from_diag(rows: list) -> list[dict]:
 
 
 def _o(code: str, score: float, success: bool, text: str, source: str, nums: dict) -> Outcome:
-    return Outcome(code, score, success, text, nums, stages={"explore" if source == "explore" else "chase": score})
+    return Outcome(code, score, success, text, nums, stages={"explore": score})
 
 
 def score_encounters(events: list[dict]) -> list[Outcome]:
@@ -111,9 +109,6 @@ def score_encounters(events: list[dict]) -> list[Outcome]:
         for j, b in enumerate(bumps):
             if j not in used:
                 out.append(_o(pre + "bumped", 0.0, False, "I walked into a wall without turning away" + (" while chasing the ball" if pre else ""), source, {"source": source}))
-        for e in evs:
-            if e["kind"] == "left_ball":
-                out.append(_o("chase_left_ball", 0.4, False, "I left a ball lying by a wall: maybe more careful than I needed", source, {"source": source}))
     return out
 
 
@@ -152,21 +147,28 @@ def make_wall_check():
     cal, _when = calibration_info()
     if cal is None:
         return None
-    memory: dict = {}                                             # the side the last look read as "parallel", so two looks in a row can agree
+    memory: dict = {}                                             # the last looks' votes and state, so two looks in a row can agree (as `WallLog` does for the exploration)
     return lambda jpeg, ball: wall_seen(jpeg, ball, cal, memory)
 
 
 def wall_seen(jpeg: bytes, ball, cal, memory: dict | None = None):
-    """The nearest wall base ahead (inches) with the ball's own columns left out, and the side with more room. `parallel` is set when this look and the one before (kept in `memory`) both read
-    a wall along one side (`wall_distance.parallel_side`, the rule the exploration driver uses too)."""
+    """What the chase's wall check returns: the same fields as the exploration's `WallReading` (`state`, `confirmed`, `near_groups`, `ahead_votes`, `parallel`, the nearest wall base in inches
+    and the side with more room), computed from the same estimate and the same rules, with the ball's own columns left out (perception, not behavior: its base is not a wall). `memory` keeps
+    the newest three looks' votes, the last state and the last parallel side. What to DO about it is `behavior/wall_rules.py`."""
+    import time
     from ..behavior.ball_chase import WallSeen
     from ..vision.embedder import to_image
-    from ..vision.wall_distance import GROUPS, IN_TO_CM, estimate, parallel_side
+    from ..vision.wall_distance import AHEAD_GROUPS, GROUPS, IN_TO_CM, NEAR_IN, TURN_IN, estimate, parallel_side
     if not jpeg:
         return None
+    mem = memory if memory is not None else {}
     est = estimate(to_image(jpeg), cal)
+    now = time.monotonic()
+    prev_state = mem.get("state")
     if est.blocked:
-        return WallSeen(0.0, est.turn or "left")
+        votes = (mem.get("votes", []) + [True])[-3:]
+        mem.update(votes=votes, state="blocked", parallel=None)
+        return WallSeen(0.0, est.turn or "left", "blocked", prev_state in ("near", "blocked"), GROUPS, sum(votes), None, now)
     width = 240.0
     skip = set()
     if ball is not None:                                          # the ball sits on the floor too: its base must not read as a wall
@@ -177,20 +179,21 @@ def wall_seen(jpeg: bytes, ball, cal, memory: dict | None = None):
                 skip.add(g)
     cm = [None if (i in skip) else c for i, c in enumerate(est.group_cm)]
     seen = [c for c in cm if c is not None]
-    beside = sorted({g for b in skip for g in (b - 1, b + 1) if 0 <= g < GROUPS} - skip)             # the columns right beside the ball: is it lying against a wall?
-    near_ball = [cm[g] for g in beside if cm[g] is not None]
-    near_ball_in = round(min(near_ball) / IN_TO_CM, 1) if near_ball else None
+    near_groups = sum(1 for c in cm if c is not None and round(c / IN_TO_CM, 1) <= TURN_IN)
+    votes = (mem.get("votes", []) + [near_groups >= AHEAD_GROUPS])[-3:]
     par = parallel_side(cm)
-    par_confirmed = par if par is not None and memory is not None and memory.get("parallel") == par else None
-    if memory is not None:
-        memory["parallel"] = par
+    par_confirmed = par if par is not None and mem.get("parallel") == par else None
     if not seen:
-        return WallSeen(None, None, near_ball_in)
+        mem.update(votes=votes, state="clear", parallel=par)
+        return WallSeen(None, None, "clear", False, 0, sum(votes), None, now)
+    nearest = round(min(seen) / IN_TO_CM, 1)
+    state = "near" if nearest <= NEAR_IN else "far"
+    mem.update(votes=votes, state=state, parallel=par)
     half = GROUPS // 2
     left = [c if c is not None else 1e9 for c in cm[:half]]
     right = [c if c is not None else 1e9 for c in cm[half + 1:]]
     side = "left" if min(left) > min(right) else "right" if min(right) > min(left) else ("left" if sum(left) >= sum(right) else "right")
-    return WallSeen(round(min(seen) / IN_TO_CM, 1), side, near_ball_in, par_confirmed)
+    return WallSeen(nearest, side, state, state == "near" and prev_state in ("near", "blocked"), near_groups, sum(votes), par_confirmed, now)
 
 
 def _row_for_cm(points: list, cm: float) -> float | None:

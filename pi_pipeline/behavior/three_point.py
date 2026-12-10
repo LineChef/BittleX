@@ -5,7 +5,7 @@
 On the Pi with the voice service stopped, G2 on his feet on the floor, hands near, a clear foot behind him and room to turn. It reads the pack, stands him up if he is lying, then
 does the two halves one after the other and reports, from the IMU heading, how far each turned him and which way (+ = right) and, with the pack voltage, nothing else: it moves
 nothing it was not asked to. Use the numbers to check that `kbkL`/`kbkR` turn the body the way the 3-point turn assumes (back-left turns him left), then set
-ball_chase.WALL_THREE_POINT / SEARCH_THREE_POINT.
+ball_chase.SEARCH_THREE_POINT.
 """
 from __future__ import annotations
 

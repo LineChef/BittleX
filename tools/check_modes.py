@@ -17,6 +17,9 @@ only call it. This script fails when a mode builds its own.
     R12 a session end that does not wait for a running self-righting: a mode file that tears a session down (`warm_speech(`, the speech reload, or `approach.close()`) without calling
         `self_right.wait_until_done(` on an earlier line (2026-12-07: a goal's end closed the port and froze the service in the middle of a recovery), or a second wait (a mode reading `self_right._latest` / `self_right.latest()` itself)
     R7  a `MODE-SPECIFIC(...)` exception in the code that docs/specification/mode-exceptions.md does not list (the owner's explicit request, with the date)
+    R13 a second wall rule: a wall turn / stop / hit / repeat number defined in a mode file (the ball chase, the goals, any file but behavior/wall_rules.py) or a numeric HIT_* / repeat constant or a second
+        repeat history (`def _steer_repeats`, `WALL_STUCK_LOOKS`, `CHASE_WALL_*`, `WALL_SIDESTEP_*`, `WALL_THREE_POINT`, `NO_WALL_TURN_*`) in behavior/driver.py or behavior/ball_chase.py (owner, 2026-12-10: one global
+        wall rule set; the learned WALL_TURN_RAD / WALL_BLOCKED_RAD / WALL_STOP_IN / WALL_TURN_HOLD_S class attributes on BehaviorDriver are the one home of the values the walls goal learns, read by wall_rules)
   RATCHET (known today, listed in tools/mode_check_baseline.json; a NEW one is an error, fixing one means removing it from the baseline)
     R4  a mode file sends a stand / rest / attention command itself (send("kup" | "kbalance" | "kcalib" | "krest" | "d")) instead of calling the standard move
 
@@ -50,6 +53,10 @@ FLIP_COPY = re.compile(r"^\s*def\s+claw_jump\b|o90 0 0 ")
 SESSION_TEARDOWN = re.compile(r"\bwarm_speech\(|\bapproach\.close\(\)")             # a session's end: the speech engine reloads, the goal's parts are closed
 RECOVERY_WAIT = "self_right.wait_until_done("                                       # the one wait for a running self-righting (owner, 2026-12-07)
 RECOVERY_WAIT_COPY = re.compile(r"\bself_right\.(_latest\b|latest\(\))")                 # a mode that reads the running recovery's handle itself (its own wait loop)
+WALL_RULES_HOME = "behavior/wall_rules.py"                                         # the one wall rule set (owner, 2026-12-10): every mode reacts to a wall through it
+WALL_LEARNED_HOME = "behavior/driver.py"                                          # the learned wall values live on BehaviorDriver (walls goal / wall_settings write them there)
+WALL_NUM = re.compile(r"^\s*(CHASE_WALL\w*|WALL_(?:TURN|BLOCKED|STOP|FLOOR|STUCK|MIN_READING|SIDESTEP|GIVE_UP|TURNS_GIVE_UP|BALL_CONE|THREE_POINT)\w*|NO_WALL_TURN\w*|HIT_BACK_S|HIT_TURN_RAD|STEER_REPEAT_\w+|REPEAT_[NS]|REPEAT_IN)\s*(?::[^=]+)?=\s*(-?[0-9.]+|True|False)\b")
+WALL_COPY = re.compile(r"\bdef (_steer_repeats|wall_stuck_count|_wall_turn)\b|\bWALL_STUCK_LOOKS\b|\bCHASE_WALL_(IN|TURN_MAX_DEG)\b")
 TURN_SKILL = re.compile(r"\bopencat\.WALK_(LEFT|RIGHT)\b")
 LOOK_NAMES = re.compile(r"^\s*def\s+(run_claw_look|claw_scan|claw_look_sequence)\b", re.M)
 SEND_BODY = re.compile(r"""\b(?:send|_tx|_write_pose)\(\s*["'](kup|kbalance|kcalib|krest|d)["']""")
@@ -116,6 +123,12 @@ def violations() -> list[dict]:
                 add("R12", n, "a session end with no wait for a running self-righting before it: call self_right.wait_until_done(...) first (every session end, behavior/self_right.py)", True)
             if rel != FLIP_HOME and RECOVERY_WAIT_COPY.search(line) and not line.lstrip().startswith("#"):
                 add("R12", n, "a second wait for the self-righting: call self_right.wait_until_done(...) (the one wait every session end uses)", True)
+            if rel != WALL_RULES_HOME and not line.lstrip().startswith("#"):
+                m = WALL_NUM.match(line)
+                if m and not (rel == WALL_LEARNED_HOME and m.group(1) in ("WALL_TURN_RAD", "WALL_BLOCKED_RAD", "WALL_STOP_IN", "WALL_TURN_HOLD_S", "WALL_STALE_S")):
+                    add("R13", n, "a wall turn / stop / hit / repeat number defined outside behavior/wall_rules.py: every mode reacts to a wall through the one rule set", True)
+                elif rel in ("behavior/driver.py", "behavior/ball_chase.py") and WALL_COPY.search(line):
+                    add("R13", n, "a second copy of a wall rule (repeat history, stuck count, chase-only wall turn): call behavior/wall_rules.py", True)
             if rel not in LOOK_HOME and LOOK_NAMES.match(line):
                 add("R1", n, "a second claw look: every mode calls claw_survey.run_claw_look (the ball chase's sequence)", True)
             for m in FALL_NUM.finditer(line):

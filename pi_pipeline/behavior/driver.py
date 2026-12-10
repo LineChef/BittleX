@@ -35,7 +35,7 @@ from enum import Enum
 from ..personality.mood import IdleBias, Mood, MoodConfig, MoodModel
 from ..personality.traits import BehaviorParams
 from ..vision.feed import Frame
-from ..vision.wall_distance import AHEAD_GROUPS
+from . import wall_rules
 from .approach import ApproachConfig, ApproachTarget
 from .attentive import AttentiveConfig, AttentiveLook
 from .chirps import ChirpMood, Chirper
@@ -370,6 +370,8 @@ class BehaviorDriver:
         self._contact_seen = -1e9
         self._hit_until = 0.0                     # no new hit-a-wall reaction until the last one should be done
         self._steer_side, self._steer_t = None, -1e9      # the side and time of the last wall turn-away (a hit right after it keeps that side)
+        self._wall_state = wall_rules.WallReactionState("driver", clock=clock)        # the one wall rule set's memory: repeat history and the reaction log pair
+        self._wall_vet: dict = {}                 # the stuck-reading count (wall_rules.unbelieved)
         self._t_last_activity = clock()
         # transition tracking, for DIAG events
         self._prev_mode = self.mode.mode
@@ -540,8 +542,8 @@ class BehaviorDriver:
     STUCK_NEAREST_IN = 16.0      # two looks in a row this close and not moving closer or farther (within 2 in): stuck against it
     LEG_MARGIN_IN = 12.0         # the next leg is cut so that he stops this far from the nearest wall
     LEG_SPEED_IN_S = 3.5         # his walking speed for that sum (about 0.09 m/s)
-    HIT_BACK_S = 2.4             # how long he backs up
-    HIT_TURN_RAD = 2.6           # about 150 degrees: turn around toward the open side
+    HIT_BACK_S = wall_rules.HIT_BACK_S           # how long he backs up (the value lives in behavior/wall_rules.py, the one home)
+    HIT_TURN_RAD = wall_rules.HIT_TURN_RAD       # about 150 degrees: turn around toward the open side
     WALL_STALE_S = 8.0           # a wall look older than this is not acted on
     WALL_TURN_RAD = 0.9          # about 50 degrees away from a near wall
     WALL_BLOCKED_RAD = 1.4       # about 80 degrees when the wall fills the floor strip itself
@@ -583,25 +585,24 @@ class BehaviorDriver:
         w = i.wall
         if not self._wall_steer or w is None or now < self._wall_turn_until:
             return None
+        self._wall_state.log_after(w)             # the first look after a reaction: where the wall is now (wall_turns.jsonl)
         if self._wall_unbelieved(w):
             return None                           # the camera's "8 in, again" is not believed (the chase's rule); the IMU contact sequence still handles a real wall
         if w.t <= self._wall_seen_t or now - w.t > self.WALL_STALE_S:
             return None
-        blocked = w.state == "blocked"
-        parallel = getattr(w, "parallel", None)
-        if parallel is not None and not blocked:
-            return self._wall_parallel(now, w, parallel)
-        ahead = w.near_groups >= AHEAD_GROUPS and w.ahead_votes >= 2         # two of the five column groups of one picture read 24 in or closer on two of the newest three looks: a wall is ahead (a one-off glare reading is not)
-        very_near = w.nearest_in is not None and w.nearest_in <= self.WALL_STOP_IN
-        agree = w.near_groups >= AHEAD_GROUPS      # a close reading needs two column groups behind it (2026-11-18, tile: one group read 8 in off a grout line, 15 of 18 near looks, and cancelled the walk each time); the IMU contact still handles a real bump
-        if not (blocked or ahead or (very_near and agree) or (w.state == "near" and w.confirmed and agree)):
+        kind = wall_rules.reaction(w, None)         # the one rule set (no target distance here: the exploration has none)
+        if kind is None:
             return None
-        if self._steer_repeats(now, w.nearest_in):
-            return self._hit_wall(i, now, force=f"wall turned away from {self.STEER_REPEAT_N} times in {self.STEER_REPEAT_S:g} s and still {w.nearest_in if w.nearest_in is not None else 0:g} in ahead")
+        if kind == "parallel":
+            return self._wall_parallel(now, w, w.parallel)
+        blocked = kind == "blocked"
+        if self._wall_state.repeats(w.nearest_in, now):
+            return self._hit_wall(i, now, force=f"wall turned away from {wall_rules.REPEAT_N} times in {wall_rules.REPEAT_S:g} s and still {w.nearest_in if w.nearest_in is not None else 0:g} in ahead")
         self._wall_seen_t = w.t
         self._last_wall_reaction = now
         side = w.turn or "right"
-        rad = (self.WALL_BLOCKED_RAD if blocked else self.WALL_TURN_RAD) * (1.0 if side == "right" else -1.0)
+        rad = wall_rules.turn_rad(blocked) * (1.0 if side == "right" else -1.0)
+        self._wall_state.log_reaction("blocked" if blocked else "turn", math.degrees(abs(rad)), w.nearest_in, side, now=now)
         self._wall_turn_until = now + self.WALL_TURN_HOLD_S
         self._steer_side, self._steer_t = side, now
         why = f"wall {'blocked' if blocked else 'ahead'} ({w.nearest_in if w.nearest_in is not None else 0:g} in, {w.near_groups} groups): turn {side}"
@@ -628,44 +629,15 @@ class BehaviorDriver:
         rad = math.radians(PARALLEL_DEG) * (1.0 if away == "right" else -1.0)
         self._wall_turn_until = now + self.PARALLEL_TURN_HOLD_S + self.PARALLEL_WALK_S
         self._steer_side, self._steer_t = away, now
+        self._wall_state.log_reaction("parallel", PARALLEL_DEG, w.nearest_in, away, now=now)
         why = f"parallel to a wall on the {side} ({w.nearest_in if w.nearest_in is not None else 0:g} in): pivot {PARALLEL_DEG:g} deg {away}, then walk about {PARALLEL_WALK_IN:g} in"
         logging.getLogger("g2.wall.steer").info("%s", why)
         self._last_reason = why
         return [Effect(EffectKind.DIAG, ("wall.parallel", why), why), Effect(EffectKind.TURN, UrgentTurn(rad), why)]
 
-    STEER_REPEAT_N = 3           # this many wall turn-aways ...
-    STEER_REPEAT_S = 20.0        # ... within this many seconds ...
-    STEER_REPEAT_IN = 2.0        # ... at the same distance (inches): the turns are not clearing the wall (sagging legs, a corner), so the hit sequence (back up, turn around) takes over
-
-    def _steer_repeats(self, now: float, nearest_in) -> bool:
-        """Records this wall turn-away and says whether it is the STEER_REPEAT_N-th at the same wall distance within STEER_REPEAT_S (2026-11-10 roam: eight identical 52-degree turns in 35 s, "wall ahead 12 in" every time).
-        The same rule in every mode that steers by the wall (the hit sequence is the one the IMU contact uses)."""
-        hist = getattr(self, "_steer_hist", None)
-        if hist is None:
-            hist = self._steer_hist = []
-        hist[:] = [(t, d) for t, d in hist if now - t <= self.STEER_REPEAT_S]
-        same = [1 for t, d in hist if d is not None and nearest_in is not None and abs(d - nearest_in) <= self.STEER_REPEAT_IN]
-        if len(same) + 1 >= self.STEER_REPEAT_N:
-            hist.clear()
-            return True
-        hist.append((now, nearest_in))
-        return False
-
     def _wall_unbelieved(self, w) -> bool:
-        """The same rule as the ball chase's `vet_wall` (ball_chase.wall_stuck_count): a wall reading at the calibration's closest row for WALL_STUCK_LOOKS fresh looks in a row is not believed (on the claw camera it
-        came back nearly every look, 2026-11-01). Counted once per look. A bump (the IMU contact signal) still acts whatever the camera says."""
-        from .ball_chase import WALL_STUCK_LOOKS, wall_stuck_count
-        st = getattr(self, "_wall_vet", None)
-        if st is None:
-            st = self._wall_vet = {"stuck": 0, "t": None}
-        if w is None:
-            return False
-        if st["t"] != w.t:
-            st["t"] = w.t
-            n = wall_stuck_count(w.nearest_in, st)
-            if n == WALL_STUCK_LOOKS:
-                logging.getLogger("g2.wall.steer").info("wall reading ignored: it has said %s in for %d looks in a row", w.nearest_in, n)
-        return st["stuck"] >= WALL_STUCK_LOOKS
+        """The camera's "8 in, again" is not believed: `wall_rules.unbelieved`, the one rule for every mode (a bump, the IMU contact signal, still acts whatever the camera says)."""
+        return wall_rules.unbelieved(w, self._wall_vet)
 
     def note_contact(self, ev: dict | None = None) -> None:
         """The IMU says he is pushing into something while walking forward (`gait/imu_stall.py`, the hit detector in the walk loop; called from the walk thread): the next tick starts the hit
@@ -699,6 +671,7 @@ class BehaviorDriver:
         if self._steer_side and now - self._steer_t <= self.WALL_TURN_HOLD_S + self.STEER_KEEP_SIDE_S:
             side = self._steer_side               # he was just turning away toward this side: keep it, so the turn-around does not undo the turn-away
         rad = self.HIT_TURN_RAD * (1.0 if side == "right" else -1.0)
+        self._wall_state.log_reaction("hit", math.degrees(self.HIT_TURN_RAD), near, side, why=("contact" if contact and not seen else "repeat" if force else "seen"), now=now)
         why = (f"{force}: oof, back up, turn {side}" if force and not contact and not seen else
                f"hit something (IMU: pushing without moving, {state}): oof, back up, turn {side}" if contact and not seen else
                f"{'stuck at a wall' if stuck and state != 'blocked' else 'hit a wall'} ({near if near is not None else 0:g} in, {state}): oof, back up, turn {side}")

@@ -1,0 +1,133 @@
+"""THE wall reaction rules: one set for every mode (owner, 2026-12-10: "universal behavior for how walls are dealt with"; the values are the exploration's, the only ones with data behind them).
+
+Who calls it: the exploration driver (`behavior/driver.py`, so the voice service and the walls goal's exploration) and the ball chase (`behavior/ball_chase.py`, so every goal). A mode supplies
+only how it ENDS (the roam walks on, the chase looks for the ball again), never its own wall numbers. The learned values (`behavior/wall_settings.py`, the walls goal) live on
+`BehaviorDriver` and `vision.wall_distance.TURN_IN`; this module reads them from there, so a learned value reaches every mode.
+
+  reaction(w, target_in)   what a wall look asks for: "blocked", "parallel", "ahead" or None. Two of the newest three looks must agree ("ahead"), or one look when a wall is very near with two column groups behind
+                           it. Nothing turns him away while a target he is approaching (a ball, a puck, a tub) is within NEAR_TARGET_IN (owner, 2026-12-10; the 2026-11-01 fall came from turning away
+                           from a ball right in front of him); a blocked wall still acts.
+  turn_rad(blocked)        how far he turns away: 50 degrees, 80 when the wall fills the floor strip.
+  WallReactionState.repeats  the same turn-away REPEAT_N times within REPEAT_S at the same distance (within REPEAT_IN) is a wall the turns do not clear: the hit sequence (back up HIT_BACK_S, turn
+                           HIT_TURN_RAD toward the open side) takes over, in every mode.
+  unbelieved(w, state)     a reading at the calibration's closest row for STUCK_LOOKS looks in a row is not believed (a bump, the IMU contact signal, still acts).
+  Reaction log             one line per reaction in `wall_turns.jsonl` (turn size, wall distance before, repeat count, mode) and one line for the first look after it (distance after), so
+                           what a turn size does can be counted; falls are joined by time from the fall records.
+"""
+from __future__ import annotations
+
+import json
+import logging
+import os
+import time
+from pathlib import Path
+
+from ..vision.wall_distance import AHEAD_GROUPS
+
+NEAR_TARGET_IN = 12.0        # a target (ball, puck, tub) this close or closer: a wall reading never turns him away (the walk is still stopped by the mode's own loop)
+REPEAT_N = 3                 # this many turn-aways ...
+REPEAT_S = 20.0              # ... within this many seconds ...
+REPEAT_IN = 2.0              # ... at the same wall distance (inches): the turns are not clearing the wall, so the hit sequence takes over
+HIT_BACK_S = 2.4             # the hit sequence: how long he backs up
+HIT_TURN_RAD = 2.6           # about 150 degrees: turn around toward the open side
+MIN_READING_IN = 8.5         # the wall calibration's closest row (8 in): a reading at it says "8 in or nearer", and on the claw camera it came back almost every look (2026-11-01)
+STUCK_LOOKS = 3              # this many looks in a row at that reading and the reading is not believed
+LOG_PATH = "~/.local/share/g2/wall_turns.jsonl"
+
+
+def _driver():
+    from .driver import BehaviorDriver
+    return BehaviorDriver
+
+
+def stop_in() -> float:
+    """The distance at which any wall is acted on from one look, and where a walk is cut short (the learned value: `BehaviorDriver.WALL_STOP_IN`)."""
+    return _driver().WALL_STOP_IN
+
+
+def turn_rad(blocked: bool = False) -> float:
+    """How far to turn away from a wall, radians (the learned value: `BehaviorDriver.WALL_TURN_RAD`)."""
+    d = _driver()
+    return d.WALL_BLOCKED_RAD if blocked else d.WALL_TURN_RAD
+
+
+def stuck_count(nearest_in: float | None, state: dict) -> int:
+    """Count the looks in a row that read the calibration's closest row in state["stuck"]; any other reading resets it."""
+    state["stuck"] = state.get("stuck", 0) + 1 if nearest_in is not None and nearest_in <= MIN_READING_IN else 0
+    return state["stuck"]
+
+
+def unbelieved(w, state: dict) -> bool:
+    """The camera's "8 in, again" is not believed. Counted once per look (state["t"] is the look's time)."""
+    if w is None:
+        return False
+    if state.get("t") != getattr(w, "t", None) or "stuck" not in state:
+        state["t"] = getattr(w, "t", None)
+        n = stuck_count(w.nearest_in, state)
+        if n == STUCK_LOOKS:
+            logging.getLogger("g2.wall.steer").info("wall reading ignored: it has said %s in for %d looks in a row", w.nearest_in, n)
+    return state.get("stuck", 0) >= STUCK_LOOKS
+
+
+def reaction(w, target_in: float | None = None) -> str | None:
+    """What this wall look asks for, for any mode: "blocked", "parallel" (a wall along one side, two looks in a row: pivot 90 degrees away), "ahead" (turn away) or None. `w` is a `WallReading` or a `ball_chase.WallSeen` (state, nearest_in, near_groups, ahead_votes, confirmed)."""
+    if w is None:
+        return None
+    blocked = w.state == "blocked"
+    if target_in is not None and target_in <= NEAR_TARGET_IN and not blocked:
+        return None
+    ahead = w.near_groups >= AHEAD_GROUPS and w.ahead_votes >= 2         # two of the five column groups of one picture read TURN_IN or closer on two of the newest three looks
+    agree = w.near_groups >= AHEAD_GROUPS                                # a close reading needs two column groups behind it (2026-11-18: one group read 8 in off a grout line)
+    very_near = w.nearest_in is not None and w.nearest_in <= stop_in()
+    if blocked:
+        return "blocked"
+    if getattr(w, "parallel", None) is not None:
+        return "parallel"
+    if ahead or (very_near and agree) or (w.state == "near" and w.confirmed and agree):
+        return "ahead"
+    return None
+
+
+class WallReactionState:
+    """One mode's memory of its wall reactions: the repeat history (the same rule for every mode) and the log line pair. One per driver, one per chase planner."""
+
+    def __init__(self, mode: str, *, clock=time.monotonic, path: str | None = None):
+        self.mode, self._clock, self._path = mode, clock, path
+        self._hist: list = []
+        self._pending: dict | None = None
+
+    def repeats(self, nearest_in: float | None, now: float | None = None) -> bool:
+        """Records this turn-away; True when it is the REPEAT_N-th at the same wall distance within REPEAT_S (the hit sequence takes over; the history is cleared)."""
+        now = self._clock() if now is None else now
+        self._hist[:] = [(t, d) for t, d in self._hist if now - t <= REPEAT_S]
+        same = [1 for _t, d in self._hist if d is not None and nearest_in is not None and abs(d - nearest_in) <= REPEAT_IN]
+        if len(same) + 1 >= REPEAT_N:
+            self._hist.clear()
+            return True
+        self._hist.append((now, nearest_in))
+        return False
+
+    def count(self) -> int:
+        return len(self._hist)
+
+    def log_reaction(self, kind: str, turn_deg: float, before_in: float | None, side: str | None, why: str = "", now: float | None = None) -> None:
+        """One line for a reaction (kind: turn, blocked, parallel, hit); the next look's distance follows through `log_after`."""
+        self._pending = {"t0": self._clock() if now is None else now, "kind": kind, "before_in": before_in}
+        self._write({"event": "reaction", "mode": self.mode, "kind": kind, "turn_deg": round(turn_deg, 1), "before_in": before_in, "side": side, "repeat_count": len(self._hist), "why": why})
+
+    def log_after(self, w) -> None:
+        """The first wall look taken after the last reaction: where the wall is now."""
+        p = self._pending
+        if p is None or w is None or getattr(w, "t", None) is None or w.t <= p["t0"]:
+            return
+        self._pending = None
+        self._write({"event": "after", "mode": self.mode, "kind": p["kind"], "before_in": p["before_in"], "after_in": w.nearest_in, "state": w.state, "secs_after": round(w.t - p["t0"], 1)})
+
+    def _write(self, row: dict) -> None:
+        try:
+            p = Path(os.path.expanduser(self._path or os.environ.get("G2_WALL_TURNS_LOG", LOG_PATH)))
+            p.parent.mkdir(parents=True, exist_ok=True)
+            with open(p, "a") as f:
+                f.write(json.dumps({"t": time.strftime("%Y-%m-%d %H:%M:%S"), "epoch": round(time.time(), 1), **row}) + "\n")
+        except OSError:
+            pass

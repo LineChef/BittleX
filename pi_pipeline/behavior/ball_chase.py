@@ -37,6 +37,7 @@ from . import gait_cycle
 from ..body import FALL_DEG
 from ..link import opencat
 from . import ball_color_store
+from . import wall_rules
 from ..vision import miss_log
 from ..vision.ball_finder import BallReading, find_ball
 from ..vision.ball_finder import find_ball_or_color as bf_find_ball_or_color
@@ -69,12 +70,11 @@ COLOR_SAMPLE_IN = 14.0         # a reading this close gives the ball's own colou
 JUMP_GUARD = True              # (owner-approved 2026-11-16, after he walked 3 s through a ball at 5 in because a reading of 45 in appeared right after a line-up turn) a reading that puts the ball much farther away than the last one, when only a turn or a look has happened since, is a different green thing: it is treated as the ball having vanished at close range
 JUMP_NEAR_IN = 8.0             # the last reading was at most this far ...
 JUMP_IN = 15.0                 # ... and the new one is more than this much farther
-JUMP_AFTER = ("align", "turn", "wall_turn", "look", "claw_look", "search_turn")      # moves that cannot carry the ball (or him) 15 in: a walk, a back-up, a punt or a sidestep can, so they are not checked
+JUMP_AFTER = ("align", "turn", "wall_turn", "hit", "look", "claw_look", "search_turn")      # moves that cannot carry the ball (or him) 15 in: a walk, a back-up, a punt or a sidestep can, so they are not checked
 DIRECTED_LOOK = True            # (owner-approved 2026-11-16) at the second empty picture of a chase, when the ball's last bearing is known, ONE claw look aimed at it comes before any blind search
 LOST_LOOKS = 3                 # real misses in a row before searching starts; a missing picture is not a miss
 SEARCH_STEPS_PER_CIRCLE = 10
 MAX_TURN_DEG = 20.0             # the most one turn toward the ball turns him (user, 2026-11-01: turns smaller in general; it was 35: a 31 deg turn took 5 s)
-CHASE_WALL_TURN_MAX_DEG = 30.0  # the most a wall turn in the chase turns him (the exploration keeps its own: it was 52 deg, 8.6 s)
 MIN_MOVE_S = 1.2               # a gait started and stopped for less than this does not move him
 CLOSE_IN_IN = 4.0              # after a punt that left the ball farther than this, step closer before the next one (2026-10-25: a punt from 4.5 to 7 in was too far, from 2.6 in it threw the ball 18 in)
 STUCK_PUNTS = 3                # punts with the ball still in range before backing up
@@ -105,12 +105,9 @@ SEARCH_ORDERS = {
 U_TURN_DEG = 180.0             # the half turn of the "u_turn" search move
 SEARCH_ORDER = "claw_scan"     # the claw look first: it sees the most for the least moving (user, 2026-10-31)
 # The 3-point turn (user, 2026-11-01): back up while turning one way, then walk forward while turning the OPPOSITE way (as a car does), so he comes round in less room than a spot turn
-# (a wall close ahead, or a search turn near things). Wall turns use it (user, 2026-11-01: the hardware test works); search turns use it when SEARCH_ORDER is three_point_turn or claw_three_point, which the goal can try.
+# (a search turn near things; the wall turn is the plain global one since 2026-12-10). Search turns use it when SEARCH_ORDER is three_point_turn or claw_three_point, which the goal can try.
 THREE_POINT_BACK_S = 1.2       # the backing-up half
 THREE_POINT_BACK_TOKEN = {"right": "kbkR", "left": "kbkL"}      # the firmware's backward-turning gaits; which way each rotates the body is what the test measures
-NO_WALL_TURN_BALL_IN = 12.0    # the ball this close: a wall reading never turns him away (no 3-point turn, no plain turn), it only stops him walking closer (user, 2026-11-01:
-                               # the false wall readings come with the ball close, low in the picture, and a big turn there loses the ball or runs into it)
-WALL_THREE_POINT = True        # a wall ahead: a 3-point turn instead of a plain turn away (needs room to back up); works on G2 (user, 2026-11-01)
 SEARCH_THREE_POINT = False     # a search turn step is a 3-point turn
 SEARCH_MOVE_MAX_S = 2.0        # the longest search turn before the next picture (user, 2026-11-01: a few steps, then look again)
 SCAN_TURN_DEG = 30.0           # a turn step between two claw looks (a claw look covers about 2 x CLAW_PAN_DEG plus the camera's own view)
@@ -170,71 +167,34 @@ CLAW_SETTLE_S = 0.8            # after the arm move and before the picture: the 
 # G2 himself from the camera (behavior/chase_pace.py) and used to time each move; the defaults there stand in until he has measured them.
 BACK_IN_S = 3.0                # a guess at the firmware back-up's pace (not measured: there is no reading before a back-up after a punt)
 
-# Walls while chasing (the "turn away from walls" standing goal ranks above the punt: user, 2026-10-31). With a wall check (run_chase's `wall_check`: the camera's wall reading
-# as it is, calibrated or not): he never walks closer than CHASE_WALL_IN to a wall, turns away when he is that close, and leaves a ball lying nearer the wall than
-# CHASE_WALL_IN - BALL_TOUCH_IN alone (the attempt ends "ball_by_wall" after WALL_GIVE_UP looks agree). CHASE_WALL_IN is learned by the walls goal (goals/walls.py, never below 4 in).
-CHASE_WALL_IN = 10.0
+# Walls while chasing: NO numbers here (owner, 2026-12-10: "universal behavior for how walls are dealt with"). Every wall reaction is behavior/wall_rules.py, the one set the exploration
+# uses too: `wall_rules.reaction` says whether a look asks for a turn (never while the ball is within `wall_rules.NEAR_TARGET_IN`), `wall_rules.turn_rad` how far, `WallReactionState.repeats`
+# when the hit sequence takes over, `BehaviorDriver.WALL_STOP_IN` where a walk is cut. The learned values reach the chase through those.
 BALL_TOUCH_IN = 3.0            # he punches about this far from the ball
-WALL_GIVE_UP = 2
 
 
 @dataclass(frozen=True)
 class WallSeen:
     nearest_in: float | None      # the nearest wall base ahead, inches (the ball's own columns left out)
     turn: str | None              # "left" / "right": the side with more room
-    near_ball_in: float | None = None     # the nearest wall base in the columns right beside the ball (is the ball against a wall?); None: no ball, or nothing there
+    state: str = "clear"                  # clear / far / near / blocked, as `wall_distance.WallReading` (the ball's columns left out of the reading)
+    confirmed: bool = False               # this and the previous look were both near or blocked
+    near_groups: int = 0                  # how many of the column groups (the ball's left out) read TURN_IN or closer on this look
+    ahead_votes: int = 0                  # how many of the newest three looks had `AHEAD_GROUPS` or more of them: two of three make "a wall is ahead"
     parallel: str | None = None           # the side a wall runs along him ("left" / "right"), read by `wall_distance.parallel_side` on two looks in a row; None otherwise
-    # (a side wall elsewhere in the picture does not make a ball "by the wall")
+    t: float | None = None                # `time.monotonic()` of the look (the reaction log pairs a turn with the next look)
 
 
-WALL_MIN_READING_IN = 8.5      # the wall calibration's closest row (8 in): a reading at it says "8 in or nearer", and on the claw camera it came back almost every look (2026-11-01)
-WALL_STUCK_LOOKS = 3           # this many looks in a row at that reading and the reading is not believed
-WALL_BALL_CONE_DEG = 50.0      # a ball seen this close to straight ahead is seen THROUGH the space a wall would fill (user, 2026-11-01: was 35; a ball at +45 deg let a false 8 in wall turn him, and he fell)
-
-
-def wall_stuck_count(nearest_in: float | None, state: dict) -> int:
-    """Count the looks in a row that read the calibration's closest row (WALL_MIN_READING_IN) in state["stuck"]; any other reading resets it. THE rule for a wall reading that is not believed (WALL_STUCK_LOOKS
-    in a row): used by the ball chase (`vet_wall`) and by the exploration's wall steer and hit sequence alike (owner, 2026-11-10: one behavior in every mode)."""
-    state["stuck"] = state.get("stuck", 0) + 1 if nearest_in is not None and nearest_in <= WALL_MIN_READING_IN else 0
-    return state["stuck"]
-
-
-def vet_wall(wall: "WallSeen | None", ball: BallReading | None, state: dict) -> tuple["WallSeen | None", str]:
-    """Believe the wall reading only when it makes sense (user, 2026-11-01: he turned away from a ball right in front of him, three times in one run, and fell during one of the turns).
-    Returns (the wall to use or None, why it was dropped or ""). Dropped when
-      - a ball is in view within WALL_BALL_CONE_DEG (50) of straight ahead, the wall reads the closest row (the one that came back all the time) and the ball is more than 2 in beyond it:
-        a wall that near, dead ahead, would hide the ball (a nearer side wall at a real distance is still believed);
-      - the reading has sat at the calibration's closest row for WALL_STUCK_LOOKS looks in a row (state["stuck"] counts them; any other reading resets it).
-    A bump (the IMU contact signal) still stops him whatever the camera says."""
+def vet_wall(wall: "WallSeen | None", state: dict) -> tuple["WallSeen | None", str]:
+    """Believe the wall reading only when it is not the stuck one: a reading at the calibration's closest row for `wall_rules.STUCK_LOOKS` looks in a row is not believed (the rule is
+    `wall_rules.stuck_count`, the one the exploration uses). One call per look. Returns (the wall to use, why it was dropped or ""). A bump (the IMU contact signal) still acts."""
     if wall is None or wall.nearest_in is None:
         state["stuck"] = 0
         return wall, ""
-    wall_stuck_count(wall.nearest_in, state)
-    if ball is not None and abs(ball.bearing_deg) <= WALL_BALL_CONE_DEG and wall.nearest_in <= WALL_MIN_READING_IN and wall.nearest_in + 2.0 < ball.distance_in:
-        return WallSeen(None, wall.turn, None), f"a wall {wall.nearest_in:.0f} in ahead would hide the ball I see {ball.distance_in:.0f} in away"
-    if state["stuck"] >= WALL_STUCK_LOOKS:
-        return WallSeen(None, wall.turn, None), f"the wall reading has said {wall.nearest_in:.0f} in for {state['stuck']} looks in a row"
+    wall_rules.stuck_count(wall.nearest_in, state)
+    if state["stuck"] >= wall_rules.STUCK_LOOKS:
+        return WallSeen(None, wall.turn, t=wall.t), f"the wall reading has said {wall.nearest_in:.0f} in for {state['stuck']} looks in a row"
     return wall, ""
-
-
-# A ball against a wall (owner, 2026-11-02): instead of leaving it, he steps WALL_SIDESTEP_IN sideways toward the side with more room (turn 90, walk, turn back), so the normal chase sees the ball
-# at an angle and the punch banks off the wall and away (a punch straight into a wall comes straight back at him). Up to WALL_SIDESTEP_TRIES sidesteps an attempt, alternating sides after the
-# first; 0 = leave the ball as before. Near a ball he may come to WALL_FLOOR_IN of a wall (the owner's floor, 5 in; the claw sticks out ahead of the body).
-WALL_SIDESTEP_IN = 7.0
-WALL_SIDESTEP_DEG = 25.0       # the turn toward the side with more room: enough to make the punch oblique; a 90 deg turn costs 15 s at G2's long-turn rate (about 6 deg/s) and used up the attempt (sim, 2026-11-02)
-WALL_SIDESTEP_BALL_IN = 14.0   # only once the ball is this close: farther away he just walks on toward it
-WALL_SIDESTEP_TRIES = 3
-WALL_FLOOR_IN = 5.0
-WALL_TURNS_GIVE_UP = 3         # turns away from walls with the ball in sight in one attempt before he leaves it (the ball sits where walls keep him from it)
-
-
-def wall_turn_deg() -> float:
-    """How far to turn away from a wall: the walls goal's `wall_turn_deg` (BehaviorDriver.WALL_TURN_RAD)."""
-    try:
-        from .driver import BehaviorDriver
-        return math.degrees(BehaviorDriver.WALL_TURN_RAD)
-    except Exception:  # noqa: BLE001
-        return 50.0
 
 
 # Fine alignment before the punch (user, 2026-10-31: small turns, checked with the camera after each one). Inside NUDGE_MAX_IN, a ball more than PUNT_ALIGN_DEG off straight gets a
@@ -374,7 +334,6 @@ class ChasePlanner:
     nudges: int = 0            # small steps closer taken since the ball was last far or in reach
     last_dist: float | None = None   # how far the ball was when it was last seen (None once acted on)
     considered: list = field(default_factory=list)   # options he looked at and passed over for this decision, with why (decision log; the loop clears it before each decision)
-    sidesteps: int = 0         # sideways steps taken this attempt to get a ball off a wall
     punt_log: list = field(default_factory=list)   # (distance in, bearing deg) of the ball at each punt the planner asked for (None: it had vanished at close range)
     walk_log: list = field(default_factory=list)   # (distance in, seconds) of each walk step
     log: list = field(default_factory=list)
@@ -401,8 +360,7 @@ class ChasePlanner:
     search_side: int = 0       # the side this search turns toward, chosen when it starts (0 = not chosen); cleared when the ball is seen again
     rng: object = field(default_factory=random.Random)   # the coin for a search with no hint (tests seed it)
     align_turns: int = 0       # fine-alignment pulses since the ball came within NUDGE_MAX_IN
-    by_wall: int = 0           # looks in a row with the ball too close to a wall
-    wall_turns: int = 0        # turns away from walls this attempt while the ball was in sight
+    wall_state: object = field(default_factory=lambda: wall_rules.WallReactionState("chase"))     # the one wall rule set's memory (behavior/wall_rules.py): repeat history, reaction log pair
     pace: object = None        # a chase_pace.PaceBook (None: its defaults)
 
     def _walk_pace(self) -> float:
@@ -497,17 +455,40 @@ class ChasePlanner:
         self.back_s += THREE_POINT_BACK_S
         return Action(kind, THREE_POINT_BACK_S, deg, why)
 
-    def _wall_turn(self, wall: "WallSeen", why: str) -> Action:
-        if wall.parallel is not None:                         # parallel to a wall (owner, 2026-12-10): pivot 90 deg away, walk about 12 in (the driver's `_wall_parallel` does the same)
+    def wall_action(self, wall: "WallSeen | None", ball: BallReading | None, why: str) -> Action | None:
+        """THE chase's answer to a wall look, from the one rule set (`wall_rules.reaction`, the same call the exploration driver makes): None when the look asks for nothing (also while the ball is
+        within `wall_rules.NEAR_TARGET_IN`, unless the wall is blocked); the parallel pivot (kind "sidestep"); the hit sequence (kind "hit": back up, turn around) when the same wall has been turned away
+        from `wall_rules.REPEAT_N` times; else the plain global turn away (kind "wall_turn")."""
+        if wall is None:
+            return None
+        self.wall_state.log_after(wall)
+        kind = wall_rules.reaction(wall, None if ball is None else ball.distance_in)
+        if kind is None:
+            return None
+        near = wall.nearest_in
+        if kind == "parallel":                                    # parallel to a wall (owner, 2026-12-10): pivot 90 deg away, walk about 12 in (the driver's `_wall_parallel` does the same)
             from ..vision.wall_distance import PARALLEL_DEG, PARALLEL_WALK_IN
             away = 1 if wall.parallel == "left" else -1           # the wall on his left: pivot right
+            self.wall_state.log_reaction("parallel", PARALLEL_DEG, near, "right" if away > 0 else "left", now=wall.t)
             return Action("sidestep", PARALLEL_WALK_IN / self._walk_pace(), PARALLEL_DEG * away,
                           f"{why}; parallel to a wall on the {wall.parallel}: pivot {PARALLEL_DEG:g} deg {'right' if away > 0 else 'left'}, walk about {PARALLEL_WALK_IN:g} in")
         side = 1 if wall.turn == "right" else -1
-        deg = min(wall_turn_deg(), CHASE_WALL_TURN_MAX_DEG) * side
-        if WALL_THREE_POINT and self._can_back(THREE_POINT_BACK_S):
-            return self._three_point("three_point", deg, why + " (a 3-point turn: back up while turning, then forward turning the other way)")
+        if self.wall_state.repeats(near, wall.t):
+            return self.hit_action(wall, side, f"{why}: turned away {wall_rules.REPEAT_N} times from the same wall: back up and turn around")
+        deg = math.degrees(wall_rules.turn_rad(kind == "blocked")) * side
+        self.wall_state.log_reaction("blocked" if kind == "blocked" else "turn", abs(deg), near, "right" if side > 0 else "left", now=wall.t)
         return Action("wall_turn", abs(deg) / self._turn_rate(side, False), deg, why)
+
+    def hit_action(self, wall: "WallSeen | None", side: int, why: str) -> Action:
+        """The hit sequence in the chase, the driver's `_hit_wall`: back up `wall_rules.HIT_BACK_S`, turn `wall_rules.HIT_TURN_RAD` (about 150 deg) toward the open side (`side`: +1 right).
+        The loop runs it (`_run_hit`); a bump runs the same one."""
+        if not self._can_back(wall_rules.HIT_BACK_S):         # the back-up budget (no edge detector: BACK_BUDGET_S keeps it small on a desk) still holds: with none left the answer is the plain turn away
+            plain = math.degrees(wall_rules.turn_rad(False)) * side
+            return Action("wall_turn", abs(plain) / self._turn_rate(side, False), plain, why + " (no back-up budget left: a plain turn away)")
+        self.back_s += wall_rules.HIT_BACK_S
+        deg = math.degrees(wall_rules.HIT_TURN_RAD) * side
+        self.wall_state.log_reaction("hit", abs(deg), None if wall is None else wall.nearest_in, "right" if side > 0 else "left", why=why, now=None if wall is None else wall.t)
+        return Action("hit", wall_rules.HIT_BACK_S, deg, why)
 
     def decide(self, ball: BallReading | None, wall: "WallSeen | None" = None) -> Action:
         if (JUMP_GUARD and ball is not None and self.lost == 0 and self.prev_seen_dist is not None and self.prev_seen_dist <= JUMP_NEAR_IN
@@ -569,39 +550,9 @@ class ChasePlanner:
         self.circles = 0
         self.seen_ball = True
         self.search_side = 0
-        if wall is not None and wall.nearest_in is not None and ball.distance_in > NUDGE_MAX_IN:   # walls rank above the punt; but with the ball within a few inches lining up and punching
-            # goes no closer to the wall, and the wall reading is not calibrated for the claw camera (user, 2026-11-01: he turned away from a ball right in front of him)
-            behind = wall.near_ball_in
-            if behind is not None and ball.distance_in < behind and behind - ball.distance_in < CHASE_WALL_IN - BALL_TOUCH_IN:
-                self.by_wall += 1
-                gap = behind - ball.distance_in
-                if self.by_wall < WALL_GIVE_UP:
-                    return Action("look", 1.0, why=f"the ball looks {gap:.0f} in from a wall: look again")
-                if WALL_SIDESTEP_TRIES > 0 and ball.distance_in > WALL_SIDESTEP_BALL_IN:
-                    self.considered.append(f"wall sidestep: not yet, the ball is {ball.distance_in:.0f} in away (sidestep inside {WALL_SIDESTEP_BALL_IN:.0f} in)")
-                    pass                                                                    # still far: walk on toward it; the sidestep is decided near the ball
-                elif self.sidesteps < WALL_SIDESTEP_TRIES:
-                    self.sidesteps += 1
-                    self.by_wall = 0
-                    away = 1 if wall.turn == "right" else -1                              # the side with more room first, then the other side, and so on
-                    side = away if self.sidesteps % 2 else -away
-                    theta = math.radians(WALL_SIDESTEP_DEG * side)
-                    step = max(1.0, min(WALL_SIDESTEP_IN, (ball.distance_in * math.cos(math.radians(ball.bearing_deg)) - BALL_TOUCH_IN) / max(0.3, math.cos(theta))))       # never past the ball
-                    bx, by = ball.distance_in * math.sin(math.radians(ball.bearing_deg)), ball.distance_in * math.cos(math.radians(ball.bearing_deg))      # the ball: right, forward (inches)
-                    px, py = step * math.sin(theta), step * math.cos(theta)                                                                                  # where the step ends
-                    close = math.degrees(math.atan2(bx - px, by - py)) - WALL_SIDESTEP_DEG * side                                                          # the turn that faces the ball from there
-                    return Action("sidestep", step / self._walk_pace(), WALL_SIDESTEP_DEG * side, f"the ball is {gap:.0f} in from a wall: turn {WALL_SIDESTEP_DEG:.0f} deg {'right' if side > 0 else 'left'}, step {WALL_SIDESTEP_IN:.0f} in and come at it from the side ({self.sidesteps} of {WALL_SIDESTEP_TRIES})", close)
-                else:
-                    return Action("give_up", why=f"the ball is {gap:.0f} in from a wall: too close to reach without getting nearer than {CHASE_WALL_IN:.0f} in to the wall")
-            else:
-                self.by_wall = 0
-                if wall.nearest_in <= CHASE_WALL_IN and ball.distance_in > NO_WALL_TURN_BALL_IN:      # the ball within 12 in: no turn away (the walk is still capped by the loop)
-                    self.wall_turns += 1
-                    if self.wall_turns >= WALL_TURNS_GIVE_UP:
-                        return Action("give_up", why=f"{self.wall_turns} turns away from walls with the ball in sight: walls keep me from it")
-                    return self._wall_turn(wall, f"a wall {wall.nearest_in:.0f} in ahead: turn away")
-        else:
-            self.by_wall = 0
+        turn_away = self.wall_action(wall, ball, f"a wall {wall.nearest_in:.0f} in ahead: turn away" if wall is not None and wall.nearest_in is not None else "a wall ahead: turn away")      # walls rank above the punt (wall_rules: never while the ball is within 12 in, unless blocked)
+        if turn_away is not None:
+            return turn_away
         self.last_dist = ball.distance_in
         self.prev_seen_dist = ball.distance_in
         self.last_side = 1 if ball.bearing_deg >= 0 else -1
@@ -2277,16 +2228,25 @@ def _log_full(path: str) -> bool:
 DECISION_LOG = "~/.local/share/g2/decision_log.jsonl"
 
 
+def _run_hit(robot, planner, degrees: float) -> str:
+    """Carry out the hit sequence (`ChasePlanner.hit_action`): back up `wall_rules.HIT_BACK_S`, then turn `degrees` (about 150, toward the open side). Returns the robot's state."""
+    state = robot.back(wall_rules.HIT_BACK_S)
+    if state not in ("fell", "board_silent"):
+        side = 1 if degrees > 0 else -1
+        state = robot.turn(degrees, abs(degrees) / planner._turn_rate(side, False))
+    return state
+
+
 def log_decision(step: int, act, ball, wall, planner, t: float) -> None:
     """One line per decision in DECISION_LOG (user, 2026-11-02: every choice and why, to debug bad behaviour): the move chosen and the reason in words, what he saw (ball, wall),
-    the planner's state when it chose (looks without the ball, search move, circle, back-up used, sidesteps, nudges ...), and the options it looked at and passed over. Never raises."""
+    the planner's state when it chose (looks without the ball, search move, circle, back-up used, nudges ...), and the options it looked at and passed over. Never raises."""
     try:
         path = os.path.expanduser(os.environ.get("G2_DECISION_LOG", DECISION_LOG))
         os.makedirs(os.path.dirname(path), exist_ok=True)
         row = {"time": time.strftime("%Y-%m-%d %H:%M:%S"), "t": round(t, 1), "step": step, "kind": act.kind, "why": act.why, "degrees": round(act.degrees, 1), "seconds": round(act.seconds, 2),
                "ball": _ball_dict(ball), "wall_in": None if wall is None or wall.nearest_in is None else round(wall.nearest_in, 1),
                "state": {"lost": planner.lost, "search_i": planner.search_i, "search_steps": planner.search_steps, "circle_deg": round(planner.circle_deg), "circles": planner.circles,
-                         "back_s": round(planner.back_s, 1), "sidesteps": planner.sidesteps, "by_wall": planner.by_wall, "nudges": planner.nudges, "align_turns": planner.align_turns,
+                         "back_s": round(planner.back_s, 1), "nudges": planner.nudges, "align_turns": planner.align_turns,
                          "punts_in_range": planner.punts_in_range, "last_side": planner.last_side, "seen_ball": planner.seen_ball, "search_order": SEARCH_ORDER},
                "passed_over": list(planner.considered)}
         if _log_full(path):
@@ -2357,7 +2317,7 @@ def _chase_loop(robot: Robot, camera: Camera, stop: Callable[[], bool], *, plann
     """Look, decide, move, until `stop()` or a fall or a low battery. Returns "stopped", "fell", "battery", "steps" or (with `max_punts`: one attempt = walk up and punt that many times) "punted".
     Never gives up on its own. `trace` (a list) collects what happened, for the goals' scorer (pi_pipeline/goals). `after_punt_look`: one more look after the last punt, to see where the ball went. `first_reading`: a reading in G2's own direction to start from (the post-punt watch found the ball). `post_punt_watch()` -> a punt_watch.WatchResult: with `after_punt_look` and POST_PUNT_WATCH on, it replaces the one picture after the last punt.
     `pace` (a chase_pace.PaceBook): times the walks and turns, and is updated from the reading before and after each one. `wall_check(jpeg, ball) -> WallSeen | None`: the wall
-    reading for each straight-ahead picture (goals/walls.py makes one only with a wall calibration from the current hardware); with it he keeps CHASE_WALL_IN from walls."""
+    reading for each straight-ahead picture (goals/walls.py makes one only with a wall calibration from the current hardware); with it every wall reaction is the global one (behavior/wall_rules.py)."""
     planner = planner or ChasePlanner()
     if planner.ball_color is None:
         planner.ball_color = ball_color_store.load()                 # the colour pass works from the first look of a session
@@ -2439,7 +2399,7 @@ def _chase_loop(robot: Robot, camera: Camera, stop: Callable[[], bool], *, plann
                     wall = timed("wall", wall_check, jpeg, ball)
                 except Exception:  # noqa: BLE001
                     wall = None
-                wall, dropped = vet_wall(wall, ball, wall_state)
+                wall, dropped = vet_wall(wall, wall_state)
                 if dropped:
                     say(f"[{steps}] wall reading ignored: {dropped}")
                     note(kind="wall", event="ignored", why=dropped)
@@ -2460,13 +2420,12 @@ def _chase_loop(robot: Robot, camera: Camera, stop: Callable[[], bool], *, plann
         seen = seen or ball is not None
         planner.considered = []
         act = planner.decide(ball, wall)
-        if wall is not None and wall.nearest_in is not None and act.kind in ("walk", "search_walk"):      # never walk closer than CHASE_WALL_IN to a wall
+        if wall is not None and wall.nearest_in is not None and act.kind in ("walk", "search_walk"):      # never walk closer than the global WALL_STOP_IN to a wall
             from .chase_pace import WALL_PACE_START_S
-            room = wall.nearest_in - (min(CHASE_WALL_IN, WALL_FLOOR_IN) if ball is not None and ball.distance_in <= 14.0 else CHASE_WALL_IN)         # near the ball: the owner's 5 in floor
-            if room <= 0.5 and ball is not None and ball.distance_in <= NO_WALL_TURN_BALL_IN:
-                act = Action("look", 1.0, why=f"a wall {wall.nearest_in:.0f} in ahead and the ball {ball.distance_in:.0f} in away: no turn away, no step closer; look again")
-            elif room <= 0.5:
-                act = planner._wall_turn(wall, f"a wall {wall.nearest_in:.0f} in ahead: turn away instead of walking")
+            room = max(0.0, wall.nearest_in - wall_rules.stop_in())
+            turn = planner.wall_action(wall, ball, f"a wall {wall.nearest_in:.0f} in ahead: turn away instead of walking") if room <= 0.5 else None
+            if turn is not None:
+                act = turn
             else:
                 cap = WALL_PACE_START_S + room / planner._walk_pace()
                 if act.seconds > cap:
@@ -2483,10 +2442,6 @@ def _chase_loop(robot: Robot, camera: Camera, stop: Callable[[], bool], *, plann
                     _relax(robot)                         # not moving: wait in the attention pose
                 timed("look_again_wait", sleep, act.seconds)
             continue
-        if act.kind == "give_up":
-            note(kind="wall", event="ball_by_wall", wall_in=None if wall is None else wall.nearest_in, why=act.why)
-            say(act.why)
-            return "ball_by_wall"
         if act.kind != "claw_look":
             still = round(clock() - still_from, 1)
             note(kind="still", seconds=still, before=act.kind, parts=dict(parts), looks=steps - still_step)
@@ -2514,12 +2469,16 @@ def _chase_loop(robot: Robot, camera: Camera, stop: Callable[[], bool], *, plann
             still_from, still_step = clock(), steps
             parts.clear()
             continue
-        if act.kind in ("wall_turn", "turn", "search_turn", "align", "walk", "search_walk", "back", "search_back", "three_point", "sidestep"):
+        if act.kind in ("wall_turn", "turn", "search_turn", "align", "walk", "search_walk", "back", "search_back", "three_point", "sidestep", "hit"):
             _premeter(camera)                                 # meter the light while he moves, not while he stands waiting for the picture
         if act.kind == "wall_turn":
             note(kind="wall", event="steer", wall_in=None if wall is None else wall.nearest_in, why=act.why)
             planner.track.clear()
             state = robot.turn(act.degrees, act.seconds)
+        elif act.kind == "hit":                                  # the same hit sequence as the exploration's (wall_rules: back up, turn around), asked for by a wall turned away from REPEAT_N times
+            note(kind="wall", event="bump", wall_in=None if wall is None else wall.nearest_in, why=act.why)
+            planner.track.clear()
+            state = _run_hit(robot, planner, act.degrees)
         elif act.kind in ("turn", "search_turn", "align"):
             robot.lineup_ball_in = None if ball is None else float(ball.distance_in)          # the line-up turn picks arc or pivot by how far the ball is (link/opencat.lineup_tokens)
             if act.pivot:
@@ -2550,9 +2509,10 @@ def _chase_loop(robot: Robot, camera: Camera, stop: Callable[[], bool], *, plann
             if getattr(robot, "bumped", False):
                 note(kind="wall", event="bump", wall_in=None if wall is None else wall.nearest_in, why="bumped into something while walking")
                 say(f"[{steps}] bumped into something while walking: backing off")
-                if state != "fell" and planner._can_back(VANISH_BACK_S):         # off the wall first (as exploration's hit sequence does); the next look decides the turn
-                    planner.back_s += VANISH_BACK_S
-                    state = robot.back(VANISH_BACK_S)
+                if state != "fell":                                              # a bump runs the exploration's hit sequence (wall_rules): back up, turn around toward the open side
+                    side = 1 if (wall is None or wall.turn in (None, "right")) else -1
+                    hit = planner.hit_action(wall, side, "bumped into something: back up and turn around")
+                    state = _run_hit(robot, planner, hit.degrees) if hit.kind == "hit" else robot.turn(hit.degrees, hit.seconds)      # no back-up budget left: just the turn
                 last_move = None
                 ball = None                                                       # no pace sample from a walk that ended on a bump
             if act.kind == "walk":
@@ -2822,8 +2782,6 @@ def _main() -> None:
         from ..goals.standing import apply as _apply_standing
         from ..goals.walls import make_wall_check
         walls_used = _apply_standing("walls")
-        if walls_used and "chase_wall_in" in walls_used:
-            _self.CHASE_WALL_IN = float(walls_used["chase_wall_in"])      # run as a program this module is __main__, not the copy the walls goal set
         wall_check = make_wall_check()
         print("wall check:", "on" if wall_check else "off (no wall calibration at all, or walls do not rank above the punt)")
     except Exception as e:  # noqa: BLE001

@@ -459,7 +459,7 @@ def test_no_wall_turn_with_the_ball_in_reach():
     p = bc.ChasePlanner()
     ball = bf.find_ball(picture([disc(120, 110, 70)]))               # about 2.4 in, straight ahead
     assert ball is not None and ball.distance_in <= bc.PUNT_MAX_IN
-    assert p.decide(ball, bc.WallSeen(6.0, "left")).kind == "punt"
+    assert p.decide(ball, bc.WallSeen(6.0, "left", "near", True, 3, 2)).kind == "punt"
 
 
 def test_every_turn_is_logged_with_its_cause(tmp_path, monkeypatch):

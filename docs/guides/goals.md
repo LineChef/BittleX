@@ -136,10 +136,10 @@ file. Every override is in the report under "Overrides". `g2goal reset ball_punt
 ----------------
 
 - Turn away from walls is a standing goal: always on, never started. Every exploration and every ball chase that meets a wall dials it in, both ways: a bump (or turning but
-  still touching) pushes his wall distances out; turning with lots of room to spare, or leaving a ball lying by a wall, pulls them in. Its settings:
+  still touching) pushes his wall distances out; turning with lots of room to spare pulls them in. Its settings:
   `python -m pi_pipeline.behavior.wall_settings` (the file `~/.local/share/g2/wall_settings.json`); `g2goal report walls` shows what he learned.
-- Walls come first: While chasing the ball he never gets closer than `chase_wall_in` (10 in to start, learned, never below 4 in) to a wall, turns away at it, and leaves a ball
-  lying nearer a wall than that (the attempt ends "ball by the wall" and does not count against the punt). A bump while walking stops the walk.
+- Walls come first: the chase meets walls by the same global rules as every other mode, with the same learned wall distances and turn (no chase-only distance), so a chase encounter judges the same
+  settings as an exploration one. A bump while walking runs the same hit sequence: back up, turn around.
 - Calibrating the wall reading (`python -m pi_pipeline.vision.wall_distance calibrate`, voice service stopped) is optional: he learns against the reading as it is. After a new
   calibration his records start fresh and his settings carry over to the same real distances, so he adjusts to it on his own.
 - At the start of a session he says which settings are not the code's defaults, learned or pinned (`g2goal overrides GOAL`), so a changed default that a stored value overrides shows. Each attempt's journal row keeps the pack percent and volts before it and the round format.

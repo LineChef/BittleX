@@ -65,3 +65,20 @@ def test_the_claw_flip_is_one_and_a_mode_that_builds_its_own_is_caught(tmp_path,
     monkeypatch.setattr(CM, "PKG", pkg)
     got = sorted((v["file"], v["line"]) for v in CM.violations() if v["rule"] == "R11" and v["blocking"])
     assert got == [("goals/mine.py", 1), ("goals/other.py", 2)]
+
+
+def test_the_wall_rules_are_one_set_and_a_mode_that_defines_its_own_numbers_is_caught(tmp_path, monkeypatch):
+    """Owner, 2026-12-10: "universal behavior for how walls are dealt with": every mode reacts to a wall through behavior/wall_rules.py."""
+    from pi_pipeline.behavior import ball_chase, driver, wall_rules
+    assert CM.WALL_RULES_HOME == "behavior/wall_rules.py"
+    assert driver.BehaviorDriver.HIT_BACK_S is wall_rules.HIT_BACK_S and driver.BehaviorDriver.HIT_TURN_RAD is wall_rules.HIT_TURN_RAD              # one value, two names
+    assert "wall_rules.reaction(" in inspect.getsource(driver.BehaviorDriver._wall_reflex) and "wall_rules.reaction(" in inspect.getsource(ball_chase.ChasePlanner.wall_action)
+    for name in ("CHASE_WALL_IN", "WALL_THREE_POINT", "WALL_SIDESTEP_TRIES", "WALL_TURNS_GIVE_UP", "NO_WALL_TURN_BALL_IN", "WALL_STUCK_LOOKS", "CHASE_WALL_TURN_MAX_DEG"):
+        assert not hasattr(ball_chase, name)
+    pkg = tmp_path / "pi_pipeline"
+    (pkg / "behavior").mkdir(parents=True)
+    (pkg / "behavior" / "ball_chase.py").write_text("CHASE_WALL_IN = 10.0\nHIT_BACK_S = 2.4\n")
+    (pkg / "body.py").write_text((ROOT / "pi_pipeline" / "body.py").read_text())
+    monkeypatch.setattr(CM, "PKG", pkg)
+    found = [v for v in CM.violations() if v["rule"] == "R13"]
+    assert len(found) == 2 and all(v["blocking"] for v in found)

@@ -2,7 +2,7 @@
 
     ~/.local/share/g2/wall_settings.json        (G2_WALL_SETTINGS moves it)
 
-They are the wall constants the exploration reflex (`behavior/driver.py`, `explore_session.py`) and the ball chase (`behavior/ball_chase.py`) already use; a missing file or value
+They are the wall constants the global wall rules (`behavior/wall_rules.py`, read by every mode: the exploration, the ball chase) use, on `behavior/driver.py`, `explore_session.py` and `vision/wall_distance.py`; a missing file or value
 means the code's default. The walls goal (`goals/walls.py`) starts from these and changes the free ones itself as he learns; this file changes only when you edit it.
 
     python -m pi_pipeline.behavior.wall_settings                    # the values a run would use now
@@ -16,16 +16,16 @@ import os
 
 PATH = "~/.local/share/g2/wall_settings.json"
 
-# name -> (where, constant, kind, lowest, highest, what it does). where: "driver" (BehaviorDriver class), "explore" (explore_session module), "chase" (ball_chase module),
-# "walldist" (vision/wall_distance module). Distances are in the wall reading's own inches (its calibration): after a new calibration the walls goal carries them over through both
+# name -> (where, constant, kind, lowest, highest, what it does). where: "driver" (BehaviorDriver class), "explore" (explore_session module),
+# "walldist" (vision/wall_distance module). Every one reaches every mode (behavior/wall_rules.py reads them from these classes). A file from before 2026-12-10 may still have chase_wall_in: it is ignored with a problem message.
+# Distances are in the wall reading's own inches (its calibration): after a new calibration the walls goal carries them over through both
 # calibrations (goals/walls.py `translate_prior`).
 SPEC = {
     "wall_turn_in": ("walldist", "TURN_IN", float, 12.0, 36.0, "exploring: a wall this close on two of three looks turns him away (the main turn distance), inches"),
     "wall_stop_in": ("driver", "WALL_STOP_IN", float, 6.0, 30.0, "exploring: a wall this close is acted on from a single look, inches"),
-    "wall_turn_deg": ("driver", "WALL_TURN_RAD", float, 30.0, 120.0, "how far he turns away from a near wall, degrees (also in the ball chase)"),
+    "wall_turn_deg": ("driver", "WALL_TURN_RAD", float, 30.0, 120.0, "how far he turns away from a near wall, degrees (every mode: behavior/wall_rules.py)"),
     "leg_margin_in": ("driver", "LEG_MARGIN_IN", float, 6.0, 30.0, "exploring: the next walk is cut short so he stops this far from the nearest wall, inches"),
     "near_look_in": ("explore", "NEAR_LOOK_IN", float, 12.0, 48.0, "exploring: a wall this close starts the fast looks, inches"),
-    "chase_wall_in": ("chase", "CHASE_WALL_IN", float, 4.0, 24.0, "chasing the ball: never closer than this to a wall; a ball nearer the wall than this is left alone, inches (4 in is the hard minimum)"),
 }
 RADIANS = {"wall_turn_deg"}              # kept in degrees here, radians in the code
 
@@ -35,10 +35,10 @@ def path() -> str:
 
 
 def _targets():
-    from . import ball_chase, driver
+    from . import driver
     from .. import explore_session
     from ..vision import wall_distance
-    return {"driver": driver.BehaviorDriver, "explore": explore_session, "chase": ball_chase, "walldist": wall_distance}
+    return {"driver": driver.BehaviorDriver, "explore": explore_session, "walldist": wall_distance}
 
 
 _PRISTINE: dict | None = None      # the code's own defaults, read before anything applied learned values (`apply` changes the same constants)

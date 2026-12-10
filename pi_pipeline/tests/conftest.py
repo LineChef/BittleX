@@ -32,6 +32,7 @@ def _isolate_api_log(tmp_path, monkeypatch):
     monkeypatch.setenv("G2_ROOM_LIGHT_LOG", str(tmp_path / "room_light.jsonl"))    # the room-light log (vision/room_light.py)
     monkeypatch.setenv("G2_TURN_LOG", str(tmp_path / "turn_log.jsonl"))          # the chase's turn log, likewise
     monkeypatch.setenv("G2_DECISION_LOG", str(tmp_path / "decision_log.jsonl"))  # and its decision log
+    monkeypatch.setenv("G2_WALL_TURNS_LOG", str(tmp_path / "wall_turns.jsonl"))  # the global wall rules' reaction log (behavior/wall_rules.py)
 
 
 @pytest.fixture(autouse=True)

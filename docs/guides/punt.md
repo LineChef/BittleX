@@ -121,8 +121,7 @@ It is read at the **start of every run** (voice or not), so a change takes effec
 - between_moves: While not moving: stand (the original flow), or wait in the attention pose (legs straight, the picture taken there) and stand up back legs first to move (an alternative against the legs letting go after 7 to 10 s still; the standing flow is the default because it is more fluid). A fixed goal knob: G2 never changes it.
 
 
-**Walls come first**: the chase never walks closer than `chase_wall_in` to a wall (10 in to start, learned by the walls goal, never below 4 in), turns away
-when he is that close, leaves a ball lying nearer a wall than that, and stops a walk on a bump. It uses the camera's wall reading as it is (calibrating it is optional); with no
+**Walls come first**: the chase meets walls by the same global rules as every other mode (`behavior/wall_rules.py`, learned by the walls goal): it turns away from a wall ahead, never turns away while the ball is within 12 in (a blocked wall still acts), cuts a walk short before a wall, pivots 90 degrees when a wall runs along one side, and on a bump or a wall that turning does not clear backs up and turns around. It uses the camera's wall reading as it is (calibrating it is optional); with no
 wall calibration at all the run prints "wall check: off". [`goals.md`](goals.md) section 8.
 
 **Walking** follows the default gait: Petoi's scripted `kwkF` walk (`G2_DEFAULT_GAIT=firmware`), or the arm's saved learned gait policy when `G2_DEFAULT_GAIT=policy`. Each walk and turn is timed from the pace and turn rates G2 measures

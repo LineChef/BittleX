@@ -41,12 +41,14 @@ def test_the_claw_path_is_one_eased_stepping_for_every_move():
 
 
 def test_the_wall_stuck_rule_is_shared_by_the_chase_and_the_exploration_driver():
+    from pi_pipeline.behavior import wall_rules
     st = {}
     for _ in range(2):
-        bc.wall_stuck_count(8.0, st)
-    assert st["stuck"] == 2 and bc.wall_stuck_count(20.0, st) == 0
+        wall_rules.stuck_count(8.0, st)
+    assert st["stuck"] == 2 and wall_rules.stuck_count(20.0, st) == 0
     from pi_pipeline.behavior.driver import BehaviorDriver
     d = BehaviorDriver.__new__(BehaviorDriver)
+    d._wall_vet = {}
 
     class W:
         def __init__(self, t, nearest):
@@ -54,6 +56,8 @@ def test_the_wall_stuck_rule_is_shared_by_the_chase_and_the_exploration_driver()
     assert [d._wall_unbelieved(W(t, 8.0)) for t in (1, 2, 3)] == [False, False, True]      # the third look in a row at the closest row is not believed
     assert d._wall_unbelieved(W(3, 8.0)) is True                                              # the same look is not counted twice
     assert d._wall_unbelieved(W(4, 30.0)) is False                                            # any other reading believes again
+    chase = {}
+    assert [bc.vet_wall(bc.WallSeen(8.0, "left"), chase)[0].nearest_in for _ in range(3)] == [8.0, 8.0, None]      # the chase's reading is judged by the same count
 
 
 def test_a_rest_is_confirmed_with_the_boards_pose_read():
