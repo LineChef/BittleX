@@ -139,6 +139,12 @@ The leg offsets decide where G2's weight sits when he stands, and the legs that 
 right in the calibration pose can sag in opposite directions, so a calibration is judged by repeated stands, not by the calibration pose alone. The best outcome is a
 balanced stand that holds; the next best is a sag onto the two front legs, because the claw helps to hold the front.
 
+A sag is the leg servos protecting themselves under load, not a sign of a broken servo: a servo that carries a heavy load while G2 stands still eases off after a
+few seconds and the leg folds. The leg that carries the most weight reaches that point first, so the weight split decides where the first sag happens: moving weight
+off a leg delays its sag, and moving weight onto a leg makes it the first to give. When the other three legs take the weight, the body can stay level while one leg
+sags, so a stand that reads level is checked by eye as well. With the claw arm on, the target is the first sag on the two front legs: when they give, the body leans
+forward onto the claw, which holds the front up.
+
 How knee offsets move the weight, from the simulation model with the pod and the arm (about 502 g). A positive knee angle straightens the leg; the model takes its
 knee direction from the firmware's stand pose (upper legs 30, knees 30), not from a joint-by-joint check on G2.
 
