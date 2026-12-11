@@ -8,7 +8,9 @@ ends up resting in), then writes `~/.local/share/g2/falls/<date>_<time>.json` (`
     last frames) and the gravity direction there (which side of the body is on the floor);
   - the phases: when the stand-up before the fall started and ended, in seconds from the fall call (from the link's `last_stand_up`), and `tip_after_stand_start_s`, how long into that stand-up the tilt passed 20 degrees;
   - the hands: `first_handled_s`, when the acceleration left gravity's size (he was lifted or moved by a hand), and `righted_s`, when the tilt came back under 30 degrees (with no Pi command, a hand or the board);
-  - the context: the last motion command, and the commands the Pi sent in the 40 s before (from the command log).
+  - the context: the last motion command, and the commands the Pi sent in the 40 s before (from the command log);
+  - `camera_usb` (owner, 2026-12-11): the camera's USB state (every ttyACM port and the USB device behind it, `vision/usb_state.py`) at the fall call and when the record is written: a `devnum` that
+    changed between the two, or a port that went missing, means the camera reconnected during the fall.
 Never raises: a recorder error is logged and the fall handling goes on.
 """
 from __future__ import annotations
@@ -65,6 +67,23 @@ def _recent_commands(window_s: float, wall: float) -> list[dict]:
         return out[-120:]
     except Exception:  # noqa: BLE001
         return []
+
+
+def _usb_line(state: dict | None) -> str:
+    try:
+        from ..vision.usb_state import describe
+        return describe(state) if state else "unknown"
+    except Exception:  # noqa: BLE001
+        return "unknown"
+
+
+def _camera_usb() -> dict | None:
+    """The camera's USB state now (None if it cannot be read)."""
+    try:
+        from ..vision.usb_state import camera_usb_state
+        return camera_usb_state()
+    except Exception:  # noqa: BLE001
+        return None
 
 
 def _median(v: list[float]) -> float:
@@ -152,6 +171,7 @@ class FallRecorder:
                 g = accel_tilt_from_vertical(last[7], last[8], last[9])
                 ctx["tilt_gravity_deg"] = None if g is None else round(g, 1)    # the same moment from gravity
             ctx["last_motion_command"] = (getattr(self._link, "last_motion_command", "") or "") if self._link is not None else ""
+            ctx["camera_usb_at_fall"] = _camera_usb()
             self._pending = {"t0": now, "until": now + self._post_s, "wall": self._wall(), "context": ctx}
         except Exception:  # noqa: BLE001
             log.debug("fall recorder trigger failed", exc_info=True)
@@ -191,10 +211,13 @@ class FallRecorder:
             stamp = time.strftime("%Y%m%d_%H%M%S", time.localtime(p["wall"]))
             doc = {"when": time.strftime("%Y-%m-%d %H:%M:%S", time.localtime(p["wall"])), "columns": ["t_s", "roll", "pitch", "yaw", "gx", "gy", "gz", "ax", "ay", "az", "tilt", "tilt_rate"],
                    "context": p["context"], "phases": phases, "summary": summary, "commands": _recent_commands(CMD_WINDOW_S + self._post_s, self._wall()), "trace": rows}
+            usb = {"at_fall": p["context"].pop("camera_usb_at_fall", None), "after": _camera_usb()}
+            doc["camera_usb"] = usb
             path = d / f"{stamp}.json"
             path.write_text(json.dumps(doc) + "\n")
             self.saved.append(path)
-            log.warning("fall recorded: %s (peak tilt %s deg, resting on %s)", path, doc["summary"].get("peak_tilt_deg"), doc["summary"].get("floor_side_axis"))
+            log.warning("fall recorded: %s (peak tilt %s deg, resting on %s; camera usb at the fall: %s; %.0f s later: %s)", path, doc["summary"].get("peak_tilt_deg"), doc["summary"].get("floor_side_axis"),
+                        _usb_line(usb["at_fall"]), self._post_s, _usb_line(usb["after"]))
             return path
         except Exception:  # noqa: BLE001
             log.exception("could not save the fall record")
@@ -223,7 +246,8 @@ def record_from_throw(res: dict, *, directory: Path | None = None, context: dict
         d.mkdir(parents=True, exist_ok=True)
         stamp = time.strftime("%Y%m%d_%H%M%S", time.localtime(wall))
         doc = {"when": time.strftime("%Y-%m-%d %H:%M:%S", time.localtime(wall)), "columns": ["t_s", "roll", "pitch"], "context": dict(context or {}, source="throw_trace", skill=res.get("skill"), verdict=res.get("verdict")),
-               "phases": [], "summary": summary, "commands": _recent_commands(CMD_WINDOW_S, wall), "trace": [[round(r[0] - t_fall, 2), r[1], r[2]] for r in rows]}
+               "phases": [], "summary": summary, "commands": _recent_commands(CMD_WINDOW_S, wall), "trace": [[round(r[0] - t_fall, 2), r[1], r[2]] for r in rows],
+               "camera_usb": {"after": _camera_usb()}}
         path = d / f"{stamp}.json"
         path.write_text(json.dumps(doc) + "\n")
         log.warning("fall recorded from the throw's own trace (no stand guard in this process): %s", path)
@@ -266,7 +290,7 @@ def record_from_standup(ev: dict, *, wall_start: float | None = None, wall_end: 
         d.mkdir(parents=True, exist_ok=True)
         stamp = time.strftime("%Y%m%d_%H%M%S", time.localtime(wall))
         doc = {"when": time.strftime("%Y-%m-%d %H:%M:%S", time.localtime(wall)), "columns": ["t_s", "roll", "pitch", "tilt"], "context": context, "phases": sorted(phases, key=lambda x: x["t_s"]), "summary": summary,
-               "commands": _recent_commands(CMD_WINDOW_S, wall), "trace": rows}
+               "commands": _recent_commands(CMD_WINDOW_S, wall), "trace": rows, "camera_usb": {"after": _camera_usb()}}
         path = d / f"{stamp}.json"
         path.write_text(json.dumps(doc) + "\n")
         log.warning("fall recorded from the stand-up's own trace: %s", path)

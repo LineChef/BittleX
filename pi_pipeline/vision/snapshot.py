@@ -199,6 +199,15 @@ def next_bump(bump: int, s: ExposureStats) -> int | None:
     return None if nb == bump else nb
 
 
+def _usb_line(port: str) -> str:
+    """The camera's USB state in a few words, for the restart lines: a devnum that changes from one restart to the next means the module re-enumerated (owner, 2026-12-11)."""
+    try:
+        from .usb_state import camera_usb_state, describe
+        return describe(camera_usb_state(port))
+    except Exception:  # noqa: BLE001
+        return "unknown"
+
+
 class CameraSnapshotter:
     def __init__(self, port: str, baud: int = 921600, *, labels: list[str] | None = None, sensor_opt: int | None = None,
                  ae_bump: int = 0, timeout_s: float = 8.0, idle_close_s: float = 120.0, on_capture=None, click: bool = True, save_dir: str | None = None, keep_days: float = 0.0, exposure_check: bool = True,
@@ -294,7 +303,7 @@ class CameraSnapshotter:
         if trouble == "boot":
             state = await_boot(self._ser, self._clock)
             if state == "ready":
-                log.warning("camera: the module restarted on its own; it is back, setting it up again")
+                log.warning("camera: the module restarted on its own; it is back, setting it up again (usb: %s)", _usb_line(self._port))
                 self._configure()
                 return True
             trouble = state
@@ -394,8 +403,8 @@ class CameraSnapshotter:
             text = raw.decode("utf-8", "replace")
             kind = boot_line_kind(text)
             if kind is not None:                                          # the module restarted: write nothing more until it has booted
-                log.warning("camera: the module restarted %.1f s after the request (%r)%s", self._clock() - t0, text.strip()[:60],
-                            f"; before it: {heard}" if heard else "")
+                log.warning("camera: the module restarted %.1f s after the request (%r)%s; usb: %s", self._clock() - t0, text.strip()[:60],
+                            f"; before it: {heard}" if heard else "", _usb_line(self._port))
                 return None, kind
             snap = parse_invoke_line(text, self._labels)
             if snap is None and len(heard) < 6:
