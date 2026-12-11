@@ -10,6 +10,7 @@ Distances are in inches from the claw tip; bearings in degrees, + to the right. 
 from __future__ import annotations
 
 import math
+import time
 from dataclasses import dataclass, field
 
 from ..vision.basket_finder import true_from_old as _T
@@ -339,9 +340,11 @@ def nearer_prediction(a, b, pred: tuple):
 
 
 def lineup(look, mover, max_steps: int = 120, say=print, target_in: float | None = None, dist_tol: float | None = None, align_tol: float | None = None, first=None, announce=None, attempt_cap: int | None = ALIGN_ATTEMPTS, search_sign: int = 1, close_tol: float | None = None, hint_b: float | None = None,
-           stop_when=None, near_in: float | None = None) -> dict:
+           stop_when=None, near_in: float | None = None, clock=time.monotonic) -> dict:
     """Run the line-up. `search_sign`: -1 to search for the tub to the left first (it was last seen there), else to the right. `look()` takes a fresh picture and returns a reading or None; `mover` has scan(deg), pivot(deg), nudge(deg), forward(inches), back(inches) (each one step, then still, and answering "fell" when he went over). Returns
     {"outcome": "aligned" | "forced" (the shot is taken after ALIGN_ATTEMPTS attempts, aligned or not) | "basket_not_found" | "could_not_align" | "too_many_steps" | "fell", "steps": [...], "last": reading}.
+    Each logged step carries its timing (owner, 2026-12-10: which kind of step costs the most time): "t_s" seconds from the line-up's start to the decision, "look_s" the seconds of
+    pictures before it (one, or two for a doubt or a first sighting), "move_s" the seconds its move took (none for a look, a shot or a give-up).
     `stop_when`: None (the shot's line-up), or a callable asked after every picture `look()` takes; an outcome it returns (not None) ends the line-up at once with that outcome, no further move or picture (the confirm walk-up: two pictures that agree on a puck inside the tub are the answer, owner approved 2026-12-09). `near_in`: passed to `next_action` (the confirm walk-up's near edge; None for the shot)."""
     st, reading = LineupState(cap=attempt_cap, search_sign=-1 if search_sign < 0 else 1), None
 
@@ -354,7 +357,9 @@ def lineup(look, mover, max_steps: int = 120, say=print, target_in: float | None
     sights: list = []                                                                    # the far first sightings and whether a second picture confirmed each (returned as "first_sights")
     unseen = first is None                                                               # the last decision had no tub (or this is the start with no reading in hand): the next far reading is a first sighting
     searching = False                                                                    # "searching for the basket" aloud once when a search for the tub begins (owner, 2026-11-25)
+    t0 = clock()
     for _ in range(max_steps):
+        t_step = clock()
         if stop_requested():
             return {"outcome": "stopped", "steps": st.log, "last": reading, "first_sights": sights}
         took = first is None
@@ -367,7 +372,8 @@ def lineup(look, mover, max_steps: int = 120, say=print, target_in: float | None
                 return out
             kept = nearer_prediction(reading, again, pred)
             st.log.append({"action": "doubt", "value": 0.0, "why": "reading far from the prediction: a second picture", "claw_in": round(reading.claw_in, 1), "bearing_deg": round(reading.bearing_deg, 1),
-                           "predicted": [round(pred[0], 1), round(pred[1], 1)], "again": None if again is None else [round(again.claw_in, 1), round(again.bearing_deg, 1)]})
+                           "predicted": [round(pred[0], 1), round(pred[1], 1)], "again": None if again is None else [round(again.claw_in, 1), round(again.bearing_deg, 1)],
+                           "t_s": round(clock() - t0, 1)})
             say(f"line-up: the tub read {reading.claw_in:.1f} in at {reading.bearing_deg:+.0f} deg, expected about {pred[0]:.1f} in at {pred[1]:+.0f}: a second picture")
             reading = kept
         if unseen and pred is None and reading is not None and float(reading.claw_in) >= FIRST_SIGHT_CONFIRM_IN:
@@ -384,8 +390,9 @@ def lineup(look, mover, max_steps: int = 120, say=print, target_in: float | None
         act = next_action(reading, st, target_in, dist_tol, align_tol, close_tol, near_in)
         unseen = reading is None
         pred = predict(reading, act)
+        t_dec = clock()
         st.log.append({"action": act.kind, "value": round(act.value, 1), "why": act.why, "claw_in": None if reading is None else round(reading.claw_in, 1),
-                       "bearing_deg": None if reading is None else round(reading.bearing_deg, 1)})
+                       "bearing_deg": None if reading is None else round(reading.bearing_deg, 1), "t_s": round(t_dec - t0, 1), "look_s": round(t_dec - t_step, 1)})
         if act.kind in ("scan", "arc") and reading is None and not searching and announce is not None:
             searching = True
             try:
@@ -403,6 +410,8 @@ def lineup(look, mover, max_steps: int = 120, say=print, target_in: float | None
             continue                                                                       # no move: the next picture is the look
         if hasattr(mover, "set_distance"):
             mover.set_distance(None if reading is None else float(reading.claw_in))      # the turn picks the in-place pivot or the walking arc by how far the target is (opencat.lineup_tokens), as the ball goal's run loop tells it
-        if any(getattr(mover, act.kind)(v) == "fell" for v in (turn_chunks(act.value) if act.kind in ("scan", "pivot") else [act.value])):   # a mover answers "fell" when he went over: the line-up ends there, the caller lays him down
+        went_over = any(getattr(mover, act.kind)(v) == "fell" for v in (turn_chunks(act.value) if act.kind in ("scan", "pivot") else [act.value]))   # a mover answers "fell" when he went over
+        st.log[-1]["move_s"] = round(clock() - t_dec, 1)
+        if went_over:                                                                      # the line-up ends there, the caller lays him down
             return {"outcome": "fell", "steps": st.log, "last": reading, "first_sights": sights}
     return {"outcome": "too_many_steps", "steps": st.log, "last": reading, "first_sights": sights}

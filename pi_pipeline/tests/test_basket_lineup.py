@@ -618,3 +618,42 @@ def test_a_reading_cut_off_by_the_edge_is_a_hint_not_a_position():
     bl.next_action(EdgeRead(11.0, -35.0), st)
     bl.next_action(Read(11.0, -35.0), st)                                                         # a reading that is not cut off starts the count over
     assert st.edge_hints == 0
+
+
+def test_each_logged_line_up_step_carries_its_timing():
+    """Owner 2026-12-10: the line-up log says how long each step took (t_s from the start, look_s of pictures before it, move_s of its move), so the slow kinds of step can be found."""
+    now = [100.0]
+
+    def clock():
+        return now[0]
+
+    class World:
+        def __init__(self):
+            self.d, self.b = 9.0, 0.0
+
+        def look(self):
+            now[0] += 1.5                                                # a picture takes 1.5 s
+            return Read(self.d, self.b)
+
+        def back(self, inches):
+            now[0] += 4.0                                                # a back-up takes 4 s
+            self.d += inches
+
+        def forward(self, inches):
+            now[0] += 3.0
+            self.d -= inches
+
+        def pivot(self, deg):
+            now[0] += 2.0
+            self.b -= deg
+
+        nudge = scan = arc = pivot
+
+    w = World()
+    r = bl.lineup(w.look, w, say=lambda s: None, clock=clock)
+    assert r["outcome"] == "aligned"
+    steps = r["steps"]
+    first = steps[0]
+    assert first["action"] == "back" and first["t_s"] == 1.5 and first["look_s"] == 1.5 and first["move_s"] == 4.0
+    assert all("t_s" in s for s in steps) and all("move_s" in s for s in steps if s["action"] not in ("shoot", "give_up", "look", "doubt"))
+    assert [s["t_s"] for s in steps] == sorted(s["t_s"] for s in steps)
