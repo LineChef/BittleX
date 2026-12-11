@@ -657,3 +657,128 @@ def test_each_logged_line_up_step_carries_its_timing():
     assert first["action"] == "back" and first["t_s"] == 1.5 and first["look_s"] == 1.5 and first["move_s"] == 4.0
     assert all("t_s" in s for s in steps) and all("move_s" in s for s in steps if s["action"] not in ("shoot", "give_up", "look", "doubt"))
     assert [s["t_s"] for s in steps] == sorted(s["t_s"] for s in steps)
+
+
+class _Moves:
+    """A mover that only records its moves."""
+    def __init__(self):
+        self.moves = []
+
+    def set_distance(self, d):
+        pass
+
+    def __getattr__(self, kind):
+        def go(v):
+            self.moves.append((kind, round(v, 2)))
+            return "ok"
+        return go
+
+
+def _backs(out):
+    return [s for s in out["steps"] if s["action"] == "back"]
+
+
+def _run(reads, first=None, **kw):
+    it = iter(reads)
+    m = _Moves()
+    out = bl.lineup(lambda: next(it), m, say=lambda s: None, first=first, max_steps=kw.pop("max_steps", 3), **kw)
+    return out, m
+
+
+def test_a_back_up_from_a_doubted_reading_is_capped_even_when_the_second_picture_repeats_it(true_scale, monkeypatch):
+    """Owner, 2026-12-11 (gap a): the tub 15 in ahead read 8.0 after a walk that should have left it at 15, the second picture from the same spot read 8.1, and he backed 8.2 in and lost the tub."""
+    monkeypatch.delenv("G2_LINEUP_DOUBT_BACK", raising=False)
+    out, m = _run([Read(8.0, 0.0), Read(8.1, 0.0), Read(11.1, 0.0)], first=Read(20.0, 0.0))
+    assert m.moves[0] == ("forward", 5.0)                                                       # the walk that predicts 15.0
+    b = _backs(out)[0]
+    assert b["value"] == bl.DOUBT_BACK_MAX_IN and "untrusted reading, doubted" in b["why"] and "too close" in b["why"]
+    assert any(s["action"] == "doubt" for s in out["steps"])
+
+
+def test_a_back_up_from_a_doubted_reading_whose_second_picture_sees_no_tub_is_capped(true_scale):
+    """Gap b: 9.6 read where 15.8 was expected, the second picture saw no tub, the doubted 9.6 was kept and he backed 6.9 in and lost the tub. The doubted reading is still kept (a reading beats None), the back-up is the capped one."""
+    out, m = _run([Read(9.6, 0.0), None, Read(12.6, 0.0)], first=Read(21.8, 0.0))         # a 6 in walk predicts 15.8
+    b = _backs(out)[0]
+    assert b["value"] == bl.DOUBT_BACK_MAX_IN and b["claw_in"] == 9.6 and "second picture saw no tub" in b["why"]
+
+
+def test_a_near_reading_with_no_prediction_backs_up_a_capped_step(true_scale):
+    """Gap c: the first reading after a picture with no tub (nothing to check it against) read 9.0 and he backed 7.6 in and lost the tub; the first reading of a line-up has no prediction either."""
+    out, m = _run([None, Read(9.0, 0.0), Read(12.0, 0.0)])
+    assert m.moves[0][0] == "scan"
+    b = _backs(out)[0]
+    assert b["value"] == bl.DOUBT_BACK_MAX_IN and "no prediction" in b["why"]
+    out, m = _run([Read(9.0, 0.0), Read(12.0, 0.0)], max_steps=1)
+    assert m.moves == [("back", bl.DOUBT_BACK_MAX_IN)]
+    out, m = _run([Read(2.9, 0.0), Read(5.9, 0.0)], max_steps=2)                                  # a real 2.9 in reading (2:31 PM) still backs out, 3 inches at a time until a reading agrees with the prediction
+    assert m.moves[0] == ("back", bl.DOUBT_BACK_MAX_IN) and "inside the buffer" in _backs(out)[0]["why"]
+    assert m.moves[1][0] == "back" and m.moves[1][1] == round(bl.back_inches_to_target(5.9, 0.0), 2) > bl.DOUBT_BACK_MAX_IN
+
+
+def test_a_trusted_near_reading_keeps_the_full_back_up(true_scale):
+    """A reading that agrees with the prediction is believed: one back-up all the way to the shot distance, as before."""
+    out, m = _run([Read(10.0, 0.0), Read(15.0, 0.0)], first=Read(9.5, 0.0))
+    assert m.moves[0] == ("back", bl.DOUBT_BACK_MAX_IN)                                         # the first reading: nothing predicted it
+    full = bl.back_inches_to_target(10.0, 0.0)
+    assert full > bl.DOUBT_BACK_MAX_IN and m.moves[1] == ("back", round(full, 2)) and "untrusted" not in _backs(out)[1]["why"]   # 10.0 where 12.5 was expected: within DOUBT_IN, trusted
+    st = bl.LineupState()
+    assert bl.next_action(Read(9.0, 0.0), st).value == bl.back_inches_to_target(9.0, 0.0)        # next_action called directly: trusted unless told otherwise
+
+
+def test_the_capped_back_up_switch_reverts(true_scale, monkeypatch):
+    monkeypatch.setenv("G2_LINEUP_DOUBT_BACK", "0")
+    out, m = _run([Read(8.0, 0.0), Read(8.1, 0.0), Read(15.0, 0.0)], first=Read(20.0, 0.0))
+    assert m.moves[1] == ("back", round(bl.back_inches_to_target(8.1, 0.0), 2)) and "untrusted" not in _backs(out)[0]["why"]
+    out, m = _run([Read(9.0, 0.0), Read(15.0, 0.0)], max_steps=1)
+    assert m.moves == [("back", round(bl.back_inches_to_target(9.0, 0.0), 2))]
+
+
+def test_just_inside_the_near_edge_and_off_to_the_side_the_shot_line_up_turns_first(true_scale, monkeypatch):
+    """Owner, 2026-12-11 (six overshoots): a reading just inside the near edge got the shortest back-up (1.5 in) to the far side, the alignment turn then crept him back inside, and he backed up again. The turn comes first; the next picture decides the back-up."""
+    monkeypatch.delenv("G2_LINEUP_TURN_FIRST", raising=False)
+    t = bl.TARGET_IN
+    edge = t - bl.SHOT_CLOSE_TOL_IN - bl.EDGE_IN
+    a = bl.next_action(Read(edge - 0.5, 6.0), bl.LineupState())
+    assert a.kind == "nudge" and a.value == 6.0 and "turn first" in a.why
+    assert bl.next_action(Read(edge - 0.5, 1.0), bl.LineupState()).kind == "back"                 # facing it: the back-up as before
+    assert bl.next_action(Read(edge - bl.MIN_STEP_IN - 0.1, 6.0), bl.LineupState()).kind == "back"   # nearer than the shortest back-up covers: the back-up as before
+    assert bl.next_action(Read(edge - 0.5, 6.0), bl.LineupState(), near_in=bl.CONFIRM_NEAR_IN).kind == "back"   # only the shot's line-up (no near edge given)
+    monkeypatch.setenv("G2_LINEUP_TURN_FIRST", "0")
+    assert bl.next_action(Read(edge - 0.5, 6.0), bl.LineupState()).kind == "back"                 # the switch reverts
+
+
+def test_the_run_2_ping_pong_at_the_near_edge_is_one_turn_and_one_back_up(true_scale, monkeypatch):
+    """A replay of the Dec 11 sequence (shot reading 16.5 learned): 15.5 at 6.7 deg, back 1.5 to 17.0, the turn crept him to 15.0, back 1.5 again. Turned first: the turn, then one back-up to the shot distance."""
+    monkeypatch.setattr(bl, "TARGET_IN", 16.5)
+    monkeypatch.delenv("G2_LINEUP_DOUBT_BACK", raising=False)
+
+    class World:
+        def __init__(self):
+            self.d, self.b, self.moves = 15.5, 6.7, []
+
+        def look(self):
+            return Read(round(self.d, 2), round(self.b, 2))
+
+        def nudge(self, deg):
+            self.moves.append("nudge")
+            self.d -= bl.NUDGE_CREEP_IN
+            self.b -= deg
+
+        def back(self, inches):
+            self.moves.append("back")
+            self.d += inches
+
+        def forward(self, inches):
+            self.moves.append("forward")
+            self.d -= inches
+
+        pivot = scan = arc = nudge
+
+    monkeypatch.delenv("G2_LINEUP_TURN_FIRST", raising=False)
+    w = World()
+    r = bl.lineup(w.look, w, say=lambda s: None)
+    assert r["outcome"] == "aligned" and w.moves == ["nudge", "back"], w.moves
+    monkeypatch.setenv("G2_LINEUP_TURN_FIRST", "0")
+    w = World()
+    r = bl.lineup(w.look, w, say=lambda s: None)
+    assert r["outcome"] == "aligned" and w.moves == ["back", "nudge", "back"], w.moves               # the old way: two back-ups

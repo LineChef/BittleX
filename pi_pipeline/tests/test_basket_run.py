@@ -1015,30 +1015,21 @@ def test_a_full_round_picks_up_the_puck_in_front_lines_up_on_the_tub_and_then_th
     assert a["holding"] is False                                                                           # still the round's first shot (a half point), not a follow-up
 
 
-def test_the_round_ends_when_both_pick_up_tries_leave_the_puck_on_the_floor(monkeypatch):
+def test_a_bad_first_pick_up_is_not_tried_again_he_circles_the_tub_instead(monkeypatch):
+    """Owner, 2026-12-11 (replacing the 2026-12-07 second try): the round start's one pick-up, and a puck not in the claw sends him to the tub and round it, never a second pick in place."""
     monkeypatch.setenv("G2_BASKET_FULL_ROUND", "1")
-
-    class Miss(Env):
-        def close_reading(self):
-            return None
-
-        def look(self):
-            b, _p = super().look()
-            return b, (P(2.0, 0.0) if self.picks and self.w.moves else None)
-    env = Miss([ok()])
-    r = br.run_sequence(env, say=lambda s: None)
-    assert r["outcome"] == "pick_failed" and env.picks == 2 and env.thrown == []                         # two tries, no throw
-    assert r["attempts"][0]["start"]["pick"]["outcome"] == "not_held"
-
-
-def test_a_bad_first_pick_up_gets_one_more_try_and_a_good_second_goes_on(monkeypatch):
-    monkeypatch.setenv("G2_BASKET_FULL_ROUND", "1")
-    verdicts = iter(["not_held", "held"])
-    monkeypatch.setattr(br, "held_verdict", lambda env: (next(verdicts), "floor", None))
-    env = Env([ok()], puck_after=["in"], basket_start=(bl.TARGET_IN + 1.0, 0.0))
+    assert br.START_PICK_TRIES == 1
+    monkeypatch.setattr(br, "held_verdict", lambda env: ("not_held", "floor", None))
+    monkeypatch.setattr(br, "circle_search", lambda env, **k: {"outcome": "circled_twice", "steps": [], "puck": None, "basket": None})
+    logged = []
+    monkeypatch.setattr(br, "log_pick", lambda env, pre, outcome, *a, **k: logged.append(outcome))
+    env = Env([ok()])
     env.close_reading = lambda: None
     r = br.run_sequence(env, say=lambda s: None)
-    assert env.picks == 2 and r["attempts"][0]["start"]["pick"]["outcome"] == "held" and r["attempts"][0]["start"]["pick"]["tries"] == 2
+    start = r["attempts"][0]["start"]
+    assert env.picks == 1 and env.thrown == [] and start["pick"] == {"outcome": "not_held", "source": "floor", "tries": 1}
+    assert len(logged) == 1 and "missed_pick_search" in start                                          # one pick-ledger row for the one pick
+    assert r["outcome"] != "pick_failed"
 
 
 def test_a_tub_that_cannot_be_reached_in_four_attempts_still_gets_the_shot_with_the_switch_on(monkeypatch):
@@ -1564,9 +1555,9 @@ def _spy_retrieve(monkeypatch):
     seen = []
     orig = br.retrieve
 
-    def spy(env, say=print, on_step=None, first=None, announce=None, tub=None):
-        seen.append({"first": first, "tub": tub})
-        return orig(env, say=say, on_step=on_step, first=first, announce=announce, tub=tub)
+    def spy(env, say=print, on_step=None, first=None, announce=None, tub=None, search_after=()):
+        seen.append({"first": first, "tub": tub, "search_after": search_after})
+        return orig(env, say=say, on_step=on_step, first=first, announce=announce, tub=tub, search_after=search_after)
     monkeypatch.setattr(br, "retrieve", spy)
     return seen
 
@@ -1750,3 +1741,192 @@ def test_run_1_of_2026_12_09_the_make_is_called_from_the_walk_up_pictures_with_n
     rec = {"after": {}}
     res = br.confirm_throw(env, rec, say=lambda s: None, first=_tub(16.0, 0.0))
     assert rec["confirm"]["walkup"]["outcome"] == "aligned" and res["code"] == bo.MISSED and not any(m[0] == "nudge" for m in env.moves)
+
+
+def _round_start_env(monkeypatch, first, cls=None):
+    """A normal round start (not chained) whose pick-up's hold check says `first`; every later hold check (the retrieval's pick-up) says held. The puck lies behind the tub, seen after a few arcs."""
+    monkeypatch.setenv("G2_BASKET_FULL_ROUND", "1")
+    _verdicts(monkeypatch, first)
+    env = (cls or Chained)([ok()], puck_after=["in"], start_mode="normal")
+    env.w.hidden = (14.0, 20.0)
+    return env
+
+
+def test_a_round_start_pick_up_that_left_the_puck_on_the_floor_circles_the_tub_fetches_it_then_lines_up(monkeypatch):
+    """Owner, 2026-12-11: "after the first pickup, g2 should look to see if the puck is in his claw and if it isn't, he should approach the tub, get within turning distance, then pivot 90 degrees and start the arc search for the puck"."""
+    order = []
+    for name in ("circle_search", "retrieve", "lineup_phase"):
+        orig = getattr(br, name)
+        monkeypatch.setattr(br, name, (lambda n, f: lambda *a, **k: order.append(n) or f(*a, **k))(name, orig))
+    seen = _spy_retrieve(monkeypatch)
+    env = _round_start_env(monkeypatch, "not_held")
+    r = br.run_sequence(env, say=lambda s: None, max_attempts=1)
+    a = r["attempts"][0]
+    start = a["start"]
+    search = start["missed_pick_search"]
+    assert order[:3] == ["circle_search", "retrieve", "lineup_phase"] and "chained" not in start
+    assert start["pick"] == {"outcome": "not_held", "source": "jaw_votes", "tries": 1}
+    assert search["circle"]["outcome"] == "found" and any(s["action"] == "arc" for s in search["circle"]["steps"]) and search["retrieval"]["outcome"] == "retrieved"
+    assert seen[0]["first"] is not None and seen[0]["first"][1] is not None                          # the retrieval starts from what the circle saw
+    assert env.picks == 2 and start["lineup"]["outcome"] in br.LINEUP_GO and env.thrown == [True] and r["outcome"] == "made"
+    assert "retrieval" not in a and "circle" not in a                                               # the attempt's own after-miss keys stay free
+
+
+def test_a_round_start_search_that_finds_no_puck_ends_the_round_at_rest(monkeypatch):
+    class E(Chained):
+        lies = 0
+
+        def lie_down(self):
+            E.lies += 1
+    monkeypatch.setattr(br, "circle_search", lambda env, **k: {"outcome": "circled_twice", "steps": [], "puck": None, "basket": None})
+    monkeypatch.setattr(br, "retrieve", lambda *a, **k: pytest.fail("a retrieval with no puck found"))
+    env = _round_start_env(monkeypatch, "not_held", E)
+    r = br.run_sequence(env, say=lambda s: None, max_attempts=1)
+    start = r["attempts"][0]["start"]
+    assert r["outcome"] == "circled_twice" and start["missed_pick_search"]["retrieval"]["outcome"] == "puck_not_found" and E.lies == 1
+    assert env.thrown == [] and env.picks == 1 and "lineup" not in start
+    monkeypatch.setattr(br, "circle_search", lambda env, **k: {"outcome": "fell", "steps": [], "puck": None, "basket": None})
+    E.lies = 0
+    env = _round_start_env(monkeypatch, "not_held", E)
+    r = br.run_sequence(env, say=lambda s: None, max_attempts=1)
+    assert r["outcome"] == "fell" and r["attempts"][0]["start"]["missed_pick_search"]["retrieval"]["outcome"] == "fell" and E.lies == 0     # a fall is never laid in rest
+
+
+def test_a_round_start_retrieval_that_gives_up_ends_the_round_with_its_outcome(monkeypatch):
+    monkeypatch.setattr(br, "retrieve", lambda *a, **k: {"outcome": "could_not_reach_puck", "steps": []})
+    monkeypatch.setattr(br, "lineup_phase", lambda *a, **k: pytest.fail("a line-up with no puck"))
+    env = _round_start_env(monkeypatch, "not_held")
+    r = br.run_sequence(env, say=lambda s: None, max_attempts=1)
+    assert r["outcome"] == "could_not_reach_puck" and r["attempts"][0]["start"]["missed_pick_search"]["retrieval"]["outcome"] == "could_not_reach_puck" and env.thrown == []
+
+
+def test_a_round_start_pick_up_held_or_unsure_goes_straight_to_the_line_up(monkeypatch):
+    for verdict in ("held", "unsure"):
+        monkeypatch.setattr(br, "circle_search", lambda *a, **k: pytest.fail("a circle after a held pick-up"))
+        env = _round_start_env(monkeypatch, verdict)
+        env.w.basket = (bl.TARGET_IN + 1.0, 0.0)
+        r = br.run_sequence(env, say=lambda s: None, max_attempts=1)
+        start = r["attempts"][0]["start"]
+        assert env.picks == 1 and start["pick"]["outcome"] == verdict and "missed_pick_search" not in start
+        assert start["lineup"]["outcome"] in br.LINEUP_GO and env.thrown == [True]
+
+
+def test_a_fall_in_the_round_start_hold_check_ends_the_round_with_no_search(monkeypatch):
+    monkeypatch.setattr(br, "circle_search", lambda *a, **k: pytest.fail("a circle after a fall"))
+    env = _round_start_env(monkeypatch, "fell")
+    r = br.run_sequence(env, say=lambda s: None, max_attempts=1)
+    assert r["outcome"] == "fell" and env.picks == 1 and env.thrown == [] and "missed_pick_search" not in r["attempts"][0]["start"]
+
+
+def test_the_round_start_and_the_after_miss_search_share_one_find_and_fetch(monkeypatch):
+    """One search-and-pick-up (behavior/basket_run.find_and_fetch) for a missed throw and for a round start that left the puck on the floor, so the two never drift."""
+    import inspect
+    calls = []
+    orig = br.find_and_fetch
+
+    def spy(env, rec, where, *a, **k):
+        calls.append(("rec" if where is rec else "start" if where is rec.get("start", {}).get("missed_pick_search") else "other"))
+        return orig(env, rec, where, *a, **k)
+    monkeypatch.setattr(br, "find_and_fetch", spy)
+    env = _round_start_env(monkeypatch, "not_held")
+    br.run_sequence(env, say=lambda s: None, max_attempts=1)
+    monkeypatch.setenv("G2_BASKET_FULL_ROUND", "0")
+    monkeypatch.setattr(br, "held_verdict", lambda env: ("held", "jaw_votes", None))
+    env = Env([ok(), ok()], puck_after=["behind", "in"])
+    r = br.run_sequence(env, say=lambda s: None)
+    assert calls == ["start", "rec"] and r["attempts"][0]["circle"]["outcome"] == "found" and r["outcome"] == "made"     # the after-miss search as before, through the helper
+    for fn in (br._attempt_once, br.start_round):
+        src = inspect.getsource(fn)
+        assert "find_and_fetch(" in src and "circle_search(" not in src and "retrieve(" not in src
+    assert "find_and_fetch(" in inspect.getsource(br.chained_start)
+
+
+def _chained_verdicts(monkeypatch, seq, then="held"):
+    """The hold checks in order: the chained start's own, then each pick-up's; `then` after the list."""
+    it = iter(seq)
+    monkeypatch.setattr(br, "held_verdict", lambda env: (next(it, then), "jaw_votes", {"jaw": []}))
+
+
+def test_a_chained_starts_new_pick_up_after_the_drop_that_misses_circles_the_tub_fetches_it_then_lines_up(monkeypatch):
+    """Owner, 2026-12-11: the chained start's new pick-up after the drop and back-up is the round's first pick-up; not in the claw sends him to the tub and round it (the same find_and_fetch), never a second pick in place."""
+    monkeypatch.setenv("G2_BASKET_FULL_ROUND", "1")
+    _chained_verdicts(monkeypatch, ["held", "not_held"])
+    seen = _spy_retrieve(monkeypatch)
+    order = []
+    orig_c = br.circle_search
+    monkeypatch.setattr(br, "circle_search", lambda *a, **k: order.append("circle") or orig_c(*a, **k))
+    env = Chained([ok()], puck_after=["in"])
+    env.w.hidden = (14.0, 20.0)                                                     # after the missed pick-up the puck is behind the tub: seen after a few arcs
+    env.pick_works = True
+    r = br.run_sequence(env, say=lambda s: None, max_attempts=1)
+    a = r["attempts"][0]
+    ch = a["start"]["chained"]
+    assert ch["path"] == "drop" and ch["retrieval"]["outcome"] == br.NOT_IN_CLAW and ch["retrieval"]["held"] == "not_held"
+    assert seen[0]["search_after"] == br.SEARCH_AFTER_PICK and seen[1]["search_after"] == ()      # the search's own retrieval tries again as after any miss
+    assert order == ["circle"] and ch["missed_pick_search"]["circle"]["outcome"] == "found" and ch["missed_pick_search"]["retrieval"]["outcome"] == "retrieved"
+    assert env.picks == 2 and a["start"]["lineup"]["outcome"] in br.LINEUP_GO and env.thrown == [True] and "circle" not in ch
+
+
+def test_a_chained_starts_search_that_finds_no_puck_ends_the_round_at_rest(monkeypatch):
+    monkeypatch.setenv("G2_BASKET_FULL_ROUND", "1")
+    _chained_verdicts(monkeypatch, ["held", "not_held"])
+    monkeypatch.setattr(br, "circle_search", lambda env, **k: {"outcome": "tub_lost", "steps": [], "puck": None, "basket": None})
+
+    class E(Chained):
+        lies = 0
+
+        def lie_down(self):
+            E.lies += 1
+    env = E([ok()])
+    r = br.run_sequence(env, say=lambda s: None, max_attempts=1)
+    ch = r["attempts"][0]["start"]["chained"]
+    assert r["outcome"] == "tub_lost" and ch["missed_pick_search"]["retrieval"]["outcome"] == "puck_not_found" and E.lies == 1 and env.thrown == [] and env.picks == 1
+
+
+def test_a_chained_start_new_pick_up_held_or_unsure_goes_on_with_no_search(monkeypatch):
+    for second in ("held", "unsure"):
+        monkeypatch.setenv("G2_BASKET_FULL_ROUND", "1")
+        _chained_verdicts(monkeypatch, ["held", second])
+        monkeypatch.setattr(br, "find_and_fetch", lambda *a, **k: pytest.fail("a search after a held pick-up"))
+        env = Chained([ok()], puck_after=["in"], basket_start=(bl.TARGET_IN + 1.0, 0.0))
+        r = br.run_sequence(env, say=lambda s: None, max_attempts=1)
+        ch = r["attempts"][0]["start"]["chained"]
+        assert ch["retrieval"]["outcome"] == "retrieved" and "missed_pick_search" not in ch and env.picks == 1 and env.thrown == [True]
+
+
+def test_unsure_joins_the_search_with_the_one_condition(monkeypatch):
+    """Still open with the owner (2026-12-11): what "unsure" after a round's first pick-up does. Today it goes on as held; adding it to SEARCH_AFTER_PICK is the one change that sends it to the search, at both round starts."""
+    assert br.SEARCH_AFTER_PICK == ("not_held",)
+    monkeypatch.setattr(br, "SEARCH_AFTER_PICK", ("not_held", "unsure"))
+    env = _round_start_env(monkeypatch, "unsure")
+    r = br.run_sequence(env, say=lambda s: None, max_attempts=1)
+    assert r["attempts"][0]["start"]["missed_pick_search"]["retrieval"]["outcome"] == "retrieved" and env.picks == 2
+    _chained_verdicts(monkeypatch, ["held", "unsure"])
+    env = Chained([ok()], puck_after=["in"])
+    env.w.hidden = (14.0, 20.0)
+    r = br.run_sequence(env, say=lambda s: None, max_attempts=1)
+    ch = r["attempts"][0]["start"]["chained"]
+    assert ch["retrieval"]["outcome"] == br.NOT_IN_CLAW and ch["missed_pick_search"]["retrieval"]["outcome"] == "retrieved" and env.picks == 2
+
+
+def test_the_pick_up_drill_and_the_after_miss_retrieval_keep_trying_in_place(monkeypatch):
+    """search_after is empty by default: a retrieval that is not a round's first pick-up (after a miss, the drill) tries the pick-up again as before."""
+    _chained_verdicts(monkeypatch, ["not_held"])
+
+    class E(Env):
+        def pick(self):
+            out = super().pick()
+            if self.picks == 1:
+                self.reappear = True                                              # the first pick closed on nothing: the puck turns up again on the next look
+            return out
+
+        def look(self):
+            if getattr(self, "reappear", False):
+                self.reappear, self.w.puck = False, (8.0, 0.0)
+                return None, None
+            return super().look()
+    env = E([])
+    env.w.puck = (8.0, 0.0)
+    env.close_reading = lambda: None
+    r = br.retrieve(env, say=lambda s: None)
+    assert r["outcome"] == "retrieved" and env.picks == 2
