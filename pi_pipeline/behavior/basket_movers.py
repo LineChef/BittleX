@@ -36,7 +36,10 @@ TURN_MAX_DEG = 60.0                                      # a safety cap on one t
 # turn under PIVOT_MIN_DEG is the TIMED walking arc (`arc`), never gyro-stopped; it creeps 0.6 to 3 inches forward, so the retrieval does no turning inside 3 inches. G2_BASKET_MOVES=v1 brings back the old tables and turns.
 FWD_POINTS = ((0.4, 1.0), (0.6, 4.3), (0.9, 5.7), (1.2, 7.0), (2.0, 10.0))    # (commanded seconds, median inches): the 2026-11-28 calibration, 1.2 s from the 2026-11-27 logs (4.4 to 9.1, mean 7) and 2.0 s from 2026-11-23
 FWD_TAIL_IN_S = 3.75                                                        # past 2 s: the slope between the last two points
-BACK_POINTS_V2 = ((0.6, 2.2), (1.0, 3.1), (1.5, 4.8), (2.0, 9.3), (3.0, 15.3))
+# The back-up rows below 2 s (2026-12-10, after the leg recalibration, the plain back-up `kbkF` that is now the default, back-up drill with the puck about 12 inches out): medians of 6 to 12 runs
+# each; a run of the same length varies a lot (0.3 s moved 0.1 to 4.0 inches, 0.6 s 1.4 to 8.2, 1.0 s 4.9 to 9.7), and no back-up moves him reliably less than about 2 inches.
+# The 2 s and 3 s rows are the older measurements (2026-11-23).
+BACK_POINTS_V2 = ((0.3, 2.7), (0.4, 3.0), (0.6, 3.8), (1.0, 6.1), (2.0, 9.3), (3.0, 15.3))
 NUDGE_MIN_S = 0.4                                                           # the shortest timed turn pulse (a gait run shorter moves him hardly at all)
 
 
@@ -65,7 +68,7 @@ def forward_seconds_v2(inches: float) -> float:
 
 
 def back_seconds_v2(inches: float) -> float:
-    """Commanded seconds for a back-up of about `inches` by the measured table (never under its 0.6 s; past 15.3 inches the old tail slope; capped at BACK_MAX_IN)."""
+    """Commanded seconds for a back-up of about `inches` by the measured table (never under its first row, 0.3 s; past 15.3 inches the old tail slope; capped at BACK_MAX_IN)."""
     inches = min(max(inches, 0.0), BACK_MAX_IN)
     (s_last, d_last) = BACK_POINTS_V2[-1]
     if inches > d_last:

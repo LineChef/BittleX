@@ -39,11 +39,12 @@ class _Robot:
 def test_the_step_tables_are_the_measured_ones():
     assert bm.forward_seconds_v2(1.0) == 0.4 and bm.forward_seconds_v2(4.3) == 0.6 and bm.forward_seconds_v2(0.2) == 0.4
     assert 0.4 < bm.forward_seconds_v2(3.0) < 0.6 and bm.forward_seconds_v2(10.0) == 2.0
-    assert bm.back_seconds_v2(2.2) == 0.6 and bm.back_seconds_v2(3.1) == 1.0 and bm.back_seconds_v2(1.0) == 0.6
+    assert bm.back_seconds_v2(3.8) == 0.6 and bm.back_seconds_v2(6.1) == 1.0 and bm.back_seconds_v2(2.7) == 0.3 and bm.back_seconds_v2(1.0) == 0.3   # 2026-12-10 plain back-up rows
+    assert 0.6 < bm.back_seconds_v2(4.8) < 1.0 and bm.back_seconds_v2(9.3) == 2.0 and abs(bm.back_seconds_v2(12.0) - (2.0 + (12.0 - 9.3) / 6.0)) < 1e-9
     r = _Robot()
     m = bm.BasketMover(r)
     m.forward(1.0)
-    m.back(3.1)
+    m.back(6.1)
     assert r.calls == [("walk", 0.4), ("back", 1.0)]                 # no more 1.2 s floor on a forward step
 
 

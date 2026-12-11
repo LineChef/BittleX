@@ -5,8 +5,9 @@ in the 2026-11-29 trials the more of a back-up was `kbkL` the less it curved (`k
 
 `plan(seconds, variant)` returns [(token, seconds)]: the gaits to play one after another, each ending in the link's balance. `SerialRobot.back` plays it, and the exploration driver's hit back-up schedules it, so every mode backs up the same way.
 Variants (also what `g2backtry` and the step calibration measure): "F" the plain `kbkF`, "L" / "R" the turning gaits for the whole time, "F+L" / "F+R" `kbkF` then MIX_SHARE of the time on the turning gait, "S" the straightening
-mix (`kbkF` then SHARE of the time on `kbkL`). No variant: "S" unless the switch G2_BACK_STRAIGHT is set to 0 or the back-up is shorter than MIN_S (the `kbkL` part of a short one is too brief to turn him).
-The owner asked for it as the default on 2026-11-29; G2_BACK_STRAIGHT=0 brings the plain back-up back."""
+mix (`kbkF` then SHARE of the time on `kbkL`). No variant: the plain `kbkF`, or "S" when the switch G2_BACK_STRAIGHT is on and the back-up is at least MIN_S (the `kbkL` part of a short one is too brief to turn him).
+The owner made the mix the default on 2026-11-29 and the plain back-up the default again on 2026-12-10: after the leg recalibration 30 plain back-ups of 0.3 to 1.0 s had a median
+bearing change of +0.2 degrees with no steady lean at any length, while the 35, 40 and 45 percent mixes leaned -1 to -2 degrees and made the only large swings. G2_BACK_STRAIGHT=1 brings the mix back."""
 from __future__ import annotations
 
 import os
@@ -17,8 +18,8 @@ MIN_S = 0.6                                                                 # sh
 
 
 def enabled() -> bool:
-    """Is the straightened back-up the default for every back-up? On unless G2_BACK_STRAIGHT is 0, off, false or no."""
-    return os.environ.get("G2_BACK_STRAIGHT", "").strip().lower() not in ("0", "off", "false", "no")
+    """Is the straightened back-up the default for every back-up? Off unless G2_BACK_STRAIGHT is 1, on, true or yes (owner, 2026-12-10: the plain back-up is the straightest after the leg recalibration)."""
+    return os.environ.get("G2_BACK_STRAIGHT", "").strip().lower() in ("1", "on", "true", "yes")
 
 
 def plan(seconds: float, variant: str | None = None) -> list:
