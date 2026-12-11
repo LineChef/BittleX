@@ -186,30 +186,31 @@ def test_the_learned_standoff_is_in_the_tub_readings_inches_and_takes_effect():
     assert bl.TARGET_IN == 15.0                                                 # put back after the attempt
 
 
-def test_every_shot_is_inside_the_16_to_17_inch_window_a_reading_just_past_it_gets_the_shortest_walk(monkeypatch):
-    """The owner's shot window (2026-12-02): tub readings 16.0 to 17.0 (standoff 16.5, tolerance 0.5 pinned). A reading 0.5 to 1.5 past the far side used to count as aligned (the step under MIN_STEP_IN was never taken): 2026-12-07 round 3 threw from 17.5."""
+def test_every_shot_is_inside_the_16_to_17_5_inch_window_a_reading_just_past_it_gets_the_shortest_walk(monkeypatch):
+    """The owner's shot window: tub readings 16.0 to 17.0 from 2026-12-02 (standoff 16.5, tolerance 0.5 pinned), 16.0 to 17.5 from 2026-12-10 (dist_tol_in pinned at 1.0; SHOT_CLOSE_TOL_IN stays 0.5: faster line-ups, more misses accepted).
+    A reading just past the far side used to count as aligned (the step under MIN_STEP_IN was never taken): 2026-12-07 round 3 threw from 17.5, outside that day's window."""
     from pi_pipeline.behavior import basket_lineup as bl
     monkeypatch.setattr(bl, "TARGET_IN", 16.5)
-    monkeypatch.setattr(bl, "DIST_TOL_IN", 0.5)
+    monkeypatch.setattr(bl, "DIST_TOL_IN", 1.0)
 
     def act(d, b=0.0, st=None):
         return bl.next_action(SimpleNamespace(claw_in=d, bearing_deg=b, width_px=35), st or bl.LineupState())
-    for d in (16.0, 16.5, 17.0):
+    for d in (16.0, 16.5, 17.0, 17.5):
         assert act(d).kind == "shoot"
-    for d in (17.1, 17.5, 17.7, 17.99):
+    for d in (17.6, 17.8, 17.99):
         a = act(d)
         assert a.kind == "forward" and a.value == bl.MIN_STEP_IN, (d, a)                   # the shortest walk, never a shot
-    assert act(18.3).kind == "forward" and abs(act(18.3).value - 1.8) < 1e-9               # a bigger excess walks it, as before
+    assert act(18.8).kind == "forward" and abs(act(18.8).value - 2.3) < 1e-9               # a bigger excess walks it, as before
     assert act(15.5).kind == "back"                                                         # the near side as before
-    assert act(17.5, 5.0).kind == "nudge"                                                   # off to the side: the turn comes first (it also creeps him about 1 to 2 inches nearer)
+    assert act(17.8, 5.0).kind == "nudge"                                                   # off to the side: the turn comes first (it also creeps him about 1 to 2 inches nearer)
     st = bl.LineupState(cap=None)                                                           # a follow-up shot (no cap): never forced, it keeps correcting
     for _ in range(bl.ALIGN_ATTEMPTS + 2):
-        a = act(17.5, 0.0, st)
+        a = act(18.0, 0.0, st)
         assert a.kind == "forward" and not st.forced
     st = bl.LineupState()                                                                   # the round's first shot under the cap (FORCE_FIRST_SHOT, off since 2026-12-02): forced only once the attempts are used, as before
     for _ in range(bl.ALIGN_ATTEMPTS):
-        assert act(17.5, 0.0, st).kind == "forward"
-    assert act(17.5, 0.0, st).kind == "shoot" and st.forced
+        assert act(18.0, 0.0, st).kind == "forward"
+    assert act(18.0, 0.0, st).kind == "shoot" and st.forced
 
 
 def test_the_back_off_is_only_as_long_as_the_turn_needs_and_the_pick_window_is_30_left_and_10_right():
@@ -441,11 +442,11 @@ def test_the_arc_search_starts_from_4_5_to_8_true_inches_of_the_tub_with_a_loose
 def test_the_shot_window_counts_its_printed_edges_as_inside(monkeypatch):
     from pi_pipeline.behavior import basket_lineup as bl
     monkeypatch.setattr(bl, "TARGET_IN", 16.5)
-    monkeypatch.setattr(bl, "DIST_TOL_IN", 0.5)
+    monkeypatch.setattr(bl, "DIST_TOL_IN", 1.0)                                                # the 16.0 to 17.5 window (owner, 2026-12-10)
     tub = lambda d, b=-1.0: SimpleNamespace(claw_in=d, bearing_deg=b, width_px=40)             # noqa: E731
-    for d in (17.01, 16.47, 15.96):                                                            # 34, 35 and 36 px (Dec 8 run 5: a centred tub at 17.01 was walked away from)
+    for d in (17.50, 17.01, 16.47, 15.96):                                                     # 33 to 36 px (Dec 8 run 5: a centred tub at 17.01 was walked away from with a 16.0 to 17.0 window)
         assert bl.next_action(tub(d), bl.LineupState()).kind == "shoot"
-    assert bl.next_action(tub(17.50), bl.LineupState()).kind == "forward"                       # 33 px: too far
+    assert bl.next_action(tub(17.60), bl.LineupState()).kind == "forward"                       # past the far edge: too far
     assert bl.next_action(tub(15.48), bl.LineupState()).kind == "back"                          # 37 px: too close
 
 
