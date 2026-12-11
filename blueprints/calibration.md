@@ -160,4 +160,4 @@ Checking a calibration:
 2. Stand G2 up from rest four times, hands near. After each rise read the tilt every 0.5 s for 10 s, and lie him down at the first two readings in a row over 12 degrees.
 3. Count the stands that held. For each sag note when it started and its direction: a roll is a side sag, a pitch is a front or back sag.
 4. Run a second block of four on the same calibration before comparing it with another one, and keep the pack above 50 percent: a low pack can stop the board's motion data.
-5. Record the leg offsets of the calibration that holds best in the list above.
+5. Keep the calibration that holds best: the Joint Calibrator saves its offsets.
