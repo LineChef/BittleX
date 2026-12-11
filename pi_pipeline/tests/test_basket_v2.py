@@ -40,7 +40,10 @@ def test_the_step_tables_are_the_measured_ones():
     assert bm.forward_seconds_v2(1.0) == 0.4 and bm.forward_seconds_v2(4.3) == 0.6 and bm.forward_seconds_v2(0.2) == 0.4
     assert 0.4 < bm.forward_seconds_v2(3.0) < 0.6 and bm.forward_seconds_v2(10.0) == 2.0
     assert bm.back_seconds_v2(3.8) == 0.6 and bm.back_seconds_v2(6.1) == 1.0 and bm.back_seconds_v2(2.7) == 0.3 and bm.back_seconds_v2(1.0) == 0.3   # 2026-12-10 plain back-up rows
-    assert 0.6 < bm.back_seconds_v2(4.8) < 1.0 and bm.back_seconds_v2(9.3) == 2.0 and abs(bm.back_seconds_v2(12.0) - (2.0 + (12.0 - 9.3) / 6.0)) < 1e-9
+    assert 0.6 < bm.back_seconds_v2(4.8) < 1.0 and bm.back_seconds_v2(7.4) == 1.5 and bm.back_seconds_v2(9.6) == 2.0           # 2026-12-11 long rows (the 30 percent kbkL mix)
+    assert bm.back_seconds_v2(0.5) == 0.3 and 1.0 < bm.back_seconds_v2(7.1) < 1.5                                                # the smallest ask gets the first row
+    assert bm.back_seconds_v2(9.7) == bm.back_seconds_v2(12) == bm.back_seconds_v2(99) == bm.BACK_MAX_S_V2 == 2.0               # nothing longer than 2.0 s is measured: the cap
+    assert bm.BACK_POINTS_V2[-1] == (2.0, 9.6) and all(t <= 2.0 for t, _d in bm.BACK_POINTS_V2)
     r = _Robot()
     m = bm.BasketMover(r)
     m.forward(1.0)

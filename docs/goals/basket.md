@@ -35,7 +35,7 @@ An attempt, step by step
    - Otherwise, or when the tub is still not in view after the closer look, he scans: a pivot-scan round (about 180 degrees), then an arc-scan round (about 180 degrees), then the pivot scan again, for 32 steps. The scan goes to his right, where the tub almost always is after a pick-up, and to his left when the estimate puts it there.
    - A tub 18 to 27 degrees off is turned onto with a timed turn of its bearing; a larger one with a pivot.
    - A reading cut off by the picture's edge is only a hint: its distance and bearing are not trusted. For up to two readings in a row he answers it with a turn of at most 10 degrees toward the tub, or another picture, and never a pivot, a walk or a back-up. A reading that is not cut off, or a third cut-off one in a row, gets the usual rules.
-   - A back-up is the plain back-up, which goes straight with the current leg calibration; the distance table for back-ups was measured with it (a back-up moves at least about 2 inches; see the settings page for `G2_BACK_STRAIGHT`).
+   - A back-up shorter than 1.2 s is the plain back-up and a longer one the 30 percent mix (see the settings page for `G2_BACK_LONG_MIX`); both go close to straight. The distance table for back-ups was measured with them: about 2.7 inches at 0.3 s, 6.1 at 1.0 s, 7.4 at 1.5 s and 9.6 at 2.0 s. A back-up moves at least about 2 inches, and one back-up step is at most 2.0 s, so a longer ask takes another step after the next look.
 
 He says "searching for the puck" when a search for the puck begins, "searching for the basket" when he is looking for the tub, "target acquired" when he finds the puck, and "Got it." or "Missed." at the end of an attempt.
 

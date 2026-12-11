@@ -905,6 +905,13 @@ def wait_for_pose(link, target: str, timeout_s: float | None = None, sleep=time.
         sleep(0.2)
 
 
+def turn_gait_share(gaits) -> float:
+    """The share of a move's time on a turning back gait (`kbkL` / `kbkR`) out of [(token, seconds)]: 0 for a plain `kbkF` or a walk, the mix's share for a mixed back-up."""
+    total = sum(max(0.0, float(s)) for _t, s in gaits)
+    turning = sum(max(0.0, float(s)) for t, s in gaits if t in ("kbkL", "kbkR"))
+    return turning / total if total > 0 else 0.0
+
+
 class SerialRobot:
     """The firmware skills over the serial link. Every move ends in a balanced stand (`kbalance`); the link sends `gb` after each skill. Each returns "ok" or "fell"."""
 
@@ -928,6 +935,7 @@ class SerialRobot:
         self.last_turn_signed: float | None = None     # the same turn with its sign (the IMU's yaw change: + is the way the board counts up), so a log can say which way a skill really turned him
         self.last_turn_s: float | None = None
         self._coast_deg: float | None = None             # the learned coast of a gyro-stopped turn (None = ALIGN_COAST_DEG until the first one)
+        self.last_back_share = 0.0                        # the share of the last back-up on kbkL / kbkR (gait/back_straight.plan: 0 for a plain kbkF)
         self.last_drift_deg: float | None = None         # how far the last plain walk or back-up turned him (the firmware yaw's change; the sign is the board's), None when there was no yaw reading
         self.last_turn_end: str | None = None            # what ended the last gyro-stopped turn: "gyro", "stale" (no new yaw), "cap" or "timed"
         self._claw = (0.0, 0.0)                           # (pan, lift) the arm was last sent to by a claw look; every walk, turn and punch starts from (0, 0)
@@ -1289,8 +1297,7 @@ class SerialRobot:
         self.last_turn_spikes = spikes if stop_yaw_deg is not None else 0
         if yaw0 is None and drift0 is not None and token in ("kwkF", "kbkF", "kbkR", "kbkL") and self._yaw is not None:
             self.last_drift_deg = _yaw_diff(self._yaw, drift0)
-            from ..gait import back_straight
-            log.info("walk drift: %s ran %.2f s, the heading changed %.1f deg (signed %+.1f, the board's yaw sign; back-up left-gait share %.2f)", token, ran, abs(self.last_drift_deg), self.last_drift_deg, back_straight.SHARE)       # signed since 2026-12-10 (owner: dial in the back-up and the forward walk from the logs); the share is the setting in force
+            log.info("walk drift: %s ran %.2f s, the heading changed %.1f deg (signed %+.1f, the board's yaw sign; back-up left-gait share %.2f)", token, ran, abs(self.last_drift_deg), self.last_drift_deg, turn_gait_share([(token, seconds)] + list(then or [])))       # signed since 2026-12-10 (owner: dial in the back-up and the forward walk from the logs); the share is the one this move played (0 for a plain kbkF, the long mix's LONG_SHARE, "S"'s SHARE, a named mix's MIX_SHARE)
         self._imu_release()
         self._moved_at = self._clock()
         return state
@@ -1879,10 +1886,11 @@ class SerialRobot:
         return state
 
     def back(self, seconds: float, variant: str | None = None) -> str:
-        """Back up for `seconds`: the gaits of `gait.back_straight.plan(seconds, variant)`, one after another (the straightened back-up, `kbkF` then `kbkL`, unless G2_BACK_STRAIGHT is 0, the back-up is under 0.6 s or a variant is asked for; the
+        """Back up for `seconds`: the gaits of `gait.back_straight.plan(seconds, variant)`, one after another (with no variant: the plain `kbkF` under 1.2 s and `kbkF` then 30 percent on `kbkL` from 1.2 s, unless a switch changes it; the
         variants are for the back-up measurement and `g2backtry`). The board's yaw change over all the gaits is added into `last_drift_deg`."""
         from ..gait import back_straight
         gaits = back_straight.plan(seconds, variant)
+        self.last_back_share = turn_gait_share(gaits)                      # the share of this back-up on kbkL / kbkR (also in the walk-drift log line)
         if self.stand_up() == "fell":
             return "fell"
         first, rest = gaits[0], gaits[1:]

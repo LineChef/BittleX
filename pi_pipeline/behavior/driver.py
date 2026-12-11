@@ -683,7 +683,7 @@ class BehaviorDriver:
             steps.append((0.0, Effect(EffectKind.CHIRP, ChirpMood.HIT, why)))
         from ..gait import back_straight
         t = 0.3
-        for token, secs in back_straight.plan(self.HIT_BACK_S):                    # the same back-up as every mode (the plain kbkF unless the straightening switch is on)
+        for token, secs in back_straight.plan(self.HIT_BACK_S):                    # the same back-up as every mode (gait/back_straight.plan: the long mix at this length)
             steps.append((t, Effect(EffectKind.SKILL, token, "hit: back up")))
             t += secs
         steps += [(0.3 + self.HIT_BACK_S, Effect(EffectKind.SKILL, "kbalance", "hit: stop backing up")),

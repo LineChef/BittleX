@@ -1596,17 +1596,29 @@ def test_the_back_up_variants_play_the_firmware_back_gaits_and_add_the_yaw(monke
         toks("X")
 
 
-def test_the_back_up_plan_is_the_plain_one_unless_the_mix_is_switched_on(monkeypatch):
-    """One plan for every mode (gait/back_straight.plan). Owner 2026-12-10: the plain kbkF is the default again (the straightest after the leg recalibration); G2_BACK_STRAIGHT=1 brings
+def test_the_back_up_plan_is_plain_when_short_and_the_long_mix_from_1_2_s(monkeypatch):
+    """One plan for every mode (gait/back_straight.plan). Owner 2026-12-10: the plain kbkF is the default (the straightest after the leg recalibration) for short back-ups; owner 2026-12-11:
+    back-ups of LONG_MIX_S (1.2 s) or more play kbkF then LONG_SHARE (30 percent) on kbkL, G2_BACK_LONG_MIX=0 reverts to the plain kbkF for every length; G2_BACK_STRAIGHT=1 still brings
     back the 2026-11-29 mix (kbkF, then SHARE, 75 percent, of the time on kbkL) for back-ups of MIN_S or more; the named skill "S" always straightens."""
     from pi_pipeline.gait import back_straight as bs
     monkeypatch.delenv("G2_BACK_STRAIGHT", raising=False)
+    monkeypatch.delenv("G2_BACK_LONG_MIX", raising=False)
+    monkeypatch.setattr(bs, "LONG_SHARE", 0.3)
     straight = bs.plan(1.0, "S")
     assert [t for t, _s in straight] == ["kbkF", "kbkL"] and abs(straight[1][1] - 0.75) < 1e-9 and abs(sum(s for _t, s in straight) - 1.0) < 1e-9
-    assert bs.plan(1.0) == [("kbkF", 1.0)] and bs.plan(0.3) == [("kbkF", 0.3)] and bs.plan(2.4) == [("kbkF", 2.4)]     # plain by default, short or long
-    assert bs.plan(1.0, "F") == [("kbkF", 1.0)]                         # a measurement of the plain one is not changed by the switch
+    assert bs.plan(1.0) == [("kbkF", 1.0)] and bs.plan(0.3) == [("kbkF", 0.3)] and bs.plan(1.19) == [("kbkF", 1.19)]     # short back-ups: plain
+    long = bs.plan(1.2)
+    assert [t for t, _s in long] == ["kbkF", "kbkL"] and abs(long[0][1] - 0.84) < 1e-9 and abs(long[1][1] - 0.36) < 1e-9     # from 1.2 s: 30 percent on kbkL
+    two = bs.plan(2.0)
+    assert [t for t, _s in two] == ["kbkF", "kbkL"] and abs(two[1][1] - 0.6) < 1e-9 and abs(sum(s for _t, s in two) - 2.0) < 1e-9
+    assert bs.plan(1.0, "F") == [("kbkF", 1.0)] and bs.plan(2.0, "F") == [("kbkF", 2.0)]     # a measurement of the plain one is not changed by any switch
+    f_l = bs.plan(2.0, "F+L")
+    assert abs(f_l[1][1] - 2.0 * min(0.95, max(0.05, bs.MIX_SHARE))) < 1e-9                  # the measurement mix keeps its own share
+    monkeypatch.setenv("G2_BACK_LONG_MIX", "0")
+    assert bs.plan(1.2) == [("kbkF", 1.2)] and bs.plan(2.4) == [("kbkF", 2.4)]      # the revert switch: plain for every length
+    monkeypatch.delenv("G2_BACK_LONG_MIX", raising=False)
     monkeypatch.setenv("G2_BACK_STRAIGHT", "1")
-    assert bs.plan(1.0) == straight and bs.plan(2.4)[1][0] == "kbkL"     # switched on: the mix
+    assert bs.plan(1.0) == straight and bs.plan(2.4)[1][0] == "kbkL" and abs(bs.plan(2.0)[1][1] - 1.5) < 1e-9     # switched on: the 75 percent mix wins over the long mix
     assert bs.plan(0.4) == [("kbkF", 0.4)]                              # the kbkL part of a short back-up is too brief to turn him
     import pytest
     with pytest.raises(ValueError):
@@ -1620,6 +1632,7 @@ def test_the_serial_robot_back_up_follows_the_shared_plan_and_adds_the_yaw(monke
         def poll_imu(self): return []
     def toks(call, on):
         monkeypatch.delenv("G2_BACK_STRAIGHT", raising=False)
+        monkeypatch.delenv("G2_BACK_LONG_MIX", raising=False)
         if on:
             monkeypatch.setenv("G2_BACK_STRAIGHT", "1")
         lk = FakeLink()
@@ -1630,11 +1643,25 @@ def test_the_serial_robot_back_up_follows_the_shared_plan_and_adds_the_yaw(monke
     assert toks(lambda r: r.back(1.0), True) == ["kbkF", "kbkL"]
     assert toks(lambda r: r.back_straight(1.0), False) == ["kbkF", "kbkL"]      # the named skill straightens whether or not the switch is on
     assert toks(lambda r: r.back(0.4), True) == ["kbkF"]
+    assert toks(lambda r: r.back(1.5), False) == ["kbkF", "kbkL"]                # owner 2026-12-11: a long back-up plays the 30 percent mix
+
+    from pi_pipeline.gait import back_straight as bs
+    monkeypatch.delenv("G2_BACK_STRAIGHT", raising=False)
+    monkeypatch.delenv("G2_BACK_LONG_MIX", raising=False)
+    r = bc.SerialRobot(FakeLink(), sleep=lambda s: None, clock=iter(np.arange(0, 100, 0.2)).__next__)
+    r.back(0.6)
+    assert r.last_back_share == 0.0                                             # the walk-drift log's "left-gait share" is the one played, not the S setting
+    r.back(1.5)
+    assert abs(r.last_back_share - bs.LONG_SHARE) < 1e-9
+    r.back(1.0, variant="S")
+    assert abs(r.last_back_share - bs.SHARE) < 1e-9
+    assert bc.turn_gait_share([("kwkF", 1.0)]) == 0.0 and abs(bc.turn_gait_share([("kbkF", 1.4), ("kbkR", 0.6)]) - 0.3) < 1e-9
 
 
 def test_the_exploration_hit_back_up_uses_the_same_plan(monkeypatch):
     from pi_pipeline.gait import back_straight as bs
-    monkeypatch.setenv("G2_BACK_STRAIGHT", "1")
+    monkeypatch.delenv("G2_BACK_STRAIGHT", raising=False)
+    monkeypatch.delenv("G2_BACK_LONG_MIX", raising=False)
     plan = bs.plan(2.4)
     assert [t for t, _s in plan] == ["kbkF", "kbkL"]                    # the driver builds its hit back-up from this plan (behavior/driver.py)
     import inspect

@@ -60,7 +60,11 @@ Parameters
 
 - `G2_WALL_STEER`, `G2_HIT_WALL` and `G2_IMU_CONTACT`: Turn the wall turn-away, the hit sequence and the IMU contact signal on or off (all on)
 - `G2_EXPLORE_INPROCESS`: Runs the exploration inside the voice service
-- Back-up: every back-up is the plain back-up (`kbkF`), defined once in `gait/back_straight.py`; with the legs calibrated as they are now it has no steady curve at 0.3 to 1.0 s. `G2_BACK_STRAIGHT=1` turns on the straightened mix (the plain back-up, then 75 percent of the time on the left-turning back gait, for back-ups of 0.6 s or more) and `G2_BACK_STRAIGHT_SHARE` changes the share. A silent board ends a goal running inside the voice service as it ends an exploration.
+- Back-up: defined once in `gait/back_straight.py`.
+  - A back-up shorter than 1.2 s is the plain back-up (`kbkF`), which has no steady curve at 0.3 to 1.0 s with the legs calibrated as they are now.
+  - A back-up of 1.2 s or more plays the plain back-up and then 30 percent of the time on the left-turning back gait (`kbkL`): the plain one turns the nose left by a median 4.7 degrees at 1.5 and 2.0 s, and the 30 percent mix measured within 2 degrees of straight at 1.5, 2.0 and 2.4 s but overcorrected by about 7 degrees at 3.0 s.
+  - `G2_BACK_LONG_MIX=0` makes every back-up plain and `G2_BACK_LONG_SHARE` changes the share. `G2_BACK_STRAIGHT=1` turns on the straightened mix (the plain back-up, then 75 percent of the time on the left-turning back gait, for back-ups of 0.6 s or more) and `G2_BACK_STRAIGHT_SHARE` changes that share.
+  - A silent board ends a goal running inside the voice service as it ends an exploration.
 - The 300 s default roam length and the leg budget bound a bout.
 
 See [Exploration mode](../guides/exploration-mode.md) for the full list.
