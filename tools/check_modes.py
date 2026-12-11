@@ -16,6 +16,8 @@ only call it. This script fails when a mode builds its own.
     R11 a second claw flip: a `claw_jump(` definition or the claw jump's literal `o90 0 0 ` anywhere but behavior/self_right.py (every mode's self-righting after a fall is that module's, through gait/body_guards.install)
     R12 a session end that does not wait for a running self-righting: a mode file that tears a session down (`warm_speech(`, the speech reload, or `approach.close()`) without calling
         `self_right.wait_until_done(` on an earlier line (2026-12-07: a goal's end closed the port and froze the service in the middle of a recovery), or a second wait (a mode reading `self_right._latest` / `self_right.latest()` itself)
+    R14 a skill played standing with no pre-move sag check: `pre_checks=False` (run_skill without its tilt read and stand_up) anywhere but behavior/scripted_skill.py, or there without
+        `sag_check_before_send(` on an earlier line (owner, 2026-12-11: the throw went out on legs that had sagged while he stood for the confirm picture; every walk, turn and back-up runs SerialRobot.stand_up's check)
     R7  a `MODE-SPECIFIC(...)` exception in the code that docs/specification/mode-exceptions.md does not list (the owner's explicit request, with the date)
     R13 a second wall rule: a wall turn / stop / hit / repeat number defined in a mode file (the ball chase, the goals, any file but behavior/wall_rules.py) or a numeric HIT_* / repeat constant or a second
         repeat history (`def _steer_repeats`, `WALL_STUCK_LOOKS`, `CHASE_WALL_*`, `WALL_SIDESTEP_*`, `WALL_THREE_POINT`, `NO_WALL_TURN_*`) in behavior/driver.py or behavior/ball_chase.py (owner, 2026-12-10: one global
@@ -57,6 +59,9 @@ WALL_RULES_HOME = "behavior/wall_rules.py"                                      
 WALL_LEARNED_HOME = "behavior/driver.py"                                          # the learned wall values live on BehaviorDriver (walls goal / wall_settings write them there)
 WALL_NUM = re.compile(r"^\s*(CHASE_WALL\w*|WALL_(?:TURN|BLOCKED|STOP|FLOOR|STUCK|MIN_READING|SIDESTEP|GIVE_UP|TURNS_GIVE_UP|BALL_CONE|THREE_POINT)\w*|NO_WALL_TURN\w*|HIT_BACK_S|HIT_TURN_RAD|STEER_REPEAT_\w+|REPEAT_[NS]|REPEAT_IN)\s*(?::[^=]+)?=\s*(-?[0-9.]+|True|False)\b")
 WALL_COPY = re.compile(r"\bdef (_steer_repeats|wall_stuck_count|_wall_turn)\b|\bWALL_STUCK_LOOKS\b|\bCHASE_WALL_(IN|TURN_MAX_DEG)\b")
+SAG_CHECK_HOME = "behavior/scripted_skill.py"                                    # the scripted-skill player runs the shared pre-move check itself (sag_check_before_send -> SerialRobot.stand_up)
+SAG_CHECK_CALL = "sag_check_before_send("
+PRE_CHECKS_OFF = re.compile(r"\bpre_checks\s*=\s*False\b")
 TURN_SKILL = re.compile(r"\bopencat\.WALK_(LEFT|RIGHT)\b")
 LOOK_NAMES = re.compile(r"^\s*def\s+(run_claw_look|claw_scan|claw_look_sequence)\b", re.M)
 SEND_BODY = re.compile(r"""\b(?:send|_tx|_write_pose)\(\s*["'](kup|kbalance|kcalib|krest|d)["']""")
@@ -129,6 +134,8 @@ def violations() -> list[dict]:
                     add("R13", n, "a wall turn / stop / hit / repeat number defined outside behavior/wall_rules.py: every mode reacts to a wall through the one rule set", True)
                 elif rel in ("behavior/driver.py", "behavior/ball_chase.py") and WALL_COPY.search(line):
                     add("R13", n, "a second copy of a wall rule (repeat history, stuck count, chase-only wall turn): call behavior/wall_rules.py", True)
+            if PRE_CHECKS_OFF.search(line) and not line.lstrip().startswith(("#", "def ")) and (rel != SAG_CHECK_HOME or not any(SAG_CHECK_CALL in x and not x.lstrip().startswith(("def ", "#")) for x in lines[:n - 1])):
+                add("R14", n, "a skill played standing with no pre-move sag check: keep run_skill's pre_checks, or run scripted_skill.sag_check_before_send(robot) (SerialRobot.stand_up) before it", True)
             if rel not in LOOK_HOME and LOOK_NAMES.match(line):
                 add("R1", n, "a second claw look: every mode calls claw_survey.run_claw_look (the ball chase's sequence)", True)
             for m in FALL_NUM.finditer(line):

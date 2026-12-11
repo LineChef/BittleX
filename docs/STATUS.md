@@ -213,6 +213,7 @@ The following have not been run on G2:
 - The one global wall rule set, the 90 degree pivot from a wall along one side and the wall reaction log (item 31)
 - The line-up's edge hint for a tub cut off by the picture's edge (item 31)
 - The straightened back-up in a basket goal run, and the one-move version in any run (the pick-up drill used the two-balance version)
+- The pre-throw sag check (a throw is sent only after the robot's pre-move sag check; legs that sagged while he stood are recovered first)
 - The 30 percent long back-up mix in a goal run, the exploration hit back-up (2.4 s) and the ball goal's line-up back-ups of up to 3.0 s, where the drill saw it overcorrect
 - The line-up's pivot and arc search for the tub after a pick-up
 - The retrieval's side-edge pivot, pick window and shorter back-off
