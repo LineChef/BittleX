@@ -2238,3 +2238,119 @@ def test_a_second_small_mark_read_outside_the_confirm_is_caught_by_check_modes_r
     (pkg / "body.py").write_text((root / "pi_pipeline" / "body.py").read_text())
     monkeypatch.setattr(cm, "PKG", pkg)
     assert [(v["file"], v["line"]) for v in cm.violations() if v["rule"] == "R16"] == [("goals/mine.py", 2)]
+
+
+def test_a_dim_spot_goes_through_the_same_two_sighting_rule_as_a_small_spot():
+    """A dim orange spot (`puck_finder.find_dim_puck_in_tub_array`) is stored in `small_reads` like a small spot, so one picture is never a make and two in the same place are."""
+    env = _small_env([_sm(depth=0.47, across=0.43)], second=_sm(depth=0.45, across=0.45))
+    b, f, t = env.quick_confirm()
+    assert t is not None and env.taken == ["width"] and env.confirm_small["decision"] == "in_basket"      # one walk-up spot, a second picture agrees
+    env = _small_env([_sm(depth=0.47, across=0.43)], second=None)
+    assert env.quick_confirm()[2] is None and env.confirm_small["decision"] == "missed: no spot in the second picture"
+    env = _small_env([_sm(depth=0.47, across=0.43)], second=_sm(depth=0.30, across=0.90))
+    assert env.quick_confirm()[2] is None
+
+
+def test_a_dim_spot_read_outside_the_confirm_is_caught_by_check_modes_r16(tmp_path, monkeypatch):
+    import importlib.util
+    from pathlib import Path
+    root = Path(__file__).resolve().parents[2]
+    spec = importlib.util.spec_from_file_location("check_modes_r16_dim", root / "tools" / "check_modes.py")
+    cm = importlib.util.module_from_spec(spec)
+    spec.loader.exec_module(cm)
+    pkg = tmp_path / "pi_pipeline"
+    (pkg / "goals").mkdir(parents=True)
+    (pkg / "goals" / "mine.py").write_text("def go(rgb, tub):\n    return pf.find_dim_puck_in_tub_array(rgb, tub)\n")
+    (pkg / "body.py").write_text((root / "pi_pipeline" / "body.py").read_text())
+    monkeypatch.setattr(cm, "PKG", pkg)
+    assert [(v["file"], v["line"]) for v in cm.violations() if v["rule"] == "R16"] == [("goals/mine.py", 2)]
+
+
+def _weak_puck(bearing=0.0, hue=30.0, sat=0.30, w=7, relaxed=True, weak=True):
+    from pi_pipeline.vision import puck_finder as pf
+    return pf.PuckReading(120.0, 90.0, w, w, 40, bearing, 18.0, relaxed=relaxed, hue=hue, sat_mean=sat, weak=weak)
+
+
+def test_is_weak_is_a_relaxed_small_floor_coloured_read():
+    """2026-12-12: all 25 sampled false far reads were relaxed-pass blobs of hue 19 to 47 and saturation 0.19 to 0.36; red, orange under 15 and green are strong."""
+    from pi_pipeline.vision import puck_finder as pf
+    assert pf.is_weak(True, 30.0, 0.30, 7, 7, 90.0)
+    assert not pf.is_weak(False, 30.0, 0.30, 7, 7, 90.0)            # the strict pass: never weak
+    assert not pf.is_weak(True, 8.0, 0.30, 7, 7, 90.0)              # red
+    assert not pf.is_weak(True, 120.0, 0.30, 7, 7, 90.0)            # green
+    assert not pf.is_weak(True, 30.0, 0.40, 7, 7, 90.0)             # saturated
+    assert not pf.is_weak(True, 30.0, 0.30, 20, 20, 110.0)          # big: near, the near reads were real
+    assert not pf.is_weak(True, None, None, 7, 7, 90.0)             # the green-face pass has no hue
+
+
+def test_weak_second_agrees_wants_the_bearing_to_follow_the_turn_the_same_colour_family_and_size():
+    from pi_pipeline.vision import puck_finder as pf
+    first = _weak_puck(bearing=5.0)
+    assert pf.weak_second_agrees(first, _weak_puck(bearing=-16.0), 21.0)         # turned 21 right: 5 becomes -16
+    assert pf.weak_second_agrees(first, _weak_puck(bearing=-10.0), 21.0)         # a turn that fell short is within the tolerance
+    assert not pf.weak_second_agrees(first, _weak_puck(bearing=5.0), 21.0)       # did not move with the heading: glare on the lens or a stuck pixel
+    assert not pf.weak_second_agrees(first, _weak_puck(bearing=-16.0, hue=120.0), 21.0)    # green against floor-coloured
+    assert not pf.weak_second_agrees(first, _weak_puck(bearing=-16.0, w=40), 21.0)
+    assert pf.weak_second_agrees(first, _weak_puck(bearing=-16.0, hue=8.0), 21.0)           # the red face's hue straddles 15: same family
+    assert not pf.weak_second_agrees(first, None, 21.0) and not pf.weak_second_agrees(None, first, 21.0)
+
+
+class _WeakEnv:
+    def __init__(self, second, fell_on=None):
+        self.moves, self.second, self.fell_on = [], second, fell_on
+        self.mover = self
+
+    def pivot(self, deg):
+        self.moves.append(deg)
+        return "fell" if self.fell_on == len(self.moves) else "ok"
+
+    def _quick(self, by):
+        self.moves.append("picture")
+        return None, self.second
+
+
+def test_a_weak_read_is_checked_from_another_heading_and_strong_reads_and_the_off_switch_do_not_move(monkeypatch):
+    first = _weak_puck(bearing=5.0)
+    env = _WeakEnv(_weak_puck(bearing=-16.0))
+    assert br.recheck_weak_read(env, "B", first)[1] is first and env.moves == []        # off by default: nothing moves
+    monkeypatch.setenv("G2_WEAK_PUCK_RECHECK", "1")
+    strong = _weak_puck(weak=False)
+    assert br.recheck_weak_read(env, "B", strong)[1] is strong and env.moves == []
+    assert br.recheck_weak_read(env, "B", None) == ("B", None) and env.moves == []
+    log = []
+    assert br.recheck_weak_read(env, "B", first, say=lambda s: None, log=log) == ("B", first)
+    assert env.moves == [br.WEAK_TURN_DEG, "picture", -br.WEAK_TURN_DEG]                 # toward the puck, a picture, back to the heading
+    assert log[0]["confirmed"] is True and env.weak_checked is first
+    env.moves.clear()
+    assert br.recheck_weak_read(env, "B", first)[1] is first and env.moves == []          # checked once
+    left = _weak_puck(bearing=-5.0)
+    env = _WeakEnv(_weak_puck(bearing=16.0))
+    assert br.recheck_weak_read(env, "B", left, say=lambda s: None)[1] is left and env.moves[0] == -br.WEAK_TURN_DEG
+    env = _WeakEnv(_weak_puck(bearing=5.0))                                               # did not follow the turn: glare
+    assert br.recheck_weak_read(env, "B", first, say=lambda s: None) == ("B", None) and env.moves[-1] == -br.WEAK_TURN_DEG
+    env = _WeakEnv(None)
+    assert br.recheck_weak_read(env, "B", first, say=lambda s: None)[1] is None
+    for fell_on in (1, 3):
+        with pytest.raises(br.Fell):
+            br.recheck_weak_read(_WeakEnv(_weak_puck(bearing=-16.0), fell_on=fell_on), "B", first, say=lambda s: None)
+
+
+def test_every_acting_look_in_basket_run_rechecks_a_weak_read_and_check_modes_r17_catches_a_copy(tmp_path, monkeypatch):
+    import importlib.util
+    from pathlib import Path
+    root = Path(__file__).resolve().parents[2]
+    spec = importlib.util.spec_from_file_location("check_modes_r17", root / "tools" / "check_modes.py")
+    cm = importlib.util.module_from_spec(spec)
+    spec.loader.exec_module(cm)
+    assert not [v for v in cm.violations() if v["rule"] == "R17"]
+    lines = (root / "pi_pipeline" / "behavior" / "basket_run.py").read_text().splitlines()
+    acting = [i for i, ln in enumerate(lines) if ln.strip() == "basket, puck = env.look()"]
+    assert len(acting) >= 4 and all("recheck_weak_read(" in lines[i + 1] for i in acting)      # the retrieval's two looks, the circle's and look_and_fetch's
+    pkg = tmp_path / "pi_pipeline"
+    (pkg / "goals").mkdir(parents=True)
+    (pkg / "behavior").mkdir()
+    (pkg / "goals" / "mine.py").write_text("def go(p):\n    return pf.is_weak(True, 30.0, 0.3, 7, 7, 90.0)\n")
+    (pkg / "behavior" / "mine.py").write_text("def go(env):\n    basket, puck = env.look()\n    return puck\n")
+    (pkg / "body.py").write_text((root / "pi_pipeline" / "body.py").read_text())
+    monkeypatch.setattr(cm, "PKG", pkg)
+    assert sorted((v["file"], v["line"]) for v in cm.violations() if v["rule"] == "R17") == [("behavior/mine.py", 2), ("goals/mine.py", 2)]

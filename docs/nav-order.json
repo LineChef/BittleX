@@ -114,6 +114,7 @@
    [
     "vision/how-recognition-works",
     "vision/detection-layer",
+    "vision/finder-map",
     "vision/picture-library",
     "vision/person-recognition"
    ]

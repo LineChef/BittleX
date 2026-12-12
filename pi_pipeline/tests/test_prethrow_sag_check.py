@@ -193,3 +193,25 @@ def test_a_send_function_without_the_check_is_caught_by_the_rule(tmp_path, monke
     monkeypatch.setattr(cm, "PKG", pkg)
     got = [(v["file"], v["line"]) for v in cm.violations() if v["rule"] == "R14"]
     assert got == [("behavior/scripted_skill.py", 6)]
+
+
+def test_a_restand_is_followed_by_an_idle_before_the_send(rig, monkeypatch):
+    import json
+    sleeps: list = []
+    monkeypatch.setattr(ss.time, "sleep", lambda s: sleeps.append(s))
+    out, events, _ = rig((1.0, -1.0), stand_age=12.0)
+    assert 1.5 in sleeps                                                              # the default idle, after the re-stand and before the script
+    assert json.load(open(out["path"]))["pre_throw"]["sag_check"]["idle_s"] == 1.5
+    assert ss.PRETHROW_IDLE_S < ss.STAND_AGE_MAX_S and ss.PRETHROW_IDLE_S < 5.0
+
+
+def test_no_idle_without_a_restand_or_with_the_switch_off(rig, monkeypatch):
+    sleeps: list = []
+    monkeypatch.setattr(ss.time, "sleep", lambda s: sleeps.append(s))
+    rig((1.0, -1.0), stand_age=3.0)
+    assert 1.5 not in sleeps
+    monkeypatch.setenv("G2_PRETHROW_IDLE_S", "0")
+    rig((1.0, -1.0), stand_age=12.0)
+    assert 1.5 not in sleeps and ss.prethrow_idle_s() == 0.0
+    monkeypatch.setenv("G2_PRETHROW_IDLE_S", "9")
+    assert ss.prethrow_idle_s() == 3.0

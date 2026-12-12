@@ -165,6 +165,9 @@ STAND_AGE_MAX_S = 8.0               # a scripted skill played standing goes out 
 SEND_CHECK_GAP_S = 1.5              # the check runs again right before a send unless one finished this recently (the first send follows the plan's check at once; a resend, or a send after a slow step, gets its own)
 
 
+PRETHROW_IDLE_S = 1.5               # standing still this long after a pre-throw re-stand completes, before the script is sent (owner, 2026-12-12: the board ignored a send made about 1 s after a re-stand's leg check, cause unknown; G2_PRETHROW_IDLE_S=0 reverts, any number of seconds sets it)
+
+
 def _off(name: str) -> bool:
     return os.environ.get(name, "1").strip().lower() in ("0", "off", "false", "no")
 
@@ -172,6 +175,19 @@ def _off(name: str) -> bool:
 def prethrow_restand_on() -> bool:
     """The age rule (STAND_AGE_MAX_S); G2_PRETHROW_RESTAND=0 turns it off (the sag check alone, as before)."""
     return not _off("G2_PRETHROW_RESTAND")
+
+
+def prethrow_idle_s() -> float:
+    """Seconds of idle after a pre-throw re-stand before the send: PRETHROW_IDLE_S, or G2_PRETHROW_IDLE_S (0 or off = none), capped at 3 s (the sag check's 5 s is where legs start to sag)."""
+    raw = os.environ.get("G2_PRETHROW_IDLE_S")
+    if raw is None or not raw.strip():
+        return PRETHROW_IDLE_S
+    if _off("G2_PRETHROW_IDLE_S"):
+        return 0.0
+    try:
+        return max(0.0, min(3.0, float(raw)))
+    except ValueError:
+        return PRETHROW_IDLE_S
 
 
 def stand_age_s(robot) -> float | None:
@@ -188,7 +204,7 @@ def stand_age_s(robot) -> float | None:
 def sag_check_before_send(robot, say=print) -> dict:
     """The shared pre-move check run right before each send of a scripted skill played standing (owner, 2026-12-11: he stood still long enough for the confirm picture that the legs sagged, then threw on them).
     Two parts. (1) The age rule: a stand older than STAND_AGE_MAX_S (`stand_age_s`) is renewed first with the robot's own `rest_then_stand` (the eased lie-down then the eased stand-up, no other stand-up); `restood` is True and no tilt read follows,
-    the stand is fresh. G2_PRETHROW_RESTAND=0 turns this part off. (2) Otherwise the check `SerialRobot.stand_up` makes (the timed sag check after SAG_CHECK_AFTER_S standing still and the move gate): a sag is answered by the robot's own `recover_sag`,
+    the stand is fresh; then PRETHROW_IDLE_S (1.5 s, `prethrow_idle_s`, G2_PRETHROW_IDLE_S=0 reverts) of idle before the send, because the board ignored a send made right after a re-stand. G2_PRETHROW_RESTAND=0 turns this part off. (2) Otherwise the check `SerialRobot.stand_up` makes (the timed sag check after SAG_CHECK_AFTER_S standing still and the move gate): a sag is answered by the robot's own `recover_sag`,
     a body past the fall angle is laid in rest by `_already_fell`.
     Returns {"outcome": "ok"/"fell"/..., "tilt": [pitch, roll] read (the sag's when it recovered), "recovered": bool, "restood": bool, "stand_age_s": seconds or None, "seconds"}; {"outcome": "skipped"} when the robot has no stand_up. One line is printed.
     G2_PRETHROW_SAG_CHECK=0 turns the whole check off ({"outcome": "off"}: the script goes out as before 2026-12-11)."""
@@ -203,8 +219,11 @@ def sag_check_before_send(robot, say=print) -> dict:
     restand = getattr(robot, "rest_then_stand", None)
     if prethrow_restand_on() and age is not None and age > STAND_AGE_MAX_S and callable(restand):
         outcome = restand()
-        rec = {"outcome": outcome, "tilt": None, "recovered": False, "restood": True, "stand_age_s": round(age, 1), "seconds": round(time.monotonic() - t0, 1)}
-        say(f"pre-throw sag check: the stand was {age:.1f} s old (over {STAND_AGE_MAX_S:.0f} s): laid down and stood up again before the script: {outcome} ({rec['seconds']} s)")
+        idle = 0.0 if outcome == "fell" else prethrow_idle_s()                  # a short idle on the fresh stand before the send (under SAG_CHECK_AFTER_S; `_stood_at` is untouched, so the stand ages from its completion and 1.5 s is far under STAND_AGE_MAX_S)
+        if idle > 0:
+            time.sleep(idle)
+        rec = {"outcome": outcome, "tilt": None, "recovered": False, "restood": True, "idle_s": idle, "stand_age_s": round(age, 1), "seconds": round(time.monotonic() - t0, 1)}
+        say(f"pre-throw sag check: the stand was {age:.1f} s old (over {STAND_AGE_MAX_S:.0f} s): laid down and stood up again before the script: {outcome}; idle {idle:.1f} s on the new stand ({rec['seconds']} s)")
         return rec
     sag_before = getattr(robot, "_last_sag_rec", None)
     read_before = getattr(robot, "_last_tilt_read", None)

@@ -321,3 +321,27 @@ def test_a_small_pale_green_mark_in_the_lower_tub_is_a_candidate_and_never_an_ac
 def test_the_small_mark_switch_turns_the_candidate_off(monkeypatch):
     monkeypatch.setenv("G2_CONFIRM_SMALL_PUCK", "0")
     assert pf.find_small_puck_in_tub_array(_small_picture((140, 90)), _small_tub()) is None
+
+
+def test_a_dim_orange_spot_in_the_lower_tub_is_a_candidate_and_never_an_accepted_read(monkeypatch):
+    """2026-12-12: a make was called missed with the puck in the tub, its red face dim (strength 0.26, 73 px, 8 by 11, 47 percent down); the green small-spot pass and the in-tub spread pass read none. The dim pass flags it as a candidate only; the confirm wants two pictures in the same place."""
+    tub = _small_tub()
+    orange = (120, 100, 92)                                              # hue 17, strength 0.23 per pixel, spread 28: under the in-tub spread pass
+    pic = _small_picture((140, 90), size=(8, 11), rgb=orange)
+    got = pf.find_dim_puck_in_tub_array(pic, tub)
+    assert got is not None and 0.30 <= got.depth <= 0.60 and abs(got.across - 0.5) < 0.05 and got.count >= pf.DIM_MIN_PX
+    assert pf.find_small_puck_in_tub_array(pic, tub) is None             # the green pass does not read it
+    assert pf.find_puck_in_tub_array(pic, tub) is None                   # a candidate, not a read
+    assert pf.find_dim_puck_in_tub_array(_small_picture((140, 90), size=(8, 11), rgb=(122, 106, 98)), tub) is None    # fainter than the pass takes (strength 0.20)
+    assert pf.find_dim_puck_in_tub_array(_small_picture(), tub) is None                                      # an empty tub
+    assert pf.find_dim_puck_in_tub_array(_small_picture((140, 90), size=(8, 11), rgb=(130, 124, 118)), tub) is None   # too pale
+    assert pf.find_dim_puck_in_tub_array(_small_picture((140, 90), size=(8, 11), rgb=(100, 130, 90)), tub) is None    # green: the other pass's colour
+    assert pf.find_dim_puck_in_tub_array(_small_picture((140, 90), size=(4, 4), rgb=orange), tub) is None             # a 16 px speck
+    assert pf.find_dim_puck_in_tub_array(_small_picture((140, 90), size=(20, 12), rgb=orange), tub) is None           # 240 px: the floor seen through a misread tub
+    assert pf.find_dim_puck_in_tub_array(_small_picture((140, 73), size=(8, 4), rgb=orange), tub) is None             # on the lid rows
+    assert pf.find_dim_puck_in_tub_array(_small_picture((95, 90), size=(8, 11), rgb=orange), tub) is None             # outside the columns
+    assert pf.find_dim_puck_in_tub_array(pic, _small_tub(claw_in=10.0)) is None
+    assert pf.find_dim_puck_in_tub_array(pic, SimpleNamespace(**{**vars(tub), "blue": False})) is None
+    assert pf.find_dim_puck_in_tub_array(pic, None) is None
+    monkeypatch.setenv("G2_CONFIRM_DIM_PUCK", "0")                        # the switch
+    assert pf.find_dim_puck_in_tub_array(pic, tub) is None

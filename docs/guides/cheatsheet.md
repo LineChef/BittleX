@@ -39,6 +39,7 @@ Most used
 - `g2throws summary`: the throw tally on the Mac, per script and grip
 - `g2verdict held`: your verdict on the last pick-up or throw (beside, pushed, make, miss)
 - `g2ledger`: basket moves, pick-ups, verdicts and G2's make/miss agreement
+- `g2runpics`: every picture of a basket session on one page, opened in the browser
 - `g2basketrun --pick-test --placed 1`: one pick-up reach trial, the puck placed by hand
 - `g2basketrun --step-cal --turns-only`: measure the small turns, the puck 15 in ahead
 - `g2basketrun --step-cal --back-only`: which back-up gait goes straight back, the puck 15 in ahead
@@ -422,6 +423,7 @@ Every command on this page (generated; `python tools/gen_cheatsheet_index.py` re
 - `g2rest`: [Most used](#most-used), [Stop and safety](#stop-and-safety)
 - `g2rl`: [Setup](#setup)
 - `g2rltest`: [Training and policies](#training-and-policies)
+- `g2runpics`: [Most used](#most-used)
 - `g2script`: [Most used](#most-used)
 - `g2see`: [Claw and camera](#claw-and-camera)
 - `g2seen`: [Most used](#most-used)

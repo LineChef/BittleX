@@ -184,7 +184,7 @@ fixed to G2 and measured against known distances.
 - Name / FW: "Grove Vision AI V2", software `2025.01.02`, `at_api v0`
 - USB serial: CH343 bridge (VID `1a86` / PID `55d3`), `/dev/ttyACM0` / `/dev/cu.usbmodem*`, 921600
 - Model slots: **one** — `AT+MODELS?` returns a single entry. Switching models = a full reflash (~1–2 min), *not* an instant `AT+MODEL=<id>` swap on this FW.
-- Sensor resolutions: 240×240 (default), 480×480, 640×480 — but the model runs at its own input size (192 here) and **reports boxes in the 240 frame** (`resolution:[240,240]`). `frame_px=240` is correct.
+- Sensor resolutions: 240×240 (default), 480×480, 640×480. The model runs at its own input size (192 here) and **reports boxes in the 240 frame** (`resolution:[240,240]`), so `frame_px=240` is correct. Measured over serial: all three modes answer `AT+INVOKE`, but the 480×480 and 640×480 JPEGs arrive cut off at about 5 KB (only the upper part of the picture, the rest gray), the firmware's fixed encode buffer, so only the 240×240 picture arrives whole and the floor is lost in the larger ones.
 - Box format: `[cx, cy, w, h, score, class_id]`, `(cx,cy)` = **centre**, pixels in the 240 frame, score 0–100. Only `type==1` INVOKE messages carry results.
 - Start / stop: module does not self-stream — send `AT+INVOKE=-1,0,1` (loop, results-only, no JPEG) to start, `AT+BREAK` to stop. `feed.py` does this.
 - Model-reselect + inference restart: ~0.5 s

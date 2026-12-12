@@ -698,6 +698,7 @@ def circle_search(env, say=print, on_step=None, start_side: int = 1, max_laps: f
                 pass
             try:
                 basket, puck = env.look()
+                basket, puck = recheck_weak_read(env, basket, puck, say=say, log=st.log)
             except Fell:
                 return done("fell")
             except CameraStalled:
@@ -849,6 +850,47 @@ def merge_looks(seen: dict, offsets: dict):
 def close_align_on() -> bool:
     """G2_PICK_CLOSE_ALIGN=0 puts the pick-up back to the blind last walk and pick (the closed-loop alignment is the default: owner, 2026-11-26)."""
     return os.environ.get("G2_PICK_CLOSE_ALIGN", "1") != "0"
+
+
+def weak_recheck_on() -> bool:
+    """G2_WEAK_PUCK_RECHECK=1 turns on the weak floor puck read's second picture from another heading (`recheck_weak_read`); off (the default until the owner has watched it on G2) a weak read acts as any relaxed read does, on the look's own in-place second picture."""
+    return os.environ.get("G2_WEAK_PUCK_RECHECK", "1" if WEAK_RECHECK_DEFAULT_ON else "0") != "0"
+
+
+WEAK_RECHECK_DEFAULT_ON = False      # a new default that moves G2 differently ships off until the owner has watched it (change-behavior)
+WEAK_TURN_DEG = 27.0                 # the second picture's heading change, asked: one whole pivot cycle (`basket_lineup.PIVOT_CYCLE_DEG`); about TURN_REAL_RATIO of it is real (21 degrees, about 55 px at the camera's focal length)
+WEAK_BEARING_TOL_DEG = 10.0          # the real turn varies (22 to 25 real for 27 asked, 0.2 got on some): the second reading's bearing must change by the expected amount within this
+
+
+def recheck_weak_read(env, basket, puck, say=print, log: list | None = None):
+    """A WEAK floor puck read (`puck_finder.is_weak`: the relaxed pass, a small blob in the floor's own colour; over the 6365 saved pictures of 186 sessions 23 of 25 sampled far false reads were such, and about 1 in 5 weak reads is a real puck) does not drive a move by itself: he pivots WEAK_TURN_DEG toward it, takes a second picture, pivots back, and keeps the read only when that picture shows a consistent candidate (`puck_finder.weak_second_agrees`: the bearing changed by the turn, same colour class, about the same size). Floor glare moves or vanishes when the heading changes.
+    Returns (basket, puck) unchanged for a strong read (or when the switch is off, the env cannot pivot, or this read was checked already), else the same pair with puck None when the second picture did not agree. Raises Fell. Applies to: every look whose floor puck read drives a move (the retrieval's looks and first read, the circle search, `look_and_fetch`); not the jaw, close-align, step-calibration or hold-check pictures, which never move on the floor read."""
+    from ..vision import puck_finder as pf
+    if puck is None or not getattr(puck, "weak", False) or not weak_recheck_on() or getattr(env, "weak_checked", None) is puck:
+        return basket, puck
+    mover, quick = getattr(env, "mover", None), getattr(env, "_quick", None)
+    if mover is None or quick is None:
+        return basket, puck
+    turn = WEAK_TURN_DEG if float(puck.bearing_deg) >= 0 else -WEAK_TURN_DEG           # toward the puck: it stays in view
+    if mover.pivot(turn) == "fell":
+        raise Fell()
+    _b2, puck2 = quick("width")
+    if mover.pivot(-turn) == "fell":                                                  # back to where he was: the heading every caller counts is unchanged
+        raise Fell()
+    ok = pf.weak_second_agrees(puck, puck2, turn * bl.TURN_REAL_RATIO, WEAK_BEARING_TOL_DEG)
+    why = (f"weak puck read ({puck.claw_in:.1f} in, {puck.bearing_deg:+.0f} deg, hue {puck.hue}, saturation {puck.sat_mean}): second picture after a {turn:+.0f} degree pivot "
+           + ("shows it again, acted on" if ok else "does not show it again, not seen"))
+    say(f"recheck: {why}")
+    if log is not None:
+        log.append({"action": "weak_recheck", "value": turn, "why": why, "puck": [round(puck.claw_in, 1), round(puck.bearing_deg, 1)],
+                    "second": None if puck2 is None else [round(puck2.claw_in, 1), round(puck2.bearing_deg, 1)], "confirmed": ok})
+    if ok:
+        try:
+            env.weak_checked = puck
+        except AttributeError:
+            pass
+        return basket, puck
+    return basket, None
 
 
 def relaxed_read_is_clear(puck) -> bool:
@@ -1130,9 +1172,14 @@ def retrieve(env, say=print, on_step=None, first=None, announce=None, tub=None, 
             return {"outcome": "stopped", "steps": st.log}
         if first is not None:                      # the first step uses what the look after the throw just saw: no picture, no pause (owner, 2026-11-23)
             (basket, puck), first = first, None
+            try:
+                basket, puck = recheck_weak_read(env, basket, puck, say=say, log=st.log)      # (a weak first read is checked from another heading; a circle's or a look's already checked read is not checked again)
+            except Fell:
+                return {"outcome": "fell", "steps": st.log}
         else:
             try:
                 basket, puck = env.look()
+                basket, puck = recheck_weak_read(env, basket, puck, say=say, log=st.log)
             except Fell:
                 return {"outcome": "fell", "steps": st.log}
         if basket is not None:
@@ -1147,6 +1194,7 @@ def retrieve(env, say=print, on_step=None, first=None, announce=None, tub=None, 
                 seen_in = st.last_seen_in
                 try:
                     basket, puck = env.look()
+                    basket, puck = recheck_weak_read(env, basket, puck, say=say, log=st.log)
                 except Fell:
                     return {"outcome": "fell", "steps": st.log}
                 if basket is not None:
@@ -1719,6 +1767,7 @@ def look_and_fetch(env, rec: dict, where: dict, say=print, persist=lambda state=
         if not looked:
             try:
                 basket, puck = env.look()
+                basket, puck = recheck_weak_read(env, basket, puck, say=say)
             except Fell:
                 cur["retrieval"] = {"outcome": "fell", "steps": []}
                 persist()
@@ -2211,6 +2260,10 @@ class RealEnv:
         puck = pf.find_puck_array(rgb, basket, by=by, trace=puck_why) if rgb is not None else None
         tub_puck = pf.find_puck_in_tub_array(rgb, basket) if rgb is not None else None
         small = pf.find_small_puck_in_tub_array(rgb, basket) if rgb is not None and tub_puck is None else None     # a small spot in the lower tub: a candidate only (`quick_confirm` wants a second sighting)
+        small_dim = False
+        if small is None and rgb is not None and tub_puck is None:
+            small = pf.find_dim_puck_in_tub_array(rgb, basket)           # a dim orange spot, the second candidate pass (G2_CONFIRM_DIM_PUCK=0 off): the same two-picture rule
+            small_dim = small is not None
         try:
             self._last_close = puck_close.find_close_array(rgb) if rgb is not None else None     # the puck at the pick-up spot (the floor finder above cannot read one this near)
         except Exception:  # noqa: BLE001
@@ -2239,7 +2292,7 @@ class RealEnv:
         self.small_reads = (getattr(self, "small_reads", []) + [(n, basket, small if tub_puck is None else tub_puck)])[-QUICK_READS_KEEP:]     # numbered like quick_reads: the small spots (candidates) and accepted reads, for the confirm's two-sighting rule (`quick_confirm`)
         # (the second copy of every quick picture under quick/<run>/qNN.jpg is no longer written: save_picture below keeps the same picture with its readings, 2026-12-05, 31 MB of duplicates on the Pi)
         self.last_walkup = None if basket is None else (round(basket.claw_in, 1), round(basket.width_px))
-        save_picture(getattr(self, "run_stamp", "run"), getattr(self, "attempt", 0), f"quick{n:02d}", jpeg, basket, puck, tub_puck, {"by": by, "look_s": self.last_look_s, "circle": getattr(self, "circle_note", None), "small_puck": None if small is None else [small.count, small.width_px, small.height_px, small.depth, small.across, small.sat], **diag})
+        save_picture(getattr(self, "run_stamp", "run"), getattr(self, "attempt", 0), f"quick{n:02d}", jpeg, basket, puck, tub_puck, {"by": by, "look_s": self.last_look_s, "circle": getattr(self, "circle_note", None), "small_puck": None if small is None else [small.count, small.width_px, small.height_px, small.depth, small.across, small.sat], "small_dim": small_dim, **diag})
         self.quick_log.append({"n": n, "time": time.strftime("%H:%M:%S"),
                                "basket": None if basket is None else (round(basket.claw_in, 1), round(basket.bearing_deg, 1), basket.width_px),
                                "puck": None if puck is None else (round(puck.claw_in, 1), round(puck.bearing_deg, 1), puck.width_px, round(puck.y))})

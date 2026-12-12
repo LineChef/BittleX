@@ -618,6 +618,8 @@ g2ledger() {
   local rest; rest="$(printf ' %q' "$@")"
   ssh "$G2_PI" "cd ~/bittleX && PYTHONPATH=. pi_pipeline/.venv/bin/python -m pi_pipeline.behavior.basket_ledger$rest"
 }
+# g2runpics [STAMP]  -- every picture one basket session took, on one page in the Mac's browser: copies the session's folder from the Pi (read-only, newest by default) to ~/g2_reports/run_pictures/ and captions each picture with its time and the tub and puck readings
+g2runpics() { (cd "$G2_ROOT" && "$_G2_PY" tools/g2_run_pictures.py "$@"); }
 # g2throws add SCRIPT INCHES [--side IN] [--grip TEXT] [--grab good|marginal|bad] [--note TEXT] | g2throws summary  -- the throw tally on the Mac (~/.local/share/g2/throw_distances.csv, outside the repo): one row per throw with the distance and the sideways offset (inches right of the aim line, negative = left) you measure, and a summary per script and grip. Reads nothing from G2.
 g2throws() { (cd "$G2_ROOT" && "$_G2_PY" -m pi_pipeline.behavior.throw_tally "$@"); }
 # g2lastrun [N]  -- what the newest N (default 1) scripted, arm-skill or catapult runs on the Pi did, in one read-only look: the verdict, tilt, pack, and for a script whether the board took it (the K echo) or not; then what the Pi sent and the board did on its own (the quiet lines left out). Use it after any run, also one you started yourself.

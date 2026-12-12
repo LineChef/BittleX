@@ -111,4 +111,4 @@ Notes
 -----
 
 - Pre-label region: `--label-region face` tightens the YOLO pre-label box to the face (from the Person box) -- the *image stays full-frame*. Do NOT crop the training images: an object detector must see faces *within* a scene to learn to localise them. `--face-crops` writes face crops to `crops/` only for a possible future classifier/embedder.
-- Resolution ceiling: frames pulled over serial (`AT+INVOKE`) are the model-input frame, ~240 px max -- no raw high-res JPEG this way. Set sensor capture to 480 (`G2_CAM_RES=1` for `face_preview.py`) for a cleaner 240 downscale. Graininess past that is low light, not resolution; the detector runs at 192 px regardless.
+- Resolution ceiling: only the 240 px frame pulled over serial (`AT+INVOKE`) arrives whole; the 480 and 640 modes answer but the JPEG is cut off at about 5 KB (the floor part is lost), so there is no usable high-res picture this way. Set sensor capture to 480 (`G2_CAM_RES=1` for `face_preview.py`) for a cleaner 240 downscale. Graininess past that is low light, not resolution; the detector runs at 192 px regardless.

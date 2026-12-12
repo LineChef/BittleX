@@ -73,6 +73,9 @@ class PuckReading:
     relaxed: bool = False       # found only by the relaxed second pass (a small or pale puck): the basket goal's look asks a second picture to agree before it trusts such a reading (`readings_agree`)
     clipped: bool = False       # the blob runs down to the picture's lowest floor row: the puck is at the claw tip, partly hidden by the jaws, so its width and row understate how near it is
     base_row: int = 0           # the blob's lowest row (its base on the floor): near the claw the distance comes from it (NEAR_TABLE_ROW)
+    hue: float | None = None    # the blob's hue in degrees (`_hue`) and mean saturation, kept for `is_weak`: set for the first and relaxed colour passes, None for the green-face and near passes
+    sat_mean: float | None = None
+    weak: bool = False          # a relaxed-pass read in the floor's own colour (`is_weak`): the retrieval's look asks a second picture from another heading before it acts on it (`basket_run.recheck_weak_read`)
 
 
 def distance_from_row(row: float) -> float:
@@ -136,7 +139,7 @@ def _on_tape(basket, x: float, y: float, pad: float = 4.0) -> bool:
 TRACE_MIN_PX, TRACE_KEEP = 6, 4                # the trace keeps blobs of at least this many pixels, the biggest this many per pass
 
 
-def _best_blob(a, mx, sat, basket, by, sat_min, min_px, blob_mean_min, blob_p90_min, relaxed=False, trace=None, near=False):
+def _best_blob(a, mx, sat, basket, by, sat_min, min_px, blob_mean_min, blob_p90_min, relaxed=False, trace=None, near=False, info=None):
     m = (sat > sat_min) & (mx > VALUE_MIN)
     m[:(NEAR_TOP_ROW if near else (TOP_ROW_CLAW_DOWN if by == "width" else TOP_ROW)), :] = False
     m[(NEAR_BOTTOM_ROW if near else BOTTOM_ROW):, :] = False
@@ -193,6 +196,8 @@ def _best_blob(a, mx, sat, basket, by, sat_min, min_px, blob_mean_min, blob_p90_
         why("candidate", n, xs, ys, w, h)
         if best is None or n > best[0]:
             best = (n, cx, cy, w, h, bool(ys.max() >= BOTTOM_ROW - 1) and not near, int(ys.max()))
+            if info is not None:
+                info["sat_mean"], info["hue"] = round(float(blob_sat.mean()), 3), _hue(a[ys, xs], blob_sat)      # the chosen blob's own colour, for `is_weak`
     if trace is not None:
         trace.extend(sorted(seen, key=lambda b: -b["n"])[:TRACE_KEEP])
     return best
@@ -253,15 +258,17 @@ def find_puck_array(rgb: np.ndarray, basket=None, by: str = "row", trace: list |
     a = rgb.astype(float)
     mx, mn = a.max(2), a.min(2)
     sat = (mx - mn) / (mx + 1)
-    best, relaxed = None, False
+    best, relaxed, colour = None, False, {}
     passes = [(SAT_MIN, MIN_PX, BLOB_SAT_MEAN_MIN, BLOB_SAT_P90_MIN)] + (list(RELAXED_PASSES) if by == "width" else [])      # the relaxed pass is for the claw-down quick picture the 28 calibration pictures were taken in; the claw-120 look keeps the strict one
     for i, (sat_min, min_px, blob_mean_min, blob_p90_min) in enumerate(passes):
         sub = [] if trace is not None else None
-        best = _best_blob(a, mx, sat, basket, by, sat_min, min_px, blob_mean_min, blob_p90_min, relaxed=i > 0, trace=sub)
+        best = _best_blob(a, mx, sat, basket, by, sat_min, min_px, blob_mean_min, blob_p90_min, relaxed=i > 0, trace=sub, info=colour)
         if best is not None and i > 0 and not _near_has_green(a, mx, sat, best):
             if sub is not None:
                 sub.append({"x": round(best[1]), "y": round(best[2]), "w": best[3], "h": best[4], "why": "near relaxed blob with no green band (a knot or glare in the wood)"})
             best = None
+        if best is None:
+            colour = {}
         if trace is not None:
             trace.append({"pass": i, "blobs": sub})
         if best is not None:
@@ -273,9 +280,11 @@ def find_puck_array(rgb: np.ndarray, basket=None, by: str = "row", trace: list |
         if trace is not None:
             trace.append({"pass": "green", "blobs": sub})
         relaxed = best is not None
+        colour = {}
     if best is None and by == "width":
         sub = [] if trace is not None else None
         best = _best_blob(a, mx, sat, basket, by, SAT_MIN, MIN_PX, BLOB_SAT_MEAN_MIN, BLOB_SAT_P90_MIN, trace=sub, near=True)
+        colour = {}
         if trace is not None:
             trace.append({"pass": "near", "blobs": sub})
     if best is None:
@@ -285,7 +294,21 @@ def find_puck_array(rgb: np.ndarray, basket=None, by: str = "row", trace: list |
         dist, base = _claw_down_distance(a, sat, best)
     else:
         dist = distance_from_row(cy)
-    return PuckReading(cx, cy, w, h, n, math.degrees(math.atan2(cx - rgb.shape[1] / 2, BEARING_FOCAL_PX)), dist, relaxed=relaxed, clipped=clipped, base_row=base)
+    hue, sat_mean = colour.get("hue"), colour.get("sat_mean")
+    return PuckReading(cx, cy, w, h, n, math.degrees(math.atan2(cx - rgb.shape[1] / 2, BEARING_FOCAL_PX)), dist, relaxed=relaxed, clipped=clipped, base_row=base,
+                       hue=hue, sat_mean=sat_mean, weak=is_weak(relaxed, hue, sat_mean, w, h, cy))
+
+
+WEAK_SAT_MAX = 0.36                          # `is_weak`: a relaxed-pass blob whose mean saturation is at most this and whose hue is in WEAK_HUES is in the floor's own colour (2026-12-12, 6365 saved basket pictures of 186 sessions: all 25 sampled false far reads came from the relaxed pass, hue 19 to 47, saturation 0.19 to 0.36; the real ones were red or orange under hue 15, or green, over 0.38)
+WEAK_HUES = (15.0, 50.0)
+WEAK_MAX_SIDE_PX = 14                        # and small: a far puck is about 7 px wide; a bigger blob in the floor's colour is nearer and the near reads were real (tuned on the saved pictures, see docs/vision/how-recognition-works.md)
+
+
+def is_weak(relaxed: bool, hue, sat_mean, w: int, h: int, cy: float) -> bool:
+    """Is a floor puck read WEAK: found only by the relaxed pass, a small blob whose colour is the floor's (hue WEAK_HUES, mean saturation at most WEAK_SAT_MAX)? A weak read must not drive a move by itself: `basket_run.recheck_weak_read` asks a second picture from another heading. A strict-pass read, a green or red-orange one, or a big one is STRONG."""
+    if not relaxed or hue is None or sat_mean is None:
+        return False
+    return sat_mean <= WEAK_SAT_MAX and WEAK_HUES[0] <= hue <= WEAK_HUES[1] and max(int(w), int(h)) <= WEAK_MAX_SIDE_PX
 
 
 def _claw_down_distance(a: np.ndarray, sat: np.ndarray, best: tuple) -> tuple:
@@ -358,6 +381,27 @@ def readings_agree(a, b, bearing_deg: float = 8.0) -> bool:
         return False
     sa, sb = _blob_side(a), _blob_side(b)
     return abs(a.bearing_deg - b.bearing_deg) <= bearing_deg and max(sa, sb) <= AGREE_SIZE_RATIO * min(sa, sb)
+
+
+def hue_class(hue) -> str:
+    """The puck's colour family from a blob hue: "warm" (red, orange, yellow: under 50 or 340 and over; the red face's hue straddles WEAK_HUES[0] from one picture to the next), "green" (80 to 165, and a green-face pass read, which has no hue) or "other"."""
+    if hue is None:
+        return "green"
+    if hue <= WEAK_HUES[1] or hue >= 340.0:
+        return "warm"
+    return "green" if 80.0 <= hue <= 165.0 else "other"
+
+
+def weak_second_agrees(first, second, turn_real_deg: float, tol_deg: float = 10.0) -> bool:
+    """Does the second picture, taken after the body turned `turn_real_deg` (+ = right, the turn that really happened, about 0.78 of the ask), show the same candidate as the weak first read? Its bearing moved by the turn (within `tol_deg`: the real turn varies), it is in the same colour family (`hue_class`), and its size is within AGREE_SIZE_RATIO. None never agrees."""
+    if first is None or second is None:
+        return False
+    if abs((first.bearing_deg - turn_real_deg) - second.bearing_deg) > tol_deg:
+        return False
+    if hue_class(getattr(first, "hue", None)) != hue_class(getattr(second, "hue", None)):
+        return False
+    sa, sb = _blob_side(first), _blob_side(second)
+    return max(sa, sb) <= AGREE_SIZE_RATIO * min(sa, sb)
 
 
 def find_puck(jpeg: bytes, basket=None, by: str = "row") -> PuckReading | None:
@@ -543,6 +587,58 @@ def find_small_puck_in_tub_array(rgb: np.ndarray, basket) -> SmallPuck | None:
             continue
         s = float(sat[ys, xs].mean())
         if s < SMALL_MIN_SAT:
+            continue
+        if best is None or n > best.count:
+            best = SmallPuck(cx, cy, n, bw, bh, round(depth, 3), round((cx - float(basket.left)) / tape, 3), round(s, 3))
+    return best
+
+
+# A DIM orange spot in the tub's lower half (2026-12-12, owner approved: a make called "missed" with the puck in the tub: its red face read dim, 5 by 11 px above colour strength 0.30 and 8 by 13 at 0.20, one close picture only). The small-spot pass above is green only; the in-tub spread pass needs a channel
+# spread of 28 or more on 8 joined pixels, which a dim face misses. Same discipline as the small spot: a CANDIDATE only (a `SmallPuck`, never a `PuckInTub` read; `basket_run.small_pair` wants two pictures in the same place), the same tub window and size gates, a red-face hue band (HUE_RANGES' orange part)
+# at a lower pixel strength, and a bigger minimum so the floor's tint seen through the clear plastic does not count.
+DIM_HUES, DIM_PX_SAT, DIM_MIN_PX, DIM_MAX_PX, DIM_MIN_SAT = (5.0, 32.0), 0.20, 40, 150, 0.22   # DIM_MAX_PX: the small spots read 26 to 111 px; a 363 px orange blob was the floor seen through a misread tub
+
+
+def find_dim_puck_in_tub_array(rgb: np.ndarray, basket) -> SmallPuck | None:
+    """A dim orange spot in the lower half of the tub in a confirm picture (the tub read 4.5 to 8 inches away), or None: a CANDIDATE for a puck inside it, never a read. The biggest blob (hue DIM_HUES, pixel strength DIM_PX_SAT, brightest channel GREEN_VALUE_MIN) of DIM_MIN_PX pixels or more, mean strength DIM_MIN_SAT or more,
+    whose centre is in the footprint and SMALL_DEPTH of the way down, sized for the tub like the small-spot pass. `G2_CONFIRM_DIM_PUCK=0` returns None."""
+    from .basket_finder import in_footprint
+    if os.environ.get("G2_CONFIRM_DIM_PUCK", "1") == "0":
+        return None
+    if basket is None or not getattr(basket, "blue", False) or getattr(basket, "right", 0) <= getattr(basket, "left", 0):
+        return None
+    d, tape = float(getattr(basket, "claw_in", 0.0) or 0.0), float(getattr(basket, "width_px", 0) or 0)
+    if not SMALL_TUB_IN[0] <= d <= SMALL_TUB_IN[1] or not SMALL_TUB_BAND_PX[0] <= tape <= SMALL_TUB_BAND_PX[1]:
+        return None
+    a = rgb.astype(float)
+    mx, mn = a.max(2), a.min(2)
+    dd = mx - mn + 1e-6
+    r, g, b = a[..., 0], a[..., 1], a[..., 2]
+    hue = np.where(mx == r, (60.0 * ((g - b) / dd)) % 360.0, np.where(mx == g, 60.0 * ((b - r) / dd) + 120.0, 60.0 * ((r - g) / dd) + 240.0))
+    sat = (mx - mn) / (mx + 1)
+    h, w = mx.shape
+    win = np.zeros(mx.shape, dtype=bool)
+    y0, y1 = max(int(basket.rim_row) + 3, 0), min(int(basket.base_row), h)
+    x0, x1 = max(int(basket.left), 0), min(int(basket.right) + 1, w)
+    win[y0:y1, x0:x1] = True
+    m = (hue >= DIM_HUES[0]) & (hue <= DIM_HUES[1]) & (sat >= DIM_PX_SAT) & (mx >= GREEN_VALUE_MIN) & win
+    span = max(float(basket.base_row) - float(basket.rim_row), 1.0)
+    best = None
+    for ys, xs in _blobs(m):
+        n = len(xs)
+        if not DIM_MIN_PX <= n <= DIM_MAX_PX:
+            continue
+        cx, cy = float(xs.mean()), float(ys.mean())
+        depth = (cy - float(basket.rim_row)) / span
+        if not in_footprint(basket, cx, cy) or not SMALL_DEPTH[0] <= depth <= SMALL_DEPTH[1]:
+            continue
+        bw, bh = int(xs.max() - xs.min() + 1), int(ys.max() - ys.min() + 1)
+        if min(bw, bh) < INSIDE_MIN_SIDE_PX or not INSIDE_ASPECT[0] <= bw / bh <= INSIDE_ASPECT[1]:
+            continue
+        if not INSIDE_WIDTH_RATIO[0] <= bw / tape <= INSIDE_WIDTH_RATIO[1] or bh / tape > INSIDE_HEIGHT_RATIO_MAX:
+            continue
+        s = float(sat[ys, xs].mean())
+        if s < DIM_MIN_SAT:
             continue
         if best is None or n > best.count:
             best = SmallPuck(cx, cy, n, bw, bh, round(depth, 3), round((cx - float(basket.left)) / tape, 3), round(s, 3))

@@ -341,6 +341,17 @@ def cheatsheet_errors(root):
     return out
 
 
+def finder_map_warnings(root):
+    """Every finder module in pi_pipeline/vision must be named on docs/vision/finder-map.md (a new finder is added to the map in the same change)."""
+    page = os.path.join(root, "docs", "vision", "finder-map.md")
+    vis = os.path.join(root, "pi_pipeline", "vision")
+    if not os.path.isdir(vis) or not os.path.exists(page):
+        return []
+    text = open(page, encoding="utf-8").read()
+    names = [n for n in sorted(os.listdir(vis)) if n.endswith(".py") and (n.endswith("_finder.py") or n == "puck_close.py")]
+    return [f"docs/vision/finder-map.md: finder module {n} is not named on the page (add it in the same change)" for n in names if n not in text]
+
+
 def main():
     ap = argparse.ArgumentParser()
     ap.add_argument("--staged", action="store_true")
@@ -361,6 +372,7 @@ def main():
         print(f"{total} hit(s)")
         return 0
     errors, warnings = check(root, files)
+    warnings += finder_map_warnings(root)
     errors += backlog_errors(root)
     errors += helpers_doc_errors(root)
     errors += cheatsheet_errors(root)
