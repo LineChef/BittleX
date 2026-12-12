@@ -79,6 +79,11 @@ def doubt_forward_on() -> bool:
     return _switch_on("G2_LINEUP_DOUBT_FORWARD")
 
 
+def lost_pivot_on() -> bool:
+    """A tub lost after a sighting: one pivot toward where it was last seen before any scan. Default OFF; G2_LINEUP_LOST_PIVOT=1 turns it on (owner approved 2026-12-12)."""
+    return os.environ.get("G2_LINEUP_LOST_PIVOT", "0").strip().lower() in ("1", "on", "true", "yes")
+
+
 def turn_first_on() -> bool:
     """The shot line-up's alignment turn before a back-up shorter than MIN_STEP_IN would need; G2_LINEUP_TURN_FIRST=0 turns it off."""
     return _switch_on("G2_LINEUP_TURN_FIRST")
@@ -119,6 +124,7 @@ class LineupState:
     trusted_d: float | None = None   # where the last trusted reading puts the tub now (inches from the claw tip, carried through the moves since; None: none yet, or the tub was lost since): the forward step from an untrusted near reading never goes past what it allows
     doubt_forwards: int = 0          # forward steps in a row taken from untrusted readings (DOUBT_FORWARD_MAX)
     backed: bool = False             # he just backed up: the tub must be squared up again (a back-up drifts him sideways) before he walks forward (owner, 2026-11-25)
+    lost_pivoted: bool = False       # the one pivot toward the last-seen tub has been made for this line-up (G2_LINEUP_LOST_PIVOT)
     log: list = field(default_factory=list)
 
     def bump(self) -> None:
@@ -230,6 +236,9 @@ def next_action(reading, st: LineupState, target_in: float | None = None, dist_t
         if st.hint_closer:
             st.hint_closer = False                                                     # once: no tub after the turn toward where it should be, so most likely too far to read (owner, 2026-12-09)
             return Action("forward", HINT_CLOSER_IN, "the tub is not in view after the turn toward where it should be: move closer for another look")
+        if lost_pivot_on() and not st.lost_pivoted and st.hint_b is None and st.scan_steps == 0 and st.last_b is not None and abs(st.last_b) >= HINT_TURN_MIN_DEG:
+            st.lost_pivoted = True                                                     # the tub was seen off to a side and then lost: turn back toward it once before any blind scan (d60bebb1: 90 s of blind scans after the tub was lost)
+            st.hint_b, st.hint_why, st.hint_carried = st.last_b, "where the tub was last seen", False
         if st.scan_steps >= SEARCH_MAX_STEPS:
             return Action("give_up", 0.0, "basket_not_found")
         if st.hint_b is not None:

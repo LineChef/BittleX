@@ -888,3 +888,24 @@ def test_a_line_up_step_logs_the_board_yaw_before_and_after_its_move_and_merges_
     assert bl.merge_heading(None, None) is None and bl.merge_heading(first, None) == first
     m = bl.merge_heading({"token": "a", "ran_s": 1.0, "before": 170.0, "after": 175.0, "change": 5.0}, {"token": "b", "ran_s": 1.0, "before": 175.0, "after": -178.0, "change": 7.0})
     assert m["before"] == 170.0 and m["after"] == -178.0 and m["change"] == 12.0 and m["ran_s"] == 2.0       # across the wrap
+
+
+def test_a_tub_lost_after_a_side_sighting_gets_one_pivot_toward_it_when_the_switch_is_on(monkeypatch):
+    """Owner 2026-12-12: lost tub, one pivot toward where it was last seen before the blind scan (default off; G2_LINEUP_LOST_PIVOT=1)."""
+    def lost(on):
+        if on:
+            monkeypatch.setenv("G2_LINEUP_LOST_PIVOT", "1")
+        else:
+            monkeypatch.delenv("G2_LINEUP_LOST_PIVOT", raising=False)
+        st = bl.LineupState()
+        st.last_b = 35.0
+        return [bl.next_action(None, st) for _ in range(3)]
+    off = lost(False)
+    assert all("last seen" not in a.why for a in off)
+    on = lost(True)
+    assert on[0].kind == "scan" and on[0].value > 0 and "last seen" in on[0].why           # toward the right-hand sighting
+    assert all("last seen" not in a.why for a in on[1:])                                     # once only
+    monkeypatch.setenv("G2_LINEUP_LOST_PIVOT", "1")
+    st = bl.LineupState()
+    st.last_b = 5.0
+    assert "last seen" not in bl.next_action(None, st).why                                   # a tub nearly ahead: no turn
