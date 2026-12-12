@@ -161,7 +161,7 @@ TRACE_MIN_PX, TRACE_KEEP = 15, 3            # the trace keeps seed blobs of at l
 BLUE_EDGE_MIN_HEIGHT = 6                  # a blue band cut off by the picture's edge needs at least this many rows
 THIN_EDGE_MAX_ROWS, THIN_EDGE_ABOVE, THIN_EDGE_BELOW = 5, 0.85, 1.3   # a claw-down blue band this few rows tall with the 5 rows above it at most THIN_EDGE_ABOVE of its grey and the 5 rows below at least THIN_EDGE_BELOW is the edge of dark furniture over a bright floor, not the tub's rim (owner approved 2026-12-09: run 1's quick15 and quick16 read a tub 15 to 18 inches out, 28 degrees off, with no tub in frame, and turned him away). Real thin tub bands in the saved runs: above at least 1.03, the one with dark furniture above it 0.99 below. Checked on every saved basket-run picture: 28 claw-down reads changed, all false before, no real tub lost
 RED_FAR_MAX_WIDTH_PX, RED_FAR_MAX_ROW = 75, 140     # a red band this narrow (the tub beyond about 11 inches) must sit at or above this row (claw-raised pictures)
-DENSE_FRAC, DENSE_LEVEL_PCT, DENSE_LIFT, DENSE_TAIL_PX = 0.5, 75, 3, 10   # a claw-down blue reading's width is cut back to the rim where a thin line runs on at one end (owner approved 2026-12-09): a column is thin when it holds at most DENSE_FRAC of the band's typical depth (its DENSE_LEVEL_PCT percentile column) and its lowest tape pixel is DENSE_LIFT rows or more above the band's bottom (a line at the base of furniture behind the tub sits higher in the picture); an end run of DENSE_TAIL_PX or more such columns is cut. Session 9e919a41: such a line, about 4 rows deep, carried the band 20 to 35 px past the rim (quick40 86 px for a rim of about 50, 5.6 inches read for 11 to 13) and gave long back-up moves. The tub's own rim ends taper over fewer columns and its dim side still reaches the bottom row. Applied after every band check, so what reads is unchanged; no calibration read changed (a fraction of 0.65 changed basket-blue/shot_011)
+DENSE_FRAC, DENSE_LEVEL_PCT, DENSE_TAIL_PX = 0.5, 90, 10   # a claw-down blue reading's width is cut back to the rim where a thin line runs on at one end (owner approved 2026-12-09, changed 2026-12-11 night): a column is thin when it holds at most DENSE_FRAC of the band's typical depth (its DENSE_LEVEL_PCT percentile column); an end run of DENSE_TAIL_PX or more thin columns is cut. Session 9e919a41: such a line, about 4 rows deep, carried the band 20 to 35 px past the rim (quick40 86 px for a rim of about 50, 5.6 inches read for 11 to 13) and gave long back-up moves. The tub's own rim ends taper over fewer columns. 2026-12-11 (variant A): facing the window-lit living room a long thin strict-blue line (a lit baseboard edge) joined the lid on its rows and spread the box along it (the tub read 8 to 12 inches when it was 15 to 17: 2:16 PM quick08 8.0 for 15.5, quick09 8.1 for 16.0, quick20 9.0 for 13.8, quick21 9.2 for 14.2; 2:27 PM quick47 6.7 for 13.8), and the line sat as low as the lid's bottom row, so the earlier "lowest tape pixel at least 3 rows above the bottom" test never called its columns thin: that test is dropped and the typical depth is the 90th percentile column (it was the 75th, which a wide line dragged down)
 CORE_COL_PX, CORE_SPREAD_PX = 4, 3          # the core pass (below): a column belongs to the tub's core with at least this many blue pixels in it, and the band spreads this many columns past the core and no further
 
 
@@ -237,16 +237,14 @@ def _find_basket(rgb: np.ndarray, seed_thr: tuple, blue: bool = False, trace: li
 _NOT_TAPE = "not tape"
 
 
-def _dense_span(band: np.ndarray, bottom: int, left: int, right: int) -> tuple:
-    """The claw-down blue band's (left, right) without a thin line run on at one end. `band` is the loose tape mask over the band's rows and `bottom` the seed's bottom row counted in them. A column is thin when it holds at most DENSE_FRAC of the band's typical depth (the DENSE_LEVEL_PCT
-    percentile of its columns) and its lowest tape pixel sits at least DENSE_LIFT rows above the bottom row; an end run of DENSE_TAIL_PX or more thin columns is cut. The tub's own rim ends taper over a few columns only, and its dim side still reaches the bottom row."""
+def _dense_span(band: np.ndarray, left: int, right: int) -> tuple:
+    """The claw-down blue band's (left, right) without a thin line run on at one end. `band` is the loose tape mask over the band's rows. A column is thin when it holds at most DENSE_FRAC of the band's typical depth (the DENSE_LEVEL_PCT
+    percentile of its columns); an end run of DENSE_TAIL_PX or more thin columns is cut. The tub's own rim ends taper over a few columns only."""
     sub = band[:, left:right + 1]
     depth = sub.sum(0)
     if depth.size == 0:
         return left, right
-    lowest = np.where(sub.any(0), sub.shape[0] - 1 - np.argmax(sub[::-1], axis=0), -1)     # each column's lowest tape row, in band rows (-1: none)
-    lift = bottom - lowest                                                                   # how far it sits above the seed's bottom row
-    thin = (depth <= DENSE_FRAC * float(np.percentile(depth, DENSE_LEVEL_PCT))) & (lift >= DENSE_LIFT)
+    thin = depth <= DENSE_FRAC * float(np.percentile(depth, DENSE_LEVEL_PCT))
     if thin.all():
         return left, right
     lo, hi = int(np.argmin(thin)), int(np.argmin(thin[::-1]))                                # the thin columns at each end
@@ -316,7 +314,7 @@ def _band_reading(rgb: np.ndarray, loose: np.ndarray, best: tuple, blue: bool, t
             trace.append({"why": f"blue band {width} px wide, {bh} rows, cut off by the picture's edge: too thin to be the tub"})
         return _NOT_TAPE                                                 # a dark bluish strip of furniture at the picture's edge (2026-12-05 review: wall/shot_081, a 4 row band read as a tub at 16.7 in); no real tub read is cut off and under 6 rows
     if blue and pose == "down":                                          # the reading is the band's thick part: a thin line run on at one end is cut (every check above judged the whole band, so what reads and what does not is unchanged)
-        left, right = _dense_span(band[r0:r1], bottom - r0, left, right)
+        left, right = _dense_span(band[r0:r1], left, right)
         width, cx, edge = right - left + 1, (left + right) / 2.0, bool(left <= 0 or right >= w_img - 1)
     if blue:
         lens = (BLUE_K_DOWN / width + BLUE_C_DOWN if pose == "down" else BLUE_K / width + BLUE_C) + LENS_OFFSET_IN

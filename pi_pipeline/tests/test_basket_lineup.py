@@ -859,3 +859,32 @@ def test_the_forward_switch_off_reverts_to_the_capped_back_up_and_then_the_uncap
     monkeypatch.setenv("G2_LINEUP_DOUBT_BACK", "0")
     out, m = _run([Read(9.0, 0.0), Read(12.0, 0.0)], max_steps=1)
     assert m.moves == [("back", round(bl.back_inches_to_target(9.0, 0.0), 2))]
+
+
+def test_a_line_up_step_logs_the_board_yaw_before_and_after_its_move_and_merges_chunked_turns():
+    """2026-12-11 night: every pivot, scan and nudge of the line-up carries the board's yaw change (the mover's `last_heading`), a chunked turn as one from the first chunk's start to the last one's end."""
+    class World:
+        def __init__(self):
+            self.b, self.yaw, self.last_heading = 40.0, 0.0, None
+
+        def look(self):
+            return Read(16.0, self.b)
+
+        def pivot(self, deg):
+            t = deg * 0.8
+            self.last_heading = {"token": "kvtR", "ran_s": 0.9, "before": self.yaw, "after": self.yaw + t, "change": t}
+            self.yaw += t
+            self.b -= deg
+            return "ok"
+
+        nudge = scan = pivot
+
+    w = World()
+    r = bl.lineup(w.look, w, say=lambda s: None)
+    turns = [s for s in r["steps"] if s["action"] in ("pivot", "nudge")]
+    assert turns and all("heading" in s for s in turns)
+    first = turns[0]["heading"]
+    assert first["before"] == 0.0 and abs(first["after"] - first["before"] - first["change"]) < 0.2
+    assert bl.merge_heading(None, None) is None and bl.merge_heading(first, None) == first
+    m = bl.merge_heading({"token": "a", "ran_s": 1.0, "before": 170.0, "after": 175.0, "change": 5.0}, {"token": "b", "ran_s": 1.0, "before": 175.0, "after": -178.0, "change": 7.0})
+    assert m["before"] == 170.0 and m["after"] == -178.0 and m["change"] == 12.0 and m["ran_s"] == 2.0       # across the wrap

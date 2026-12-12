@@ -142,6 +142,7 @@ class RState:
     picks: int = 0
     last_seen_in: float | None = None   # the puck's last reading (inches from the claw tip): one lost from close range is under the claw, not gone
     vanish_backs: int = 0
+    relooked: bool = False           # the one more look in place after the puck was lost from view has been taken (`relook_on`); reset when a look sees the puck
     reapproach: int = 0              # times he backed off and looked again because the puck was not at the pick-up spot (instead of picking blind)
     last_kind: str | None = None     # the kind of the action decided at the previous look (what moved him since)
     pending_lost: dict | None = None  # the puck was seen, he moved, and it was gone: waits for the back-up's look to say whether it is found again
@@ -1138,6 +1139,27 @@ def retrieve(env, say=print, on_step=None, first=None, announce=None, tub=None, 
             tub = (float(basket.claw_in), float(basket.bearing_deg))
             _set_tub_hint(env, tub[1])
         side = env.side_puck() if puck is None and hasattr(env, "side_puck") else None
+        if puck is None:
+            if (side is None and relook_on() and not st.relooked and st.last_seen_in is not None and st.last_seen_in <= VANISH_NEAR_IN
+                    and st.vanish_backs < VANISH_BACKS_MAX and st.steps < MAX_RETRIEVAL_STEPS
+                    and not (st.expect is not None and st.expect[0] >= FAR_LOST_IN)):                 # (a puck lost where it should lie far out is walked toward by the far-puck rule, not backed away from)
+                st.relooked = True                       # a puck seen in the picture before is not backed away from on one picture that lost it (owner approved 2026-12-11 night: 8 runs, 3 backs of 4 inches from a puck last seen 3.5 to 4.6 inches out that was in plain view): one more look in place first
+                seen_in = st.last_seen_in
+                try:
+                    basket, puck = env.look()
+                except Fell:
+                    return {"outcome": "fell", "steps": st.log}
+                if basket is not None:
+                    tub = (float(basket.claw_in), float(basket.bearing_deg))
+                    _set_tub_hint(env, tub[1])
+                st.log.append({"action": "relook", "value": 0.0, "why": f"puck lost from {seen_in:.1f} in out: one more look in place before backing up: " + ("puck seen again" if puck is not None else "still not seen"),
+                               "puck": None if puck is None else (round(puck.claw_in, 1), round(puck.bearing_deg, 1)), "found": puck is not None, "relook": True})
+                say(f"retrieve: {st.log[-1]['why']}")
+                if on_step is not None:
+                    on_step(st.log)
+                side = env.side_puck() if puck is None and hasattr(env, "side_puck") else None
+        if puck is not None:
+            st.relooked = False
         if side is not None and st.side_turns < SIDE_TURNS_MAX and approach_version() != "v1":
             st.side_turns += 1                                  # the floor finder lost the puck but the side finder reads it cut off by the picture's edge (5 of 5 lost frames in the 2026-11-29 drill had it beside the claw): pivot toward it, not the 4 inch back-up
             st.steps += 1
@@ -1221,6 +1243,9 @@ def retrieve(env, say=print, on_step=None, first=None, announce=None, tub=None, 
         if hasattr(env.mover, "set_distance"):
             env.mover.set_distance(None if puck is None else float(puck.claw_in))     # the turn picks pivot or arc by how far the puck is
         result = getattr(env.mover, {"scan": "scan", "pivot": "pivot", "nudge": "nudge", "forward": "forward", "back": "back"}[act.kind])(act.value)
+        heading = getattr(env.mover, "last_heading", None)
+        if isinstance(heading, dict) and st.log:
+            st.log[-1]["heading"] = heading                                             # the board's yaw before and after this move (data for the turn bias)
         if result == "fell":
             return {"outcome": "fell", "steps": st.log}
         tub = _carry_tub(env, tub, act.kind, act.value)
@@ -1612,6 +1637,11 @@ def full_round_on() -> bool:
     return os.environ.get("G2_BASKET_FULL_ROUND", "1") != "0"
 
 
+def relook_on() -> bool:
+    """G2_RELOOK_BEFORE_BACKUP=0 puts the retrieval's back-up after a puck lost from view back to the first picture that lost it. On is the default (owner approved 2026-12-11 night): one more look in place first, the back-up only when that picture also shows no puck."""
+    return os.environ.get("G2_RELOOK_BEFORE_BACKUP", "1") != "0"
+
+
 def unsure_drop_on() -> bool:
     """G2_UNSURE_DROP=0 puts an unsure hold check back to going on as if the puck were held. On is the default (owner, 2026-12-11: "when g2 is unsure if he is holding the puck, have him open the claw all the way and then backup with the arm raised ...
     there is no doubt about if he is holding the puck anymore")."""
@@ -1714,12 +1744,14 @@ def drop_and_back_off(env, back_in: float, turn_deg: float = 0.0, say=print, not
             out["state"] = "fell"
             return out
         out["back_in"] = back_in
+        out["back_heading"] = bl.merge_heading(None, getattr(env.mover, "last_heading", None))
         tilt(f"after backing {back_in:g}")
         if turn_deg:
             if env.mover.pivot(turn_deg) == "fell":
                 out["state"] = "fell"
                 return out
             out["turn_deg"] = turn_deg
+            out["turn_heading"] = bl.merge_heading(None, getattr(env.mover, "last_heading", None))
             tilt(f"after turning {turn_deg:g}")
     else:
         out["skipped"] = f"body {t[0]:+.0f}/{t[1]:+.0f} deg with the arm up, over {DROP_BACKUP_TILT_MAX_DEG:g}: the move gate would lie him down with the claw over the puck"

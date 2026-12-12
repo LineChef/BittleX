@@ -937,6 +937,7 @@ class SerialRobot:
         self._coast_deg: float | None = None             # the learned coast of a gyro-stopped turn (None = ALIGN_COAST_DEG until the first one)
         self.last_back_share = 0.0                        # the share of the last back-up on kbkL / kbkR (gait/back_straight.plan: 0 for a plain kbkF)
         self.last_drift_deg: float | None = None         # how far the last plain walk or back-up turned him (the firmware yaw's change; the sign is the board's), None when there was no yaw reading
+        self.last_heading: dict | None = None            # the board's yaw before and after the last move of ANY gait (a pivot, scan, arc, walk or back-up): {"token", "ran_s", "before", "after", "change"} in degrees (the board's yaw sign), None when there was no yaw reading (owner approved 2026-12-11 night: the turn bias is measurable)
         self.last_turn_end: str | None = None            # what ended the last gyro-stopped turn: "gyro", "stale" (no new yaw), "cap" or "timed"
         self._claw = (0.0, 0.0)                           # (pan, lift) the arm was last sent to by a claw look; every walk, turn and punch starts from (0, 0)
         self._walker = None
@@ -1198,6 +1199,7 @@ class SerialRobot:
     def _skill(self, token: str, seconds: float, stop_yaw_deg: float | None = None, then: list | None = None) -> str:
         """Play the firmware gait `token` for `seconds` and end it in the balance pose. `then`: [(token, seconds)] gaits played straight after it with nothing between (no balance, no wait): the straightened back-up is
         kbkF then kbkL, and ending each in its own balance reset the arm twice (the claw holding a puck jerked after every pick-up, 2026-11-29) and waited 3 s between them."""
+        self.last_heading = None
         if self._gate() == "fell":
             return "fell"
         if self._tilt_before_move() == "fell":
@@ -1220,6 +1222,7 @@ class SerialRobot:
         if PREPOSITION and callable(getattr(self._lk, "ease_into", None)):
             self.last_preposition = self._lk.ease_into(token)
         drift0 = self._yaw if yaw0 is None else None                  # heading before a plain walk or back-up, to say how far it drifted (data first, 2026-11-15)
+        head0 = yaw0 if yaw0 is not None else self._yaw               # the heading before ANY gait (turns and scans too), for the heading record
         self._tx(token)
         t0, state = self._clock(), "ok"
         limit = seconds
@@ -1298,6 +1301,9 @@ class SerialRobot:
         if yaw0 is None and drift0 is not None and token in ("kwkF", "kbkF", "kbkR", "kbkL") and self._yaw is not None:
             self.last_drift_deg = _yaw_diff(self._yaw, drift0)
             log.info("walk drift: %s ran %.2f s, the heading changed %.1f deg (signed %+.1f, the board's yaw sign; back-up left-gait share %.2f)", token, ran, abs(self.last_drift_deg), self.last_drift_deg, turn_gait_share([(token, seconds)] + list(then or [])))       # signed since 2026-12-10 (owner: dial in the back-up and the forward walk from the logs); the share is the one this move played (0 for a plain kbkF, the long mix's LONG_SHARE, "S"'s SHARE, a named mix's MIX_SHARE)
+        if head0 is not None and self._yaw is not None:
+            self.last_heading = {"token": token, "ran_s": round(ran, 2), "before": round(head0, 1), "after": round(self._yaw, 1), "change": round(_yaw_diff(self._yaw, head0), 1)}
+            log.info("heading: %s ran %.2f s, the yaw before %.1f after %.1f, changed %+.1f deg (the board's yaw sign)", token, ran, head0, self._yaw, self.last_heading["change"])       # every pivot, scan, arc, nudge, walk and back-up (2026-12-11: only walks and back-ups logged it)
         self._imu_release()
         self._moved_at = self._clock()
         return state

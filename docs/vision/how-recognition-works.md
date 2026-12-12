@@ -64,6 +64,8 @@ The puck is a cylinder with red, green and yellow faces, never blue. A band-colo
 - Green pass: a puck whose green band is all that stands out in the picture is found by a second pass.
 - Pick-up spot: a puck about 1 inch from the claw tip is about 40 pixels wide and sits low in the picture, too close for the far reading. A separate reader looks at it by colour whatever face is turned toward the camera, and compares it with calibration pictures taken one quarter-turn apart. A speck, knot or glare in the wood is not accepted for a puck this near without the puck's green top.
 - In the tub: a puck inside the tub is read from a close picture, which is how a make is judged. A speck under the tub's rim, where the far wall shows through the clear plastic, is ignored.
+- Size by row: a big blob is a puck only close up. In the claw-down picture a blob up to 40 pixels wide counts within about 6 inches, and one up to 60 pixels wide counts when its centre sits at row 140 or lower (the puck within about 4 to 5 inches of the claw, which reads 46 to 58 pixels wide) and only in the strict colour pass; farther up the picture a big blob is a rug or a sofa.
+- Overlapping the tub: a blob inside the tub's footprint or on its tape's red ends is not a floor puck, except when it is at least as wide as the tub's tape band, which a puck inside the tub never is. This is what lets a puck in front of the camera be read when the tub finder has put a small false box on the puck's own green band.
 - In the claw: two quick pictures after a throw check whether the puck is still held.
 
 The tub
@@ -75,6 +77,7 @@ The tub is a clear shallow tub with a band of blue tape along its rim. The tape 
 - Bearing: from the tape's centre column.
 - Distance: from the tape's width in pixels. In the claw-down picture used for line-up, the distance from the claw tip to the tub's centre is about 643 divided by the width, minus 1.9 inches, fitted to 20 pictures from 4 to 16 inches and within 1 inch on every one. Past about 17 inches a second formula takes over, using the band's own blueness profile, because the band is only a few rows tall there.
 - Footprint: the tape's columns, its bottom row and an expected base row give the area where the puck finders do not look for a floor puck.
+- Thin lines: in the claw-down picture a long thin blue line that runs on from the lid at one end (a lit baseboard edge, furniture) is cut off the band. A column is thin when it holds at most half the band's typical depth, the typical depth being the 90th percentile column; an end run of 10 or more thin columns is cut, wherever the line sits against the lid's bottom row. Facing the window-lit room the old test, which only cut lines sitting at least 3 rows above the lid's bottom row, left the line on and the tub read 8 to 12 inches when it stood 15 to 17.
 
 A strip of blue is not enough, because pale blue-grey walls, windows, furniture and shadows look like it. A band is turned down, and the next candidate tried, when it fails any of these tests:
 

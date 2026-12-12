@@ -1700,3 +1700,19 @@ def test_the_chase_takes_its_quick_pictures_with_the_short_stillness_wait_and_it
     assert waits == [bc.QUICK_STILL_S, None, 3.0]
     plain = SimpleNamespace(look=lambda: b"p")
     assert bc.quick_look(plain) == b"p" and bc.claw_look(plain) == b"p"
+
+
+def test_every_move_records_the_board_yaw_before_and_after_it(caplog):
+    """2026-12-11 night: only walks and back-ups logged the heading; every pivot, scan, arc and nudge now does (`last_heading`, one "heading:" log line), so the turn bias is measurable."""
+    import logging
+    r, lk = _gyro_robot(28.0)
+    with caplog.at_level(logging.INFO):
+        assert r.turn(30.0, 1.0, stop_deg=5.0) == "ok"                                              # a gyro-stopped turn
+    h = r.last_heading
+    assert h is not None and h["token"] == "kwkR" and h["change"] != 0.0 and abs(bc._yaw_diff(h["after"], h["before"]) - h["change"]) < 0.2
+    assert any("heading: kwkR" in m and "the yaw before" in m for m in caplog.messages)
+    r.turn(20.0, 1.0, stop_deg=0.0)                                                                  # a timed arc (the nudge): no gyro stop, still recorded
+    assert r.last_heading is not None and r.last_heading["token"] == "kwkR" and abs(r.last_heading["change"]) > 5.0
+    r2, _ = _gyro_robot(28.0, imu=False)
+    r2.turn(30.0, 1.0, stop_deg=5.0)
+    assert r2.last_heading is None                                                                   # no yaw frames: nothing is invented

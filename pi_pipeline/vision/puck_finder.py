@@ -54,6 +54,9 @@ NEAR_TABLE_ROW = 133                               # the table's 6 inch row
 NEAR_TOP_ROW, NEAR_BOTTOM_ROW = 140, 207          # the near pass's rows: blobs whose base reaches row NEAR_BOTTOM_ROW - 1 are cut off by the window and skipped
 NEAR_MAX_SIDE_PX = 60                              # the puck 0 to 1 inch past the floor line reads 38 to 48 px wide
 
+NEAR_BIG_ROW = NEAR_TOP_ROW                        # a claw-down blob whose centre is at this row or lower (the puck within about 4 to 5 inches of the claw, by ROW_K_CD) may be as wide as NEAR_MAX_SIDE_PX in the normal passes too, not only in the last near pass (2026-12-11 night: 8 runs, the puck 3 inches dead ahead read 51 by 38 px, n 1352, and 46 by 35, and was "too big for its distance" in every pass, so the retrieval backed away from a puck at the claw); the floor part of the picture ends above the jaws (BOTTOM_ROW), so a held puck never reaches it, and only the strict colour pass takes it (the relaxed pass keeps the 40 px limit)
+TUB_WIDER_FACTOR = 1.0                             # a blob at least this many times as wide as the tub's tape is not inside the tub: a puck in the tub is narrower than the tape's ends (2026-12-11 night: the puck 3.5 inches out in front of the camera, 26 by 17 px, overlapped a small false tub box 23 px wide read on its own green band and was rejected as "inside the tub or on its tape", 3 pictures)
+
 GREEN_TUB_PAD_PX = 6                               # nothing inside the tub's whole box or this close to it: a puck in the tub is the in-tub finder's (four run pictures read one as a floor puck by the footprint test alone)
 
 
@@ -115,6 +118,13 @@ def _inside(basket, x: float, y: float, margin: float = 6.0) -> bool:
     return in_footprint(basket, x, y)
 
 
+def _wider_than_tub(basket, w: int) -> bool:
+    """Is a blob (width `w` px) at least TUB_WIDER_FACTOR times as wide as the tub's tape band? Then it cannot be a puck inside the tub or a speck of the tape's red end, and the footprint and tape tests do not apply to it."""
+    if basket is None or getattr(basket, "right", 0) <= getattr(basket, "left", 0):
+        return False
+    return w >= TUB_WIDER_FACTOR * (basket.right - basket.left + 1)
+
+
 def _on_tape(basket, x: float, y: float, pad: float = 4.0) -> bool:
     """Is the blob's centre on the tub's red tape (its rows, its columns, a few pixels around)? The tape's red ends can pass the puck's colour test (a 48 pixel blob on the tape's left end read as a puck 45 inches out in the off-centre 8 inch picture)."""
     if basket is None or getattr(basket, "right", 0) <= getattr(basket, "left", 0):
@@ -152,11 +162,14 @@ def _best_blob(a, mx, sat, basket, by, sat_min, min_px, blob_mean_min, blob_p90_
         if near and max(w, h) > NEAR_MAX_SIDE_PX:
             why("too big even near the claw", n, xs, ys, w, h)
             continue
-        if not near and max(w, h) > MAX_SIDE_PX and not (by == "width" and max(w, h) <= MAX_SIDE_CLAW_DOWN_PX and ROW_K_CD / max(float(ys.mean()) - ROW_HORIZON_CD, 1.0) <= BIG_PUCK_MAX_IN and (not relaxed or h <= BIG_RELAXED_MAX_TALL * w)):
+        big_ok = by == "width" and (
+            ((not relaxed or h <= BIG_RELAXED_MAX_TALL * w) and max(w, h) <= MAX_SIDE_CLAW_DOWN_PX and ROW_K_CD / max(float(ys.mean()) - ROW_HORIZON_CD, 1.0) <= BIG_PUCK_MAX_IN)
+            or (not relaxed and max(w, h) <= NEAR_MAX_SIDE_PX and float(ys.mean()) >= NEAR_BIG_ROW))
+        if not near and max(w, h) > MAX_SIDE_PX and not big_ok:
             why("too big for its distance", n, xs, ys, w, h)
             continue                                                                   # a big blob is a puck only close up: a claw-down picture, the puck within BIG_PUCK_MAX_IN by its row (the room's rugs and clothes at 11 to 14 inches were read as one)
         cx, cy = float(xs.mean()), float(ys.mean())
-        if _inside(basket, cx, cy) or _on_tape(basket, cx, cy):
+        if (_inside(basket, cx, cy) or _on_tape(basket, cx, cy)) and not _wider_than_tub(basket, w):
             why("inside the tub or on its tape", n, xs, ys, w, h)
             continue
         blob_sat = sat[ys, xs]

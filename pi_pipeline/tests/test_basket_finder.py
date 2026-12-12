@@ -56,3 +56,17 @@ def test_a_thin_blue_line_behind_the_tub_does_not_widen_the_claw_down_band():
     far[63:68, 100:130] = (30, 50, 120)                       # a real far tub's band: 5 rows, 30 wide
     r = bf.find_basket_array(far, pose="down")
     assert r is not None and r.width_px == 30                  # read whole, not trimmed away
+
+
+def test_a_thin_blue_line_level_with_the_lids_bottom_row_is_cut_too():
+    """2026-12-11 (variant A): facing the window-lit room a lit baseboard edge, a thin strict-blue line, ran on from the lid at the lid's own bottom rows, so the old "its lowest tape pixel sits 3 rows above the bottom" test never called its columns thin and the tub read 8 to 12 inches for 15 to 17."""
+    import numpy as np
+    from pi_pipeline.vision import basket_finder as bf
+    rgb = np.full((240, 240, 3), 150, dtype=np.uint8)
+    rgb[60:70, 80:125] = (30, 50, 120)                        # the lid: 10 rows deep, 45 wide, bottom row 69
+    rgb[66:70, 125:165] = (30, 50, 120)                       # the line: 4 rows, ending on the lid's bottom row, 40 px on past its right end
+    r = bf.find_basket_array(rgb, pose="down")
+    assert r is not None and 43 <= r.width_px <= 47 and r.left == 80
+    far = np.full((240, 240, 3), 150, dtype=np.uint8)
+    far[63:68, 100:130] = (30, 50, 120)                       # a real far tub's band, 5 rows deep all along, stays whole
+    assert bf.find_basket_array(far, pose="down").width_px == 30

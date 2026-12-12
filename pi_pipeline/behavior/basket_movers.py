@@ -17,6 +17,7 @@ import os
 from ..link import opencat
 from . import ball_chase as chase
 from . import chase_pace
+from .basket_lineup import merge_heading
 
 BACK_POINTS = ((1.0, 2.3), (2.0, 9.3), (3.0, 15.3))     # (commanded seconds, inches moved): the measured back-up runs, means of three each
 BACK_TAIL_IN_S = 6.0                                     # beyond the last measured run: the slope between the 2 s and 3 s runs
@@ -110,11 +111,22 @@ class BasketMover:
     """scan(deg), pivot(deg), nudge(deg) (+ to the right), forward(inches), back(inches): each one step, then still. `state` is the robot's answer to the last step ("fell" ends the line-up)."""
 
     def __init__(self, robot, say=print, book=None):
+        self.last_heading = None                                                       # the board's yaw before and after the last scan, pivot, nudge, arc, walk or back-up (`Robot.last_heading`), both gaits of a two-part move merged; None when no yaw came in
         self.robot, self.say, self.state, self.book = robot, say, "ok", book           # book: the ball goal's PaceBook (chase_pace.book_for_now()); None = the ball goal's defaults
 
     def set_distance(self, inches: float | None) -> None:
         """How far the target was at the decision the next turn belongs to. The ball goal's run loop sets `robot.lineup_ball_in` before every line-up turn; without it `opencat.lineup_tokens` has no distance and always picks the walking arc turn (`kwkR` / `kwkL`), which creeps FORWARD while it turns: 2026-11-23 the line-up's "pivots" all moved him toward the basket and it never aligned. With a distance of 8 to 40 inches the turn is the in-place pivot."""
         self.robot.lineup_ball_in = opencat.pivot_distance_in(inches, PIVOT_DISTANCE_IN)
+
+    def _begin_heading(self) -> None:
+        self.last_heading = None
+        try:
+            self.robot.last_heading = None                                 # so a move that never ran reads no heading from the one before it
+        except AttributeError:
+            pass
+
+    def _take_heading(self) -> None:
+        self.last_heading = merge_heading(self.last_heading, getattr(self.robot, "last_heading", None))
 
     def _rate(self, degrees: float, pulse: bool) -> float:
         side = 1 if degrees > 0 else -1
@@ -126,6 +138,7 @@ class BasketMover:
         want = min(abs(degrees), TURN_MAX_DEG)
         if want <= 0:
             return self.state
+        self._begin_heading()
         rate = self._rate(degrees, pulse)
         signed = want if degrees > 0 else -want
         self.state = self._gyro_turn(signed, want, rate)
@@ -145,7 +158,9 @@ class BasketMover:
             self.robot.last_turn_deg = None                          # so a turn that is not gyro-stopped is never read as the last one's result
         except AttributeError:
             pass
-        return self.robot.turn(signed, max(chase.MIN_MOVE_S, want / rate), stop_deg=want)
+        got = self.robot.turn(signed, max(chase.MIN_MOVE_S, want / rate), stop_deg=want)
+        self._take_heading()
+        return got
 
     def scan(self, degrees: float) -> str:
         return self._turn(degrees, pulse=abs(degrees) < chase.PIVOT_MIN_DEG)
@@ -164,6 +179,7 @@ class BasketMover:
         want = min(abs(degrees), ARC_MAX_DEG)
         if want <= 0:
             return self.state
+        self._begin_heading()
         self.robot.lineup_ball_in = None
         signed = want if degrees > 0 else -want
         secs = max(want / ARC_RATE_DEG_S, min_s)
@@ -172,6 +188,7 @@ class BasketMover:
             self.robot.turn_tokens = tuple(opencat.ARCS)                  # (right, left): the firmware arcs, whatever G2_TURN_GAIT says
         try:
             self.state = self.robot.turn(signed, secs, stop_deg=0.0)
+            self._take_heading()
         finally:
             if saved is not None:
                 self.robot.turn_tokens = saved
@@ -183,9 +200,13 @@ class BasketMover:
     def forward(self, inches: float) -> str:
         secs = forward_seconds_v2(inches) if moves_version() == "v2" else forward_seconds(inches, self.book.walk_in_s() if self.book is not None else None)
         walk = self.robot.walk_scripted if hasattr(self.robot, "walk_scripted") else self.robot.walk
+        self._begin_heading()
         self.state = walk(secs)
+        self._take_heading()
         return self.state
 
     def back(self, inches: float) -> str:
+        self._begin_heading()
         self.state = self.robot.back(back_seconds_v2(inches) if moves_version() == "v2" else back_seconds(inches))
+        self._take_heading()
         return self.state

@@ -2086,3 +2086,56 @@ def test_the_goals_pack_gate_uses_the_read_taken_before_the_line_up():
     ap.env = SimpleNamespace(pack_ahead_gate=(30, __import__("time").time(), (True, 55, 7.7)), pack_gate_min_pct=None)
     ok_, text = ap.battery_ok(30)
     assert ok_ and "55%" in text and ap.env.pack_ahead_gate is None and ap.env.pack_gate_min_pct == 30
+
+
+class _Scripted(Env):
+    """An env whose looks follow a script ((basket, puck) each); `pick` ends the retrieval as held (the world has no puck)."""
+
+    def __init__(self, looks):
+        super().__init__([])
+        self.script, self.looked = list(looks), 0
+
+    def look(self):
+        self.looked += 1
+        return self.script.pop(0) if self.script else (None, None)
+
+
+def _lost_retrieval(monkeypatch, second_look, switch=None):
+    """The first look (given) sees the puck 14 inches out and he walks toward it; the next look sees none: the case the researcher found in 3 of 8 runs on 2026-12-11 (the 4 inch back-up from a puck in plain view)."""
+    if switch is not None:
+        monkeypatch.setenv("G2_RELOOK_BEFORE_BACKUP", switch)
+    else:
+        monkeypatch.delenv("G2_RELOOK_BEFORE_BACKUP", raising=False)
+    env = _Scripted([(None, None), second_look])
+    r = br.retrieve(env, say=lambda s: None, first=(None, P(14.0, 0.0)))
+    return env, r
+
+
+def test_a_puck_lost_from_view_gets_one_more_look_in_place_before_the_back_up(monkeypatch):
+    """Owner approved 2026-12-11 night: a puck last seen within reach is not backed away from before one more picture in place has also lost it."""
+    env, r = _lost_retrieval(monkeypatch, (None, P(9.0, 0.0)))                                            # the re-look sees it again: no back-up
+    acts = [s["action"] for s in r["steps"]]
+    assert acts[:3] == ["forward", "relook", "pick"] and "back" not in acts and r["outcome"] == "retrieved"
+    relook = r["steps"][1]
+    assert relook["found"] is True and relook["puck"] == (9.0, 0.0) and "lost from 14.0" in relook["why"] and relook["value"] == 0.0
+    assert [m[0] for m in env.w.moves][:1] == ["forward"]                                                  # the re-look moved nothing
+
+
+def test_the_back_up_goes_ahead_only_when_the_re_look_also_shows_no_puck(monkeypatch):
+    env, r = _lost_retrieval(monkeypatch, (None, None))
+    acts = [s["action"] for s in r["steps"]]
+    assert acts[:3] == ["forward", "relook", "back"] and acts.count("relook") == 1 and r["steps"][1]["found"] is False
+    assert [m[0] for m in env.w.moves][:2] == ["forward", "back"]                                           # one re-look, then the usual back-up
+
+
+def test_the_re_look_switch_off_backs_up_at_once(monkeypatch):
+    env, r = _lost_retrieval(monkeypatch, (None, None), switch="0")
+    acts = [s["action"] for s in r["steps"]]
+    assert "relook" not in acts and acts[:2] == ["forward", "back"]                                         # G2_RELOOK_BEFORE_BACKUP=0: the first picture that lost it backs him up as before
+
+
+def test_a_puck_never_seen_is_not_re_looked_for(monkeypatch):
+    monkeypatch.delenv("G2_RELOOK_BEFORE_BACKUP", raising=False)
+    env = _Scripted([(None, None)])
+    r = br.retrieve(env, say=lambda s: None, first=(None, None))
+    assert all(s["action"] != "relook" for s in r["steps"])                                                # nothing seen before: the scan, no extra picture

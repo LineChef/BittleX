@@ -142,6 +142,16 @@ def _pivot_for(bearing: float) -> float:
 PIVOT_CHUNK_DEG = 54.0         # one pivot move is two cycles at most (the mover caps an ask at about 60 degrees: a 108 degree ask turned about 50); a longer turn is made as several moves with no picture between
 
 
+def merge_heading(first: dict | None, second: dict | None) -> dict | None:
+    """The board's yaw record (`Robot.last_heading`: before, after, change in degrees) of two moves run one after the other as one: the first's `before`, the second's `after`. Either None gives the other."""
+    first, second = (first if isinstance(first, dict) else None), (second if isinstance(second, dict) else None)       # a mover with no yaw record reports nothing
+    if first is None or second is None:
+        return first if second is None else second
+    change = (float(second["after"]) - float(first["before"]) + 180.0) % 360.0 - 180.0
+    return {"token": f"{first.get('token')}+{second.get('token')}", "ran_s": round(float(first.get("ran_s", 0)) + float(second.get("ran_s", 0)), 2),
+            "before": first["before"], "after": second["after"], "change": round(change, 1)}
+
+
 def turn_chunks(degrees: float, chunk_deg: float = PIVOT_CHUNK_DEG) -> list:
     """A turn of `degrees` as the moves to make: itself when it is one move (`chunk_deg` or less), else whole pivot cycles, at most `chunk_deg` a move, in the same direction."""
     if abs(degrees) <= chunk_deg:
@@ -465,8 +475,16 @@ def lineup(look, mover, max_steps: int = 120, say=print, target_in: float | None
             continue                                                                       # no move: the next picture is the look
         if hasattr(mover, "set_distance"):
             mover.set_distance(None if reading is None else float(reading.claw_in))      # the turn picks the in-place pivot or the walking arc by how far the target is (opencat.lineup_tokens), as the ball goal's run loop tells it
-        went_over = any(getattr(mover, act.kind)(v) == "fell" for v in (turn_chunks(act.value) if act.kind in ("scan", "pivot") else [act.value]))   # a mover answers "fell" when he went over
+        heading = None
+        went_over = False
+        for v in (turn_chunks(act.value) if act.kind in ("scan", "pivot") else [act.value]):                 # a mover answers "fell" when he went over
+            went_over = getattr(mover, act.kind)(v) == "fell"
+            heading = merge_heading(heading, getattr(mover, "last_heading", None))
+            if went_over:
+                break
         st.log[-1]["move_s"] = round(clock() - t_dec, 1)
+        if heading is not None:
+            st.log[-1]["heading"] = heading                                                  # the board's yaw before and after this move (data for the turn bias)
         if went_over:                                                                      # the line-up ends there, the caller lays him down
             return {"outcome": "fell", "steps": st.log, "last": reading, "first_sights": sights}
     return {"outcome": "too_many_steps", "steps": st.log, "last": reading, "first_sights": sights}

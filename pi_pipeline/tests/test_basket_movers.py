@@ -226,3 +226,53 @@ def test_a_turn_finish_stops_when_it_is_not_moving_and_never_after_a_fall():
     r = FakeRobot()
     bm.BasketMover(r).nudge(10.0)
     assert len([c for c in r.calls if c[0] == "turn"]) == 1                                                # a robot that does not report its turn: as before
+
+
+class HeadingRobot(FakeRobot):
+    """A robot that reports the board's yaw before and after each move, as `Robot.last_heading` does; a move that never ran leaves the one before's."""
+
+    def __init__(self):
+        super().__init__()
+        self.yaw, self.last_heading = 10.0, None
+
+    def _move(self, token, change, state="ok"):
+        self.last_heading = {"token": token, "ran_s": 1.0, "before": self.yaw, "after": self.yaw + change, "change": change}
+        self.yaw += change
+        return state
+
+    def turn(self, degrees, seconds, stop_deg=0.0):
+        self.calls.append(("turn", (degrees, seconds), {"stop_deg": stop_deg}))
+        return self._move("kwkR", degrees * 0.9)
+
+    def back(self, seconds):
+        self.calls.append(("back", (seconds,), {}))
+        return self._move("kbkF", -2.5)
+
+
+def test_the_movers_report_the_yaw_before_and_after_every_pivot_scan_nudge_and_back_up():
+    r = HeadingRobot()
+    m = bm.BasketMover(r)
+    for name, ask in (("pivot", 30.0), ("scan", -27.0), ("nudge", 4.0), ("back", 4.0)):
+        m.last_heading = None
+        getattr(m, name)(ask)
+        h = m.last_heading
+        assert h is not None and abs(h["after"] - h["before"] - h["change"]) < 0.2 and h["token"] in ("kwkR", "kbkF"), name
+    r.last_heading = {"token": "stale", "ran_s": 1.0, "before": 0.0, "after": 1.0, "change": 1.0}
+    m.arc(0.0)
+    assert m.last_heading is None or m.last_heading["token"] != "stale"                                    # a move that did not run never reports the one before it
+
+
+def test_a_two_part_turn_reports_one_heading_from_the_first_before_to_the_last_after():
+    r = GyroRobot([2.0, 7.0])                                                                              # the finish turn runs a second skill in the same move
+    r.last_heading, y = None, {"v": 50.0}
+    orig = r.turn
+
+    def turn(degrees, seconds, stop_deg=0.0):
+        got = orig(degrees, seconds, stop_deg=stop_deg)
+        r.last_heading = {"token": "kwkR", "ran_s": 0.5, "before": y["v"], "after": y["v"] + r.last_turn_deg, "change": r.last_turn_deg}
+        y["v"] += r.last_turn_deg
+        return got
+    r.turn = turn
+    m = bm.BasketMover(r)
+    m.nudge(12.9)
+    assert m.last_heading["before"] == 50.0 and m.last_heading["after"] == 59.0 and m.last_heading["change"] == 9.0

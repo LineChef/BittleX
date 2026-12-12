@@ -218,3 +218,28 @@ def test_a_near_knot_in_the_wood_found_only_by_the_relaxed_pass_is_not_the_puck(
 def test_the_finder_margins_of_dec_5():
     from pi_pipeline.vision import puck_finder as pf
     assert pf.EDGE_COLS == 16 and pf.NEAR_GREEN_IN == 10.0
+
+
+def _false_tub(left, right, rim, base):
+    """A tub reading as the finder made one on a puck's own green band (2026-12-11 night): a 23 px wide box over the puck."""
+    return bf.BasketReading(x=(left + right) / 2.0, y=rim, width_px=right - left + 1, height_px=5, bearing_deg=0.0, lens_in=42.0, claw_in=40.0, touches_edge=False,
+                            left=left, right=right, rim_row=float(rim), base_row=float(base), blue=True)
+
+
+def test_a_puck_wider_than_the_tub_box_it_overlaps_is_not_inside_the_tub():
+    # 2026-12-11 night: the puck 26 by 17 px in front of the camera sat inside a false 23 px wide tub box and was turned down as "inside the tub or on its tape" in three pictures
+    puck = (104, 108, 130, 125, RED)
+    tub = _false_tub(105, 128, 116, 122)
+    p = pf.find_puck_array(picture(puck), tub, by="width")
+    assert p is not None and 110 <= p.x <= 125
+    assert pf.find_puck_array(picture(puck), None, by="width") is not None                           # the same picture without the tub reads it
+    narrow = _false_tub(100, 140, 116, 122)                                                          # a real tub's tape wider than the blob: a puck in it stays the in-tub finder's
+    assert pf.find_puck_array(picture((115, 112, 127, 121, RED)), narrow, by="width") is None
+
+
+def test_a_puck_at_the_claw_up_to_60_px_wide_is_not_too_big_for_its_distance():
+    # 2026-12-11 night: the puck 3 inches dead ahead read 51 by 38 px (n 1352) and 46 by 35 and was "too big for its distance" in every pass
+    near = pf.find_puck_array(picture((94, 153, 145, 191, RED)), None, by="width")                    # 51 x 38, centre row 172
+    assert near is not None and near.width_px == 51 and near.claw_in <= 5.0
+    assert pf.find_puck_array(picture((94, 90, 145, 128, RED)), None, by="width") is None             # the same size at row 109: a rug or a sofa
+    assert pf.find_puck_array(picture((94, 153, 145, 191, RED))) is None                              # the claw-120 look keeps the old limit
