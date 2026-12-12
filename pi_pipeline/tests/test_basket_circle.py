@@ -526,3 +526,18 @@ def test_a_tub_read_beyond_24_inches_in_the_forward_picture_is_not_believed():
     st2.phase, st2.arcs, st2.angle_deg = "glance", 3, 100.0
     act2 = br.next_circle_action(None, NS(claw_in=14.0, bearing_deg=38.0), st2)
     assert "too tight" in act2.why
+
+
+def test_searching_for_the_puck_is_said_after_the_walk_up_before_the_turn():
+    """Owner 2026-12-12: "searching for the puck" comes when the walk-up is done, just before the turn that puts the tub beside him, not at the search's start; said once."""
+    events = []
+    sim = Sim(puck=(0.0, 10.0), start=(0.0, -20.0))
+    fwd, piv = sim.forward, sim.pivot
+    sim.forward = lambda v: (events.append("forward"), fwd(v))[1]
+    sim.pivot = lambda d: (events.append("pivot"), piv(d))[1]
+    r = br.circle_search(Env(sim), say=lambda s: None, announce=events.append)
+    assert r["outcome"] == "found"
+    i = events.index("searching for the puck")
+    assert "forward" in events[:i]                                                # the walk-up came first
+    assert events[i + 1] == "pivot"                                               # then the line, then the turn
+    assert events.count("searching for the puck") == 1

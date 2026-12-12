@@ -680,8 +680,7 @@ def circle_search(env, say=print, on_step=None, start_side: int = 1, max_laps: f
     t_start = time.monotonic()
     misses = 0
     said_basket = False                                                       # "searching for the basket" once per time the tub is lost
-    if not ignore_puck:
-        _say_searching(announce, "searching for the puck")
+    said_puck = ignore_puck                                                   # "searching for the puck" once, when the walk-up is done and he turns the tub beside him (owner 2026-12-12: the line comes after the walk-up, before the turn)
 
     def done(outcome, puck_=None, basket_=None):
         return {"outcome": outcome, "puck": puck_, "basket": basket_, "steps": st.log, "arcs": st.events, "report": circle_report(st)}
@@ -727,6 +726,9 @@ def circle_search(env, say=print, on_step=None, start_side: int = 1, max_laps: f
                 _say_searching(announce, "searching for the basket")
         elif basket is not None:
             said_basket = False
+        if not said_puck and st.phase != "face":
+            said_puck = True
+            _say_searching(announce, "searching for the puck")
         st.log.append({"action": act.kind, "value": round(act.value, 1), "why": act.why, "angle_deg": round(st.angle_deg), "puck": None if puck is None else (round(puck.claw_in, 1), round(puck.bearing_deg, 1)),
                        "basket": None if basket is None else (round(basket.claw_in, 1), round(basket.bearing_deg, 1))})
         say(f"circle: {act.why}" + (f" ({act.kind} {act.value:.1f}, {st.angle_deg:.0f} degrees round)" if act.kind not in ("found", "give_up") else ""))
