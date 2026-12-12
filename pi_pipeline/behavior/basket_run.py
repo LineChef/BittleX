@@ -111,6 +111,7 @@ CIRCLE_WIDE_MAX_DEG = 8.0
 CIRCLE_LOST_STEP_DEG = 30.0          # the tub out of view: pivot this much toward its side
 CIRCLE_TAPE_ASPECT = 2.5             # the tub's tape seen from close up is a wide thin red blob (about 4 to 1 or wider, 20 by 5 pixels on 2026-11-25); a puck is about 1 to 1 (12 by 9 and 18 by 15 pixels): only a blob this wide for its height is taken for the tape
 CIRCLE_TAPE_GUARD_IN = _T(12.0)          # a "puck" in view with the tub out of view, when the tub was last read nearer than this, is the tub's own red tape seen from too close, not a puck (the first goal run chased it for 22 scans)
+CIRCLE_TAPE_GUARD_ARCS = 1            # the tape guard holds only while the tub was read within this many arcs: the tape is seen from too close only right beside the tub (2026-12-12: a real puck, 3.2 to 1 side-on, was ignored as tape 3 arcs after the last tub read of 7.3 inches)
 CIRCLE_MAX_LAPS = 2.0                # more than two laps without the puck ends the session (owner, 2026-11-24)
 CIRCLE_MAX_STEPS = 150
 CIRCLE_STRAIGHT_GAIN = 0.0           # inches of straight walk added per inch the last peek read the radius under CIRCLE_RADIUS_IN (taken away when over). Off: on the simulated floor 0.5 and 0.8 made the circle worse with a peek every third arc (nearest 3.3 and 2.1 inches against 11) and gained nothing with a peek every arc, because the turn back after each peek (CIRCLE_RADIUS_GAIN) already steers; turn it on only if the circle test's log shows the turn back is not enough
@@ -715,7 +716,8 @@ def circle_search(env, say=print, on_step=None, start_side: int = 1, max_laps: f
                 puck = None
             if basket is not None:
                 st.last_d = float(basket.claw_in)
-            elif puck is not None and st.last_d is not None and st.last_d < CIRCLE_TAPE_GUARD_IN and _looks_like_tape(puck):
+                st.d_arc = st.arcs
+            elif puck is not None and st.last_d is not None and st.last_d < CIRCLE_TAPE_GUARD_IN and st.arcs - st.d_arc <= CIRCLE_TAPE_GUARD_ARCS and _looks_like_tape(puck):
                 say("circle: a wide thin 'puck' with the tub out of view this near it is the tub's own tape: ignored")
                 puck = None
         act = next_circle_action(puck, basket, st)

@@ -486,6 +486,21 @@ def test_a_puck_shaped_blob_seen_with_the_tub_out_of_view_near_it_is_a_puck_and_
     assert br._looks_like_tape(NS(claw_in=4.0, bearing_deg=0.0)) is True and br._looks_like_tape(NS(claw_in=5.3, bearing_deg=6.4, width_px=18, height_px=15)) is False
 
 
+def test_the_tape_guard_holds_only_while_the_tub_read_is_recent(monkeypatch):
+    class E:
+        def __init__(self, puck):
+            self.looks = [(NS(claw_in=7.3, bearing_deg=0.0), None), (None, puck)]
+            self.mover = type("M", (), {"pivot": lambda s, v: "ok", "nudge": lambda s, v: "ok", "back": lambda s, v: "ok", "arc": lambda s, v: "ok", "forward": lambda s, v: "ok", "set_distance": lambda s, v: None, "last_arc_deg": 45.0})()
+
+        def look(self):
+            return self.looks.pop(0) if self.looks else (None, None)
+    side_on = NS(claw_in=8.2, bearing_deg=-1.8, width_px=16, height_px=5)                           # 2026-12-12: a real puck read 3.2 to 1, three arcs after the last tub read of 7.3 inches, and was ignored as tape
+    assert br.circle_search(E(side_on), say=lambda s: None)["puck"] is None                          # right after a tub read it is still the tape
+    monkeypatch.setattr(br, "CIRCLE_TAPE_GUARD_ARCS", -1)                                            # the tub read counts as old: the same blob is a puck
+    assert br.circle_search(E(side_on), say=lambda s: None)["outcome"] == "found"
+    assert br.CIRCLE_TAPE_GUARD_ARCS == -1
+
+
 def test_the_claw_looks_meter_the_light_in_the_background_before_the_first_picture():
     import inspect
     calls = []
