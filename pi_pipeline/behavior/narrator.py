@@ -42,9 +42,13 @@ _RULES = (
 _WALL = re.compile(r"^wall (ahead|blocked) \(([\d.]+) in.*?\): turn (left|right)")
 
 
+GOAL_LINES = ("searching for the puck", "searching for the basket", "target acquired", "Got it.", "Missed.", "I lost the ball", "backing up", "punting", "searching")
+"""The fixed lines the goals say through `announce` (basket and ball). Pre-made like the narration, so a goal session that released the speech engine for memory (`release_speech`) plays them from the cache at once instead of loading Piper (about 155 MB) with the Pi at 65 MB free (owner, 2026-12-12: "searching for the puck" was not heard)."""
+
+
 def fixed_lines() -> list[str]:
     """Every narration sentence that does not depend on a detection label, for pre-making the speech (voice/speech_cache.py)."""
-    out = [t for _p, _k, t in _RULES if "{x}" not in t]
+    out = [t for _p, _k, t in _RULES if "{x}" not in t] + list(GOAL_LINES)
     for side in ("left", "right"):
         out.append(f"I'm right up against a wall. Turning {side}.")
         out += [f"I see a wall about {n} inches ahead. Turning {side}." for n in range(7, 31)]

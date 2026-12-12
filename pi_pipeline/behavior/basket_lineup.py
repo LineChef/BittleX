@@ -80,8 +80,8 @@ def doubt_forward_on() -> bool:
 
 
 def lost_pivot_on() -> bool:
-    """A tub lost after a sighting: one pivot toward where it was last seen before any scan. Default OFF; G2_LINEUP_LOST_PIVOT=1 turns it on (owner approved 2026-12-12)."""
-    return os.environ.get("G2_LINEUP_LOST_PIVOT", "0").strip().lower() in ("1", "on", "true", "yes")
+    """A tub lost after a sighting: one pivot toward where it was last seen before any scan. On by default (owner, 2026-12-12: deploy it; the basket runs of that day ended in 15 or more blind scans after the tub was seen at the picture's edge); G2_LINEUP_LOST_PIVOT=0 turns it off."""
+    return _switch_on("G2_LINEUP_LOST_PIVOT")
 
 
 def turn_first_on() -> bool:

@@ -891,12 +891,12 @@ def test_a_line_up_step_logs_the_board_yaw_before_and_after_its_move_and_merges_
 
 
 def test_a_tub_lost_after_a_side_sighting_gets_one_pivot_toward_it_when_the_switch_is_on(monkeypatch):
-    """Owner 2026-12-12: lost tub, one pivot toward where it was last seen before the blind scan (default off; G2_LINEUP_LOST_PIVOT=1)."""
+    """Owner 2026-12-12: lost tub, one pivot toward where it was last seen before the blind scan (default on; G2_LINEUP_LOST_PIVOT=0 reverts)."""
     def lost(on):
         if on:
-            monkeypatch.setenv("G2_LINEUP_LOST_PIVOT", "1")
+            monkeypatch.delenv("G2_LINEUP_LOST_PIVOT", raising=False)           # the default is on
         else:
-            monkeypatch.delenv("G2_LINEUP_LOST_PIVOT", raising=False)
+            monkeypatch.setenv("G2_LINEUP_LOST_PIVOT", "0")
         st = bl.LineupState()
         st.last_b = 35.0
         return [bl.next_action(None, st) for _ in range(3)]
@@ -905,7 +905,7 @@ def test_a_tub_lost_after_a_side_sighting_gets_one_pivot_toward_it_when_the_swit
     on = lost(True)
     assert on[0].kind == "scan" and on[0].value > 0 and "last seen" in on[0].why           # toward the right-hand sighting
     assert all("last seen" not in a.why for a in on[1:])                                     # once only
-    monkeypatch.setenv("G2_LINEUP_LOST_PIVOT", "1")
+    monkeypatch.delenv("G2_LINEUP_LOST_PIVOT", raising=False)
     st = bl.LineupState()
     st.last_b = 5.0
     assert "last seen" not in bl.next_action(None, st).why                                   # a tub nearly ahead: no turn

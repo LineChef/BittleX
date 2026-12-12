@@ -77,3 +77,15 @@ def test_a_line_that_took_too_long_to_make_is_dropped_but_a_prompt_one_is_played
     t[0] = 100.0
     n._say_timed(100.0, "quick")
     assert played == ["quick"]
+
+
+def test_fixed_lines_include_the_goal_announcements():
+    """The lines the basket goal says (`announce`) are pre-made, so a goal session that released Piper plays them from the cache (owner 2026-12-12: "searching for the puck" was not heard)."""
+    import re
+    from pathlib import Path
+    ls = fixed_lines()
+    for t in ("searching for the puck", "searching for the basket", "target acquired", "Got it.", "Missed."):
+        assert t in ls
+    src = (Path(__file__).resolve().parents[1] / "behavior" / "basket_run.py").read_text()
+    said = set(re.findall(r'_say_searching\(announce, "([^"]+)"\)', src))
+    assert said and said <= set(ls)
