@@ -56,7 +56,7 @@ def test_a_refused_run_sounds_the_alert_once_a_minute(monkeypatch):
             pass
         monkeypatch.setattr(battery, "read_voltage", lambda link, attempts=3, drain_s=0.2: 7.48)
         ok, pct, v = battery.settled_gate(L(), rest_reads=1, rest_s=0.0, sleep=lambda s: None)
-        assert not ok and got == [(BatteryLevel.LOW, 7.48)]
+        assert not ok and got == [(BatteryLevel.CRITICAL, 7.48)]   # 7.48 V is under the 7.60 V critical line (owner, 2026-12-12)
         battery.settled_gate(L(), rest_reads=1, rest_s=0.0, sleep=lambda s: None)
         assert len(got) == 1                                                            # a second refusal inside a minute is not announced again
         monkeypatch.setattr(battery, "_last_refusal", -1e9)

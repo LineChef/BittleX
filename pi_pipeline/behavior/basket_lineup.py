@@ -379,7 +379,8 @@ def _log_stop_source(path: str) -> None:
         if (path, mtime) in _stop_logged:
             return
         _stop_logged.add((path, mtime))
-        logging.getLogger("g2.basket").warning("stop requested: %s written at %s (%.0f s ago)", os.path.basename(path), time.strftime("%H:%M:%S", time.localtime(mtime)), time.time() - mtime)
+        from ..util.stop_file import writer_of
+        logging.getLogger("g2.basket").warning("stop requested: %s written at %s (%.0f s ago) by %s", os.path.basename(path), time.strftime("%H:%M:%S", time.localtime(mtime)), time.time() - mtime, writer_of(path))
     except OSError:
         pass
 

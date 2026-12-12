@@ -41,7 +41,7 @@ What a roam does
    two-note falling sound plays so the reason for the turn is audible.
 6. Hit a wall: A blocked look, a wall 6 in or closer on three groups, or two looks in a row at the same close wall with no turn between them: he says a long "ooooof", backs up for 2.4 s, stops, and
    turns around about 150 degrees toward the open side. An IMU contact signal (pushing without moving) starts the same sequence. The same wall turned away from three times at the same distance within 20 s also starts it, so a turn that does not clear the wall is not repeated.
-7. Always on underneath: The fall guard (a tilt past 60 degrees for 0.3 s plays the losing horn and rests him), the thermal guard, the battery watch (G2 pack alarms at about 30% and 20%), the watchdog
+7. Always on underneath: The fall guard (a tilt past 60 degrees for 0.3 s plays the losing horn and rests him), the thermal guard, the battery watch (G2 pack alarms at about 50% and 40%), the watchdog
    (a stalled control loop rests him), and the emergency stop.
 8. Sag while walking: A median tilt that moves 12 degrees from the tilt a few seconds into the walk holds the walker and runs the sag recovery: the attention pose, then the eased stand-up, back legs first. The walk then resumes.
 9. Turns: A timed turn ends on the gyro once the yaw has changed by the planned angle, never before 0.25 s, and the timed length is the cap. A turn whose yaw reading never changes is logged as no measurement.

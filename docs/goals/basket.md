@@ -52,6 +52,8 @@ Every basket session, the first and each chained one, opens by saying its pack l
 
 To end a chain without cutting an attempt, `g2chainstop` asks for the stop: the session in progress ends after the attempt it is in (that attempt is counted) and the chain stops with "stopped by the owner". `g2goal stop` still cuts the attempt in progress and leaves it uncounted.
 
+Every stop file (`goal_stop`, `ball_chase_stop`, `chain_stop`) holds one line naming who wrote it, such as `owner:g2ballstop 10:15:30` or `guard:silent_board 10:15:30`, and the run's "stop requested" log line ends with `by` and that line (an empty file reads "unknown writer"); a stop file still stops by existing.
+
 Before anything else moves, a chained session checks how he lies. On a side (after a fall the self-righting could not undo), he plays the claw flip up to twice; still not on his belly or feet after that, or on his back, the session ends as "not righted" (not counted) and the chain stops for a reset by hand.
 
 The chained start then replaces the round's opening pick-up. Where the puck is depends on how the last session ended:

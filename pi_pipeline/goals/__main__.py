@@ -263,8 +263,8 @@ def main(argv=None) -> None:
             return
         _run_standalone(g, a)
     elif a.cmd == "stop":
-        os.makedirs(os.path.dirname(stop_path()), exist_ok=True)
-        open(stop_path(), "w").close()
+        from ..util.stop_file import write_stop
+        write_stop(stop_path(), "owner:g2goal stop")
         print("stop requested: the session ends after the current move")
     elif a.cmd == "status":
         data = State().data

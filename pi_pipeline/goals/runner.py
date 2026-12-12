@@ -156,7 +156,8 @@ class GoalSession:
                     break
                 if i > 1 and os.path.exists(os.path.expanduser(CHAIN_STOP_FILE)):         # `g2chainstop` (owner, 2026-12-12): end here, after the attempt that just finished, with every attempt counted
                     why = "stopped"
-                    self.say("chain stop requested (g2chainstop): the session ends after the last attempt")
+                    from ..util.stop_file import writer_of
+                    self.say(f"chain stop requested (g2chainstop, by {writer_of(CHAIN_STOP_FILE)}): the session ends after the last attempt")
                     break
                 if (self.clock() - t0) / 60.0 >= g.minutes:
                     why = "time"

@@ -66,5 +66,22 @@ def pack_volts() -> float | None:
         return None
 
 
+def pack_age_s() -> float | None:
+    """Seconds since the value `pack_volts` returns was read (None when there is none). The stand episode and sag lines log it as `pack_age_s`, so a cached voltage shows as one (2026-12-12: every episode of a 4-minute session said 7.31 V)."""
+    try:
+        from ..power import battery
+        if battery.LAST_READ.get("v") is None:
+            return None
+        return round(max(0.0, time.monotonic() - float(battery.LAST_READ.get("t") or 0.0)), 1)
+    except Exception:  # noqa: BLE001
+        return None
+
+
+def pack_fields() -> dict:
+    """{"pack_v", "pack_age_s"} for a stand-guard record: the one place both are read together. No serial read is made here on purpose: the episode closes while he stands, as the next command is about to run,
+    and a read (drain plus a board reply, over 0.3 s) could disturb that move; the fresh reads are the goal's pack checks and the stand-up start record (`stand_up_start`, pack_age_s)."""
+    return {"pack_v": pack_volts(), "pack_age_s": pack_age_s()}
+
+
 def stamp() -> str:
     return time.strftime("%Y-%m-%d %H:%M:%S")

@@ -271,7 +271,7 @@ class StandGuard:
             end = self._median_tilt(rows)
             sag_log.write_episode({"at": time.strftime("%Y-%m-%d %H:%M:%S", time.localtime(ep["wall"])), "idle_s": round(idle, 1), "started_by": ep["started_by"],
                                    "ref_roll_pitch": None if ep["ref"] is None else [round(v, 1) for v in ep["ref"]], "end_roll_pitch": None if end is None else [round(v, 1) for v in end],
-                                   "dev_max_deg": round(ep["dev_max"], 1), "sag": self.sags > ep["sags0"], "holds": self.holds - ep.get("holds0", self.holds), "pack_v": sag_log.pack_volts(), "frames": len(self._hist)})
+                                   "dev_max_deg": round(ep["dev_max"], 1), "sag": self.sags > ep["sags0"], "holds": self.holds - ep.get("holds0", self.holds), **sag_log.pack_fields(), "frames": len(self._hist)})
         except Exception:  # noqa: BLE001
             log.debug("stand episode log failed", exc_info=True)
 
@@ -280,7 +280,7 @@ class StandGuard:
         try:
             sag_log.write_sag({"at": sag_log.stamp(), "source": source, "pitch": round(pitch, 1), "roll": round(roll, 1), "ref_roll_pitch": None if ref is None else [round(v, 1) for v in ref],
                                "since_s": round(since, 1), "started_by": (getattr(self._link, "last_motion_command", None) or "").strip() or None,
-                               "pack_v": sag_log.pack_volts(), "trace": sag_log.thin(self._hist, now)})
+                               **sag_log.pack_fields(), "trace": sag_log.thin(self._hist, now)})
         except Exception:  # noqa: BLE001
             log.debug("guard sag log failed", exc_info=True)
 

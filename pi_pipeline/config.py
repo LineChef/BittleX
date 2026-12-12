@@ -171,11 +171,11 @@ class Settings:
     # low blip on G2's buzzer) or off. The whistle needs the speaker, i.e. voice mode with spoken replies.
     # Low-battery watch (robot's 2S pack, read with the firmware's `P` command): alert with the red_alert_siren siren.
     battery_watch: bool = field(default_factory=lambda: _env("G2_BATTERY_WATCH", "1") not in ("0", "false", "no"))
-    battery_low_v: float = field(default_factory=lambda: _env_float("G2_BATTERY_LOW_V", 7.54))   # about 30% left of a 2S Li-ion pack at rest (3.77 V/cell; user, 2026-10-10: warn at 30%)
-    battery_critical_v: float = field(default_factory=lambda: _env_float("G2_BATTERY_CRITICAL_V", 7.46))   # about 20% left at rest (3.73 V/cell; user, 2026-10-10: critical at 20%)
+    battery_low_v: float = field(default_factory=lambda: _env_float("G2_BATTERY_LOW_V", 7.68))   # about 50% left of a 2S Li-ion pack at rest (3.84 V/cell; owner, 2026-12-12: the pack drains fast once it reaches 50%, so the first alarm is at 50%; was 30%)
+    battery_critical_v: float = field(default_factory=lambda: _env_float("G2_BATTERY_CRITICAL_V", 7.60))   # about 40% left at rest (3.80 V/cell; owner, 2026-12-12: critical at 40%; was 20%)
     # thresholds for readings taken WHILE walking (the voltage sags under load); first guesses, refine from the logged readings (events.jsonl, name gait/battery.load)
-    battery_load_low_v: float = field(default_factory=lambda: _env_float("G2_BATTERY_LOAD_LOW_V", 7.3))     # the same 30% as read under load (sags ~0.2 V)
-    battery_load_critical_v: float = field(default_factory=lambda: _env_float("G2_BATTERY_LOAD_CRITICAL_V", 7.2))   # 20% under load
+    battery_load_low_v: float = field(default_factory=lambda: _env_float("G2_BATTERY_LOAD_LOW_V", 7.48))     # the same 50% as read under load (sags ~0.2 V; was 7.3 for 30%)
+    battery_load_critical_v: float = field(default_factory=lambda: _env_float("G2_BATTERY_LOAD_CRITICAL_V", 7.40))   # 40% under load (was 7.2 for 20%)
     # G2's forward gait: "policy" = the deployed learned walk (default), "firmware" = the stock scripted wkF. Turning and the other gaits stay firmware.
     default_gait: str = field(default_factory=lambda: _env("G2_DEFAULT_GAIT", "firmware").strip().lower())
     # "go ahead and look around" by voice hands over to an exploration session (explore_launch.py); it ends and the voice service returns

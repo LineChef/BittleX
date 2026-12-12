@@ -302,10 +302,10 @@ def end_goal_for_silent_board() -> bool:
         return False
     from ..behavior.ball_chase import STOP_FILE as CHASE_STOP
     from .__main__ import stop_path
+    from ..util.stop_file import write_stop
     for path in (stop_path(), CHASE_STOP):
         try:
-            os.makedirs(os.path.dirname(os.path.expanduser(path)), exist_ok=True)
-            open(os.path.expanduser(path), "w").close()
+            write_stop(path, "guard:silent_board")
         except OSError:
             log.warning("could not write the stop file %s", path)
     return True
@@ -361,7 +361,8 @@ def delegate(goal_id: str, *, start: str = "normal", say=print, start_wait_s: fl
         try:
             sleep(poll_s)
         except KeyboardInterrupt:                                      # Ctrl-C: ask the session to stop, then keep following until it says it has
-            open(os.path.expanduser("~/.local/share/g2/goal_stop"), "w").close()
+            from ..util.stop_file import write_stop
+            write_stop("~/.local/share/g2/goal_stop", "owner:ctrl-c in g2goal run")
             say("stop requested: the session ends after the current move")
             deadline = clock() + 90
             while clock() < deadline:
