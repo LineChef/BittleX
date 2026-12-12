@@ -280,3 +280,44 @@ def test_the_run_logs_are_read_from_the_ledger_folder():
             json.dump({"attempts": []}, f)
     assert sorted(os.path.basename(p) for p, _ in led.read_run_logs()) == ["20261202_150000_basket_run.json", "20261207_090000_basket_goal.json"]
     assert [os.path.basename(p) for p, _ in led.read_run_logs("2026-12-05 00:00")] == ["20261207_090000_basket_goal.json"]
+
+
+def _small_tub(claw_in=6.0, **kw):
+    """A blue tub read 6 inches away: tape columns 100 to 180 (80 wide), rim row 70, base row 112 (what the 2026-12-12 confirm pictures read)."""
+    return SimpleNamespace(left=100, right=180, rim_row=70.0, base_row=112.0, height_px=20, width_px=80, claw_in=claw_in, blue=True, **kw)
+
+
+def _small_picture(mark_at=None, size=(8, 5), rgb=(150, 168, 140)):
+    img = _wood()
+    img[:, :] = (118, 112, 106)                                          # a grey room
+    img[66:76, 100:180] = (72, 92, 128)                                  # the tape band
+    img[76:112, 104:176] = (150, 150, 152)                               # the clear tub
+    if mark_at is not None:
+        x, y = mark_at
+        w, h = size
+        img[y - h // 2:y - h // 2 + h, x - w // 2:x - w // 2 + w] = rgb
+    return img
+
+
+def test_a_small_pale_green_mark_in_the_lower_tub_is_a_candidate_and_never_an_accepted_read():
+    """2026-12-12: the puck lying on the tub's floor is a small pale spot from the low camera (26 to 111 px), under the finders' area floor; the confirm called 2 of 4 makes with pictures 'missed'. The finder flags it; the confirm wants two sightings."""
+    tub = _small_tub()
+    pic = _small_picture((140, 90))                                      # 8 by 5, 48 percent of the way down, a bit left of centre
+    got = pf.find_small_puck_in_tub_array(pic, tub)
+    assert got is not None and 0.30 <= got.depth <= 0.60 and abs(got.across - 0.5) < 0.05 and got.count >= pf.SMALL_MIN_PX
+    assert pf.find_puck_in_tub_array(pic, tub) is None                   # the plain rules still read nothing: this is a candidate, not a read
+    assert pf.find_small_puck_in_tub_array(_small_picture(), tub) is None                                   # an empty tub
+    assert pf.find_small_puck_in_tub_array(_small_picture((140, 73), size=(8, 4)), tub) is None              # on the lid rows (3 percent down)
+    assert pf.find_small_puck_in_tub_array(_small_picture((140, 80)), tub) is None                          # 21 percent down: the far wall through the plastic
+    assert pf.find_small_puck_in_tub_array(_small_picture((95, 90)), tub) is None                           # outside the tub's columns
+    assert pf.find_small_puck_in_tub_array(_small_picture((140, 90), size=(4, 4)), tub) is None              # a 16 px speck
+    assert pf.find_small_puck_in_tub_array(_small_picture((140, 90), rgb=(150, 158, 148)), tub) is None      # too pale (strength 0.06)
+    assert pf.find_small_puck_in_tub_array(pic, _small_tub(claw_in=10.0)) is None                           # not in the confirm's 4.5 to 8 inch range
+    assert pf.find_small_puck_in_tub_array(pic, _small_tub(claw_in=4.0)) is None
+    assert pf.find_small_puck_in_tub_array(pic, SimpleNamespace(**{**vars(tub), "blue": False})) is None   # the old red-taped tub
+    assert pf.find_small_puck_in_tub_array(pic, None) is None
+
+
+def test_the_small_mark_switch_turns_the_candidate_off(monkeypatch):
+    monkeypatch.setenv("G2_CONFIRM_SMALL_PUCK", "0")
+    assert pf.find_small_puck_in_tub_array(_small_picture((140, 90)), _small_tub()) is None

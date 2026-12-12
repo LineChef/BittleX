@@ -7,7 +7,7 @@
 # not on his belly or feet after that, the session ends "not_righted" (owner, 2026-12-09). The chain stops, and says why,
 # when: a session ended "made" (the puck is in the basket: the owner resets the course) or "not_righted", the board went
 # silent, a session was stopped or refused (the pack gate) or did not run, the Pi stops answering, or N sessions ran
-# (default 8). One line per start, end and stop on stdout. Needs G2_PI.
+# (default 8), or `g2chainstop` asked for it (the session in progress ends after its current attempt, every attempt counted). One line per start, end and stop on stdout. Needs G2_PI.
 set -u
 : "${G2_PI:?set G2_PI to user@host of the Pi}"
 ROOT="$(cd "$(dirname "$0")/.." && pwd)"
@@ -25,7 +25,10 @@ mkdir -p "$OUT"
 SSH=(ssh -o ConnectTimeout=10 -o BatchMode=yes "$G2_PI")
 say() { echo "$(date '+%I:%M:%S %p') $*"; }
 say "CHAIN START: up to $MAX sessions, the first one $FIRST; output in $OUT"
+"${SSH[@]}" 'rm -f ~/.local/share/g2/chain_stop' >/dev/null 2>&1       # a stop asked for before this chain started does not count
+stop_asked() { "${SSH[@]}" 'test -e ~/.local/share/g2/chain_stop && echo YES; true' 2>/dev/null | grep -q YES; }   # `g2chainstop`
 for n in $(seq 1 "$MAX"); do
+  stop_asked && { "${SSH[@]}" 'rm -f ~/.local/share/g2/chain_stop' >/dev/null 2>&1; say "CHAIN STOP: stopped by the owner (g2chainstop) before run $n"; exit 0; }
   state=$("${SSH[@]}" 'systemctl is-active g2-voice; test -e ~/.local/share/g2/goal_running && echo GOAL; true' 2>/dev/null | tr '\n' ' ')
   [ -z "$state" ] && { say "CHAIN STOP: the Pi does not answer"; exit 3; }
   case "$state" in *GOAL*) say "CHAIN STOP: a goal is already running"; exit 2;; esac
@@ -53,6 +56,7 @@ for n in $(seq 1 "$MAX"); do
   silent=$(grep -c "the board is not answering" <<<"$j")
   say "RUN $n END (why: ${why:-none, rc $rc}; falls $falls, righted $righted, self-righting failed $failed, not run $notrun, board silent $silent)"
   [ "$silent" -gt 0 ] && { say "CHAIN STOP: the board went silent in run $n"; exit 5; }
+  stop_asked && { "${SSH[@]}" 'rm -f ~/.local/share/g2/chain_stop' >/dev/null 2>&1; say "CHAIN STOP: stopped by the owner (g2chainstop) after run $n"; exit 0; }
   [ "$why" = "made" ] && { say "CHAIN STOP: G2 scored a make, so the puck should be in the basket: reset the course"; exit 0; }
   [ "$why" = "not_righted" ] && { say "CHAIN STOP: he was not on his belly or feet and two flips did not right him: reset the course"; exit 5; }
   if [ -z "$why" ] || grep -qiE "pack|battery|refus|not start|stop" <<<"$why"; then

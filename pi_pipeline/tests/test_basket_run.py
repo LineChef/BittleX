@@ -2139,3 +2139,102 @@ def test_a_puck_never_seen_is_not_re_looked_for(monkeypatch):
     env = _Scripted([(None, None)])
     r = br.retrieve(env, say=lambda s: None, first=(None, None))
     assert all(s["action"] != "relook" for s in r["steps"])                                                # nothing seen before: the scan, no extra picture
+
+
+def _sm(x=140.0, y=90.0, depth=0.48, across=0.50, count=40):
+    from types import SimpleNamespace as NS
+    return NS(x=x, y=y, count=count, width_px=8, height_px=5, depth=depth, across=across, sat=0.16)
+
+
+def _small_env(walk_marks, second=None, claw_in=6.0, floor=None, switch="1"):
+    """A RealEnv with `walk_marks` (a spot or None per walk-up picture) read, the last being the confirm picture; `second`: what the extra picture reads (a spot or None, or "notub")."""
+    from types import SimpleNamespace as NS
+    env = br.RealEnv.__new__(br.RealEnv)
+    tub = NS(width_px=80, left=100, right=180, rim_row=70.0, base_row=112.0, claw_in=claw_in, bearing_deg=0.0)
+    env.quick_log = [0] * len(walk_marks)
+    env.walkup_from = 0
+    env.quick_reads = [(i + 1, (tub, None, None)) for i in range(len(walk_marks))]
+    env.small_reads = [(i + 1, tub, m) for i, m in enumerate(walk_marks)]
+    env.last_quick, env.quick_hist, env.look_readings = (tub, floor, None), [(tub, floor, None)], {}
+    env.moves, env.taken = [], []
+
+    class Mv:
+        def forward(s, inches):
+            env.moves.append(("forward", inches))
+            return "ok"
+
+        def back(s, inches):
+            env.moves.append(("back", inches))
+            return "ok"
+    env.mover = Mv()
+
+    def quick(by):
+        env.taken.append(by)
+        env.quick_log.append(0)
+        n = len(env.quick_log)
+        t2 = None if second == "notub" else NS(**{**vars(tub), "claw_in": claw_in - 2.0})
+        env.last_quick = (t2, None, None)
+        env.quick_reads.append((n, env.last_quick))
+        env.small_reads.append((n, t2, None if second == "notub" else second))
+    env._quick = quick
+    return env
+
+
+def test_the_confirm_calls_a_small_mark_in_the_basket_only_with_two_sightings_in_the_same_place(monkeypatch):
+    from pi_pipeline.goals import basket_outcome as bo
+    # two walk-up pictures show a spot in the same place: in the basket, no extra picture
+    env = _small_env([_sm(), _sm(y=90.5, depth=0.49)])
+    b, f, t = env.quick_confirm()
+    assert t is not None and not env.taken and not env.moves and env.confirm_source == "small spots"
+    assert bo.classify_throw(b, f, t, True)[0] == bo.MADE and env.confirm_small["decision"] == "in_basket"
+    # one sighting, the extra picture (after a move) shows it in the same place: in the basket
+    env = _small_env([None, _sm()], second=_sm(depth=0.52, across=0.45))
+    b, f, t = env.quick_confirm()
+    assert t is not None and env.taken == ["width"] and env.moves == [("forward", 1.5)] and env.confirm_small["second"]["spot"][-2:] == [0.52, 0.45]
+    # one sighting, the extra picture shows none: missed, as today
+    env = _small_env([_sm()], second=None)
+    assert env.quick_confirm()[2] is None and env.confirm_small["decision"] == "missed: no spot in the second picture"
+    # the second picture has no tub: missed
+    env = _small_env([_sm()], second="notub")
+    assert env.quick_confirm()[2] is None and env.confirm_small["decision"] == "missed: no tub in the second picture"
+    # the spots are in different places: missed
+    env = _small_env([_sm()], second=_sm(depth=0.35, across=0.80))
+    assert env.quick_confirm()[2] is None and env.confirm_small["decision"] == "missed: the spots are in different places"
+    env = _small_env([_sm(across=0.2), _sm(across=0.8)])
+    assert env.quick_confirm()[2] is None and env.taken                          # two walk-up spots apart: no pair, one more picture, nothing agrees
+    # no spot anywhere: nothing changes, no extra picture
+    env = _small_env([None, None])
+    assert env.quick_confirm()[2] is None and not env.taken and env.confirm_small is None
+    # a real puck on the floor beside the tub: stays a miss
+    from types import SimpleNamespace as NS
+    env = _small_env([_sm(), _sm()], floor=NS(claw_in=11.0, bearing_deg=5.0, width_px=12, height_px=10))
+    assert env.quick_confirm()[2] is None and not env.taken
+    # the switch off: today's answer
+    monkeypatch.setenv("G2_CONFIRM_SMALL_PUCK", "0")
+    env = _small_env([_sm(), _sm()])
+    assert env.quick_confirm()[2] is None and env.confirm_small is None and not env.taken
+
+
+def test_the_second_sighting_moves_to_a_distance_that_keeps_the_tub_in_the_confirm_window():
+    assert br.small_second_move(7.5) == ("forward", 2.0)                          # 5.5 afterwards
+    assert br.small_second_move(4.6) == ("back", 3.0)                             # 7.6 afterwards
+    assert br.small_second_move(6.0) == ("forward", 1.5)                          # between: what is left to the near edge
+    assert br.small_second_move(5.2)[0] == "back"
+    assert br.small_second_move(5.45)[0] == "forward" and br.small_second_move(5.45)[1] >= 1.0
+    assert br.small_agree((0.40, 0.43), (0.39, 0.43)) and not br.small_agree((0.40, 0.43), (0.40, 0.70)) and not br.small_agree((0.40, 0.43), (0.60, 0.43)) and not br.small_agree(None, (0.4, 0.4))
+
+
+def test_a_second_small_mark_read_outside_the_confirm_is_caught_by_check_modes_r16(tmp_path, monkeypatch):
+    import importlib.util
+    from pathlib import Path
+    root = Path(__file__).resolve().parents[2]
+    spec = importlib.util.spec_from_file_location("check_modes_r16", root / "tools" / "check_modes.py")
+    cm = importlib.util.module_from_spec(spec)
+    spec.loader.exec_module(cm)
+    assert not [v for v in cm.violations() if v["rule"] == "R16"]                       # the real tree: only the finder and RealEnv._quick call it
+    pkg = tmp_path / "pi_pipeline"
+    (pkg / "goals").mkdir(parents=True)
+    (pkg / "goals" / "mine.py").write_text("def go(rgb, tub):\n    return pf.find_small_puck_in_tub_array(rgb, tub)\n")
+    (pkg / "body.py").write_text((root / "pi_pipeline" / "body.py").read_text())
+    monkeypatch.setattr(cm, "PKG", pkg)
+    assert [(v["file"], v["line"]) for v in cm.violations() if v["rule"] == "R16"] == [("goals/mine.py", 2)]

@@ -122,6 +122,7 @@ def miss_code(after: dict | None) -> str:
 @register("basket")
 class BasketGoal:
     name = "basket"
+    announce_power_level = True      # says "Power level N percent." once, before the first attempt of every session (owner, 2026-12-12; the chained sessions run this same goal)
     diagnosis = DIAGNOSIS
     stage_of = STAGE_OF
     # An attempt that ended any of these ways leaves no puck in the claw and nothing to line up on: the session ends there (owner, 2026-11-24: after "could not get the puck back" it went on to pick up a puck that was not there and throw it at nothing). "made" ends it for the owner's reset.

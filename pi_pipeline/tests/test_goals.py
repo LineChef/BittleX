@@ -1857,3 +1857,40 @@ def test_a_throw_first_goal_speaks_the_last_result_only_after_the_next_throw_is_
     s, _mem = _session(tmp_path, ap, attempts=2, announce=lambda t: events.append("said"))
     s.run()
     assert events == ["start", "said", "start", "said"]
+
+
+def test_the_basket_goal_says_its_power_level_once_at_the_start_of_a_session(tmp_path):
+    """Owner 2026-12-12: the basket goal announces its pack level before the first attempt of every run (the chained sessions run the same goal); other goals do not."""
+    from pi_pipeline.goals.basket import BasketGoal
+    assert BasketGoal.announce_power_level is True
+    said = []
+    ap = FakeApproach([oc("bad", 0.2)] * 3)
+    ap.announce_power_level, ap.last_pack_pct = True, 87
+    ap.run_attempt = lambda settings, ctx: AttemptResult("ready", 1.0, [])
+    s, _mem = _session(tmp_path, ap, attempts=3, announce=said.append)
+    s.run()
+    assert [t for t in said if t.startswith("Power level")] == ["Power level 87 percent."]
+    said.clear()
+    ap = FakeApproach([oc("bad", 0.2)] * 2)
+    ap.last_pack_pct = 87
+    ap.run_attempt = lambda settings, ctx: AttemptResult("ready", 1.0, [])
+    s, _mem = _session(tmp_path, ap, attempts=2, announce=said.append)
+    s.run()
+    assert not [t for t in said if t.startswith("Power level")]
+
+
+def test_a_chain_stop_request_ends_the_session_after_the_attempt_in_progress(tmp_path, monkeypatch):
+    """`g2chainstop` (owner 2026-12-12): the flag file ends the session between attempts, so the attempt that just finished is counted; never before the first attempt (a stale flag is harmless)."""
+    from pi_pipeline.goals import runner
+    flag = tmp_path / "chain_stop"
+    monkeypatch.setattr(runner, "CHAIN_STOP_FILE", str(flag))
+    flag.write_text("")
+    ap = FakeApproach([oc("bad", 0.2)] * 3)
+    s, _mem = _session(tmp_path, ap, attempts=3)
+    res = s.run()
+    assert len(ap.ran) == 1 and res["why"] == "stopped" and res["attempts"] == 1
+    flag.unlink()
+    ap = FakeApproach([oc("bad", 0.2)] * 3)
+    s, _mem = _session(tmp_path, ap, attempts=3)
+    res = s.run()
+    assert len(ap.ran) == 3 and res["why"] == "attempts"

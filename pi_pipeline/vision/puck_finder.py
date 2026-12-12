@@ -9,6 +9,7 @@ Seen only out to about 24 inches, and reliably only inside about 15 (a 4 to 8 pi
 from __future__ import annotations
 
 import math
+import os
 from dataclasses import dataclass
 
 import numpy as np
@@ -477,6 +478,74 @@ def _green_in_tub(rgb: np.ndarray, basket, win: np.ndarray):
             continue
         if best is None or n > best[0]:
             best = (n, cx, cy, bw, bh)
+    return best
+
+
+# A small spot in the tub's lower half, the confirm's second chance (2026-12-12, owner approved: 2 of the 4 makes with pictures were called "missed: the puck is not there"). From the low camera at 4.5 to 8 inches a puck lying on the tub's floor is only a small pale green spot
+# (26 to 111 px, 8 by 4 to 16 by 11, strength 0.15 to 0.23, 0.30 to 0.60 of the way from the rim to the base), under the green pass's area floor (INSIDE_GREEN_AREA_K, about 131 px at 81 wide), so the finders above read none. This finds it as a CANDIDATE only: it is never returned as a puck inside the tub; the confirm
+# (`basket_run.quick_confirm`) takes one more picture from a different distance and calls "in the basket" only when both pictures show a candidate in the same place. Green hue only (the pale spot's colour varies, the hue band does not: floor, clear plastic and the wall are never green), blue tub only.
+SMALL_TUB_IN = (4.5, 8.0)                    # the tub reads this far (true inches: the confirm walk-up's window, basket_lineup.CONFIRM_NEAR_IN / CONFIRM_FAR_IN); farther, the spot is 0 to 17 px and cannot be told from a speck
+SMALL_TUB_BAND_PX = (55, 110)                # and its tape band is this wide (the width that goes with that distance)
+SMALL_MIN_PX = 20                            # the smallest real spot read 26 px; the empty tubs' green specks inside the footprint were 14 to 19 px at strength 0.13 (2026-12-12, 8 empty confirms)
+SMALL_MIN_SAT = 0.15                         # the blob's mean strength: the real spots 0.15 to 0.23, the false green specks 0.13 to 0.14
+SMALL_DEPTH = (0.30, 0.60)                   # of the way from the rim to the base: the real spots 0.36 to 0.45 in the pictures that read none (0.40 to 0.51 in the others); nothing on the lid rows or under the rim
+
+
+@dataclass
+class SmallPuck:
+    x: float
+    y: float
+    count: int
+    width_px: int
+    height_px: int
+    depth: float                             # (y - rim row) / (base row - rim row)
+    across: float                            # (x - tape left) / tape width
+    sat: float                               # the blob's mean colour strength
+
+
+def find_small_puck_in_tub_array(rgb: np.ndarray, basket) -> SmallPuck | None:
+    """A small green spot in the lower half of the tub in a confirm picture (the tub read 4.5 to 8 inches away), or None: a CANDIDATE for a puck inside it, never a read (see SMALL_MIN_PX). The biggest green blob (GREEN_HUES, pixel strength GREEN_PX_SAT, mean strength SMALL_MIN_SAT or more)
+    of SMALL_MIN_PX pixels or more whose centre is in the footprint (`basket_finder.in_footprint`) and SMALL_DEPTH of the way down, sized for the tub like the in-tub finder's blobs (width and height against the tape). `G2_CONFIRM_SMALL_PUCK=0` returns None."""
+    from .basket_finder import in_footprint
+    if os.environ.get("G2_CONFIRM_SMALL_PUCK", "1") == "0":
+        return None
+    if basket is None or not getattr(basket, "blue", False) or getattr(basket, "right", 0) <= getattr(basket, "left", 0):
+        return None
+    d, tape = float(getattr(basket, "claw_in", 0.0) or 0.0), float(getattr(basket, "width_px", 0) or 0)
+    if not SMALL_TUB_IN[0] <= d <= SMALL_TUB_IN[1] or not SMALL_TUB_BAND_PX[0] <= tape <= SMALL_TUB_BAND_PX[1]:
+        return None
+    a = rgb.astype(float)
+    mx, mn = a.max(2), a.min(2)
+    dd = mx - mn + 1e-6
+    r, g, b = a[..., 0], a[..., 1], a[..., 2]
+    hue = np.where(mx == r, (60.0 * ((g - b) / dd)) % 360.0, np.where(mx == g, 60.0 * ((b - r) / dd) + 120.0, 60.0 * ((r - g) / dd) + 240.0))
+    sat = (mx - mn) / (mx + 1)
+    h, w = mx.shape
+    win = np.zeros(mx.shape, dtype=bool)
+    y0, y1 = max(int(basket.rim_row) + 3, 0), min(int(basket.base_row), h)
+    x0, x1 = max(int(basket.left), 0), min(int(basket.right) + 1, w)
+    win[y0:y1, x0:x1] = True
+    m = (hue >= GREEN_HUES[0]) & (hue <= GREEN_HUES[1]) & (sat >= GREEN_PX_SAT) & (mx >= GREEN_VALUE_MIN) & win
+    span = max(float(basket.base_row) - float(basket.rim_row), 1.0)
+    best = None
+    for ys, xs in _blobs(m):
+        n = len(xs)
+        if n < SMALL_MIN_PX:
+            continue
+        cx, cy = float(xs.mean()), float(ys.mean())
+        depth = (cy - float(basket.rim_row)) / span
+        if not in_footprint(basket, cx, cy) or not SMALL_DEPTH[0] <= depth <= SMALL_DEPTH[1]:
+            continue
+        bw, bh = int(xs.max() - xs.min() + 1), int(ys.max() - ys.min() + 1)
+        if min(bw, bh) < INSIDE_MIN_SIDE_PX or not INSIDE_ASPECT[0] <= bw / bh <= INSIDE_ASPECT[1]:
+            continue
+        if not INSIDE_WIDTH_RATIO[0] <= bw / tape <= INSIDE_WIDTH_RATIO[1] or bh / tape > INSIDE_HEIGHT_RATIO_MAX:
+            continue
+        s = float(sat[ys, xs].mean())
+        if s < SMALL_MIN_SAT:
+            continue
+        if best is None or n > best.count:
+            best = SmallPuck(cx, cy, n, bw, bh, round(depth, 3), round((cx - float(basket.left)) / tape, 3), round(s, 3))
     return best
 
 

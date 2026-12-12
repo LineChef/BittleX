@@ -19,6 +19,7 @@ only call it. This script fails when a mode builds its own.
     R14 a skill played standing with no pre-move sag check: `pre_checks=False` (run_skill without its tilt read and stand_up) anywhere but behavior/scripted_skill.py, or there without
         `sag_check_before_send(` on an earlier line (owner, 2026-12-11: the throw went out on legs that had sagged while he stood for the confirm picture; every walk, turn and back-up runs SerialRobot.stand_up's check); and in scripted_skill.py the send function `_play` (called again for the resend) without that call within its first lines (owner, 2026-12-11: the check ran once before the first try)
     R15 a second pick-up start: `retrieve(` (the walk to the puck, the pick and the hold check) called anywhere but behavior/basket_run.py (and the pick-up drill, goals/pickup.py, which measures the pick-up itself, and the basket goal's search in place after a righted fall, goals/basket.py), where `look_and_fetch` is the one look-then-fetch every pick-up start uses (owner, 2026-12-11) and an unsure hold check opens the claw and backs off before a new look
+    R16 a second small-spot read in the confirm: `find_small_puck_in_tub_array(` called anywhere but vision/puck_finder.py and behavior/basket_run.py, where RealEnv._quick reads every confirm picture with it and `quick_confirm` wants two sightings in the same place before a small spot is a puck in the tub (owner, 2026-12-12)
     R7  a `MODE-SPECIFIC(...)` exception in the code that docs/specification/mode-exceptions.md does not list (the owner's explicit request, with the date)
     R13 a second wall rule: a wall turn / stop / hit / repeat number defined in a mode file (the ball chase, the goals, any file but behavior/wall_rules.py) or a numeric HIT_* / repeat constant or a second
         repeat history (`def _steer_repeats`, `WALL_STUCK_LOOKS`, `CHASE_WALL_*`, `WALL_SIDESTEP_*`, `WALL_THREE_POINT`, `NO_WALL_TURN_*`) in behavior/driver.py or behavior/ball_chase.py (owner, 2026-12-10: one global
@@ -105,6 +106,7 @@ def call_text(text: str, start: int) -> str:
 
 
 RETRIEVE_CALL = re.compile(r"\bretrieve\(")
+SMALL_MARK_CALL = re.compile(r"\bfind_small_puck_in_tub_array\(")
 
 
 def violations() -> list[dict]:
@@ -144,6 +146,8 @@ def violations() -> list[dict]:
                 add("R14", n, "the scripted skill's send (`_play`, which the retry calls again for the resend) must run scripted_skill.sag_check_before_send(robot) right before the send", True)
             if rel not in ("behavior/basket_run.py", "goals/pickup.py", "goals/basket.py") and RETRIEVE_CALL.search(line) and not line.lstrip().startswith(("#", "def ")):
                 add("R15", n, "a second pick-up start: the puck is looked for and fetched through behavior/basket_run.look_and_fetch (the one look-then-fetch, with the unsure hold check's drop)", True)
+            if rel not in ("vision/puck_finder.py", "behavior/basket_run.py") and SMALL_MARK_CALL.search(line) and not line.lstrip().startswith(("#", "def ")):
+                add("R16", n, "a second small-spot read: the confirm's pictures are read by behavior/basket_run.RealEnv._quick and judged by quick_confirm (two sightings in the same place)", True)
             if rel not in LOOK_HOME and LOOK_NAMES.match(line):
                 add("R1", n, "a second claw look: every mode calls claw_survey.run_claw_look (the ball chase's sequence)", True)
             for m in FALL_NUM.finditer(line):

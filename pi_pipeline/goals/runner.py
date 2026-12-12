@@ -20,6 +20,7 @@ from .judge import Judge
 from .spec import Goal
 
 
+CHAIN_STOP_FILE = "~/.local/share/g2/chain_stop"         # written by `g2chainstop`; the basket chain removes it when it stops (a stale one only ends a later session after its first attempt)
 COMPLETE_WHY = ("attempts", "target", "time")        # the ways a session ends that count as finished
 
 
@@ -153,6 +154,10 @@ class GoalSession:
                 if self.stop():
                     why = "stopped"
                     break
+                if i > 1 and os.path.exists(os.path.expanduser(CHAIN_STOP_FILE)):         # `g2chainstop` (owner, 2026-12-12): end here, after the attempt that just finished, with every attempt counted
+                    why = "stopped"
+                    self.say("chain stop requested (g2chainstop): the session ends after the last attempt")
+                    break
                 if (self.clock() - t0) / 60.0 >= g.minutes:
                     why = "time"
                     break
@@ -163,6 +168,8 @@ class GoalSession:
                     if "unreadable" not in bat:
                         self._speak("My battery is low, so I'm stopping.")           # (not for an unreadable pack: that is not the same thing)
                     break
+                if i == 1 and getattr(self.approach, "announce_power_level", False) and getattr(self.approach, "last_pack_pct", None) is not None:
+                    self._speak(f"Power level {int(self.approach.last_pack_pct)} percent.")       # the basket goal says its pack level once at the start of every run, the chained sessions too (owner, 2026-12-12)
                 if i > 1:
                     self._after_throw(self._apply_owner_verdicts)
                 settings = self.judge.settings(base)

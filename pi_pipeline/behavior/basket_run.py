@@ -1314,6 +1314,49 @@ def walkup_make(reads: list):
     return None
 
 
+SMALL_AGREE_ACROSS, SMALL_AGREE_DEPTH = 0.15, 0.12   # two pictures agree on a small spot in the tub when it sits within this fraction of the tape's width sideways and this fraction of the tub's height (rim to base) up and down of the same spot; the walk between the pictures moves the camera, so the tolerance is wider than a spot's own jitter (0.00 to 0.01 sideways and 0.01 to 0.02 up and down between consecutive real pictures, 0.08 sideways and 0.03 up and down across a 1.6 inch walk)
+SMALL_FWD_IN, SMALL_BACK_IN, SMALL_FWD_MIN_IN, SMALL_BACK_MIN_IN = 2.0, 3.0, 1.0, 2.7   # the second picture's move: 2 inches closer, or 3 inches back, whichever keeps the tub inside the confirm window (4.5 to 8 inches); the movers move no less than about 1 inch forward or 2.7 back (basket_movers)
+
+
+def small_mark(basket, tp):
+    """(depth, across) of a spot in the tub, as fractions of the tub's own size (so the walk between two pictures does not matter): `tp` is a `puck_finder.SmallPuck` (already in fractions) or an accepted `PuckInTub` read (measured here). None when it cannot be placed."""
+    if tp is None:
+        return None
+    if getattr(tp, "depth", None) is not None:
+        return float(tp.depth), float(tp.across)
+    try:
+        span = max(float(basket.base_row) - float(basket.rim_row), 1.0)
+        return (float(tp.y) - float(basket.rim_row)) / span, (float(tp.x) - float(basket.left)) / max(float(basket.width_px), 1.0)
+    except (AttributeError, TypeError, ValueError):
+        return None
+
+
+def small_agree(a, b) -> bool:
+    """Do two spots `(depth, across)` (`small_mark`) sit in the same place in the tub (SMALL_AGREE_DEPTH, SMALL_AGREE_ACROSS)?"""
+    return a is not None and b is not None and abs(a[0] - b[0]) <= SMALL_AGREE_DEPTH and abs(a[1] - b[1]) <= SMALL_AGREE_ACROSS
+
+
+def small_second_move(d: float):
+    """The move for the second sighting from a tub read `d` inches away: ("forward", 2.0) when that leaves him at 4.5 or more, else ("back", 3.0) when that keeps him within 8 (CONFIRM_FAR_IN); in between a forward step of what is left to the near edge (at least 1 inch, the shortest forward move) or the shortest back-up. (direction, inches)."""
+    room = d - bl.CONFIRM_NEAR_IN
+    if room >= SMALL_FWD_MIN_IN:
+        return "forward", min(SMALL_FWD_IN, room)
+    if d + SMALL_BACK_MIN_IN <= bl.CONFIRM_FAR_IN:
+        return "back", min(SMALL_BACK_IN, bl.CONFIRM_FAR_IN - d)
+    return "forward", SMALL_FWD_MIN_IN
+
+
+def small_pair(spots: list):
+    """`spots`: (number, basket, SmallPuck or PuckInTub or None) for the confirm's pictures, oldest first. The latest two that both show a spot in the same place (`small_agree`), as (earlier, later), or None."""
+    pl = [(m[1], m[2], small_mark(m[1], m[2])) for m in spots if m[2] is not None and m[1] is not None]
+    pl = [x for x in pl if x[2] is not None]
+    for j in range(len(pl) - 1, 0, -1):
+        for i in range(j - 1, -1, -1):
+            if small_agree(pl[i][2], pl[j][2]):
+                return pl[i], pl[j]
+    return None
+
+
 def _say_searching(announce, text: str) -> None:
     """"Searching for the puck" / "searching for the basket" aloud when a search begins (owner, 2026-11-25). Never raises."""
     if announce is not None:
@@ -1428,7 +1471,7 @@ def confirm_throw(env, rec: dict, say=print, persist=lambda state="running": Non
     rec["confirm"]["look"] = {"mode": look_mode, "code": code, "words": words, "tub": None if basket is None else (round(basket.claw_in, 1), round(basket.bearing_deg, 1), basket.width_px),
                               "floor_puck": None if floor is None else (round(floor.claw_in, 1), round(floor.bearing_deg, 1)),
                               "tub_puck": None if tub is None else (round(tub.x), round(tub.y), tub.count), "floor_dropped": getattr(env, "confirm_floor_dropped", None),
-                              "source": getattr(env, "confirm_source", None)}   # both reads together; a floor read dropped for want of a second picture is kept here; source "walk-up pictures" when two earlier walk-up pictures made it
+                              "source": getattr(env, "confirm_source", None), "small": getattr(env, "confirm_small", None)}   # both reads together; a floor read dropped for want of a second picture is kept here; source "walk-up pictures" when two earlier walk-up pictures made it
     rec["after"]["first_look"] = {k: rec["after"].get(k) for k in ("code", "words", "puck", "basket")}
     rec["after"].update({"code": code, "words": words, "puck": rec["confirm"]["look"]["floor_puck"], "basket": None if basket is None else (round(basket.claw_in, 1), round(basket.bearing_deg, 1))})
     say(f"confirm: {code}: {words}" + ("" if basket is None else f" (the tub read {basket.claw_in:.1f} in away; the walk-up aims for {bl.CONFIRM_READING_IN:.2f} in, {bl.CONFIRM_READING_IN - bl.CONFIRM_TOL_IN:.1f} to {bl.CONFIRM_READING_IN + bl.CONFIRM_TOL_IN:.1f} accepted)"))
@@ -2167,6 +2210,7 @@ class RealEnv:
         basket = bf.find_basket_array(rgb, trace=tub_why, pose="down") if rgb is not None else None
         puck = pf.find_puck_array(rgb, basket, by=by, trace=puck_why) if rgb is not None else None
         tub_puck = pf.find_puck_in_tub_array(rgb, basket) if rgb is not None else None
+        small = pf.find_small_puck_in_tub_array(rgb, basket) if rgb is not None and tub_puck is None else None     # a small spot in the lower tub: a candidate only (`quick_confirm` wants a second sighting)
         try:
             self._last_close = puck_close.find_close_array(rgb) if rgb is not None else None     # the puck at the pick-up spot (the floor finder above cannot read one this near)
         except Exception:  # noqa: BLE001
@@ -2192,9 +2236,10 @@ class RealEnv:
         self.quick_hist = (getattr(self, "quick_hist", []) + [self.last_quick])[-3:]
         n = len(self.quick_log) + 1
         self.quick_reads = (getattr(self, "quick_reads", []) + [(n, self.last_quick)])[-QUICK_READS_KEEP:]     # numbered: the confirm reads the walk-up's pictures (`walkup_reads`)
+        self.small_reads = (getattr(self, "small_reads", []) + [(n, basket, small if tub_puck is None else tub_puck)])[-QUICK_READS_KEEP:]     # numbered like quick_reads: the small spots (candidates) and accepted reads, for the confirm's two-sighting rule (`quick_confirm`)
         # (the second copy of every quick picture under quick/<run>/qNN.jpg is no longer written: save_picture below keeps the same picture with its readings, 2026-12-05, 31 MB of duplicates on the Pi)
         self.last_walkup = None if basket is None else (round(basket.claw_in, 1), round(basket.width_px))
-        save_picture(getattr(self, "run_stamp", "run"), getattr(self, "attempt", 0), f"quick{n:02d}", jpeg, basket, puck, tub_puck, {"by": by, "look_s": self.last_look_s, "circle": getattr(self, "circle_note", None), **diag})
+        save_picture(getattr(self, "run_stamp", "run"), getattr(self, "attempt", 0), f"quick{n:02d}", jpeg, basket, puck, tub_puck, {"by": by, "look_s": self.last_look_s, "circle": getattr(self, "circle_note", None), "small_puck": None if small is None else [small.count, small.width_px, small.height_px, small.depth, small.across, small.sat], **diag})
         self.quick_log.append({"n": n, "time": time.strftime("%H:%M:%S"),
                                "basket": None if basket is None else (round(basket.claw_in, 1), round(basket.bearing_deg, 1), basket.width_px),
                                "puck": None if puck is None else (round(puck.claw_in, 1), round(puck.bearing_deg, 1), puck.width_px, round(puck.y))})
@@ -2220,6 +2265,60 @@ class RealEnv:
         return [r for n, r in getattr(self, "quick_reads", []) if n > start]
 
     def quick_confirm(self):
+        """The confirm step's reading, with the small-spot second chance (`_small_confirm`) when the plain rules (`_quick_confirm_plain`) found no puck inside. `G2_CONFIRM_SMALL_PUCK=0` is the plain rules alone."""
+        self.confirm_small = None
+        res = self._quick_confirm_plain()
+        if res[2] is not None or res[0] is None or os.environ.get("G2_CONFIRM_SMALL_PUCK", "1") == "0":
+            return res
+        return self._small_confirm(res)
+
+    def _small_confirm(self, res):
+        """(2026-12-12, owner approved) A puck lying on the tub's floor is from the low camera only a small pale spot (26 to 111 px), under the finders' area floor: 2 of the 4 makes with pictures were called "missed: the puck is not there". The finder flags such a spot as a candidate
+        (`puck_finder.find_small_puck_in_tub_array`, never an accepted read); it counts as a puck in the tub only when TWO pictures of the confirm show a spot in the same place (`small_pair`, SMALL_AGREE_*): two of the walk-up's pictures, or the walk-up's candidate and one more picture taken after a short move to a
+        different distance (`small_second_move`, kept inside 4.5 to 8 inches). Otherwise the answer stays as the plain rules gave it. Everything goes to `self.confirm_small` (the candidates, the second picture's numbers, the decision) for the confirm record. `res`: the plain rules' (tub, floor puck, None)."""
+        basket, floor = res[0], res[1]
+        walk_from = getattr(self, "walkup_from", None)
+        spots = [m for m in getattr(self, "small_reads", []) if walk_from is not None and m[0] > walk_from and m[1] is not None and m[2] is not None]
+        if not spots or bo.floor_counts(floor):
+            return res
+        rec = {"candidates": [[m[0], round(m[2].x), round(m[2].y), m[2].count] + [round(v, 2) for v in (small_mark(m[1], m[2]) or ())] for m in spots]}
+        self.confirm_small = rec
+        pair = small_pair(spots)
+        if pair is None:
+            d = float(getattr(basket, "claw_in", 0.0) or 0.0)
+            way, inches = small_second_move(d)
+            rec["second"] = {"move": [way, round(inches, 1)], "from_in": round(d, 1)}
+            state = self.mover.forward(inches) if way == "forward" else self.mover.back(inches)
+            if state == "fell":
+                raise Fell()
+            self._quick("width")
+            again = self.last_quick
+            n = len(self.quick_log)
+            if again is None or again[0] is None:
+                rec["decision"] = "missed: no tub in the second picture"
+                return res
+            last = getattr(self, "small_reads", [])[-1:]
+            second = last[0][2] if last and last[0][0] == n else None                  # this picture's spot: a small candidate, or an accepted read
+            m2 = (n, again[0], second)
+            rec["second"].update({"n": n, "tub_in": round(again[0].claw_in, 1), "spot": None if second is None else [round(second.x), round(second.y), second.count] + [round(v, 2) for v in (small_mark(again[0], second) or ())]})
+            if second is None:
+                rec["decision"] = "missed: no spot in the second picture"
+                return res
+            pair = small_pair(spots + [m2])
+            if pair is None or pair[1][1] is not second:
+                rec["decision"] = "missed: the spots are in different places"
+                return res
+            if bo.floor_counts(again[1]):
+                rec["decision"] = "missed: a puck on the floor beside the tub"
+                return res
+            basket = again[0]
+        rec["decision"] = "in_basket"
+        self.confirm_source = "small spots"
+        late = pair[1][1]
+        tp = late if not hasattr(late, "depth") else SimpleNamespace(x=late.x, y=late.y, count=late.count, width_px=late.width_px, height_px=late.height_px)   # the read the confirm records and `classify_after` takes
+        return basket, floor, tp
+
+    def _quick_confirm_plain(self):
         """The confirm step's reading from the last quick picture (claw down, taken at the end of the walk-up): (tub, puck on the floor, puck inside the tub), read when the picture was taken, so nothing waits. Two pictures of the walk-up
         that read the puck inside in the same place are a make even when the last picture does not see it (`walkup_make`), unless the last picture reads a puck on the floor that counts (`basket_outcome.floor_counts`)."""
         cur = self.last_quick if self.last_quick is not None else (None, None, None)

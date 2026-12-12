@@ -34,6 +34,7 @@ Most used
 - `g2lob --dry-run`: the lob's frames, no move (without the flag it runs)
 - `g2basket`: start the basket goal (throw, look, retrieve, line up, learn)
 - `g2basketchain`: basket sessions back to back, no reset by hand between them
+- `g2chainstop`: stop the running chain after the current attempt, all counted
 - `g2basketrun --look-only`: one claw look, what each picture read (test tool)
 - `g2throws summary`: the throw tally on the Mac, per script and grip
 - `g2verdict held`: your verdict on the last pick-up or throw (beside, pushed, make, miss)
@@ -363,6 +364,7 @@ Every command on this page (generated; `python tools/gen_cheatsheet_index.py` re
 - `g2calauto`: [Data and review](#data-and-review)
 - `g2cam`: [Camera model](#camera-model)
 - `g2catapult`: [Most used](#most-used)
+- `g2chainstop`: [Most used](#most-used)
 - `g2chat`: [Voice and mic](#voice-and-mic)
 - `g2check`: [Docs and repo](#docs-and-repo)
 - `g2claw`: [Claw and camera](#claw-and-camera)
