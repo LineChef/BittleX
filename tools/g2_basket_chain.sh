@@ -5,7 +5,7 @@
 # starts with `g2goal run basket --chained`: the hold check, then a drop, a back-up and a new pick-up when the puck is in the
 # claw, else the search round the tub. A chained session first checks how he lies: on a side, the claw flip up to twice;
 # not on his belly or feet after that, the session ends "not_righted" (owner, 2026-12-09). The chain stops, and says why,
-# when: a session ended "made" (the puck is in the basket: the owner resets the course) or "not_righted", the board went
+# when: a session ended "made" or "owner_make" (the owner's make verdict ended it) (the puck is in the basket: the owner resets the course) or "not_righted", the board went
 # silent, a session was stopped or refused (the pack gate) or did not run, the Pi stops answering, or N sessions ran
 # (default 8), or `g2chainstop` asked for it (the session in progress ends after its current attempt, every attempt counted). One line per start, end and stop on stdout. Needs G2_PI.
 set -u
@@ -58,6 +58,7 @@ for n in $(seq 1 "$MAX"); do
   [ "$silent" -gt 0 ] && { say "CHAIN STOP: the board went silent in run $n"; exit 5; }
   stop_asked && { "${SSH[@]}" 'rm -f ~/.local/share/g2/chain_stop' >/dev/null 2>&1; say "CHAIN STOP: stopped by the owner (g2chainstop) after run $n"; exit 0; }
   [ "$why" = "made" ] && { say "CHAIN STOP: G2 scored a make, so the puck should be in the basket: reset the course"; exit 0; }
+  [ "$why" = "owner_make" ] && { say "CHAIN STOP: the owner said the last throw went in (G2 had not confirmed it): the puck is in the basket, reset the course"; exit 0; }
   [ "$why" = "not_righted" ] && { say "CHAIN STOP: he was not on his belly or feet and two flips did not right him: reset the course"; exit 5; }
   if [ -z "$why" ] || grep -qiE "pack|battery|refus|not start|stop" <<<"$why"; then
     say "CHAIN STOP: run $n was stopped, refused or did not run: $(tail -2 "$OUT/run_$n.out" | tr '\n' ' ')"; exit 6

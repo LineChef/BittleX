@@ -21,6 +21,7 @@ only call it. This script fails when a mode builds its own.
     R15 a second pick-up start: `retrieve(` (the walk to the puck, the pick and the hold check) called anywhere but behavior/basket_run.py (and the pick-up drill, goals/pickup.py, which measures the pick-up itself, and the basket goal's search in place after a righted fall, goals/basket.py), where `look_and_fetch` is the one look-then-fetch every pick-up start uses (owner, 2026-12-11) and an unsure hold check opens the claw and backs off before a new look
     R16 a second small-spot read in the confirm: `find_small_puck_in_tub_array(` or `find_dim_puck_in_tub_array(` called anywhere but vision/puck_finder.py and behavior/basket_run.py, where RealEnv._quick reads every confirm picture with it and `quick_confirm` wants two sightings in the same place before a small spot is a puck in the tub (owner, 2026-12-12)
     R17 a second weak-read rule: `is_weak(` / `weak_second_agrees(` called anywhere but vision/puck_finder.py and behavior/basket_run.py, or a behavior file's acting look (`basket, puck = env.look()`) with no `recheck_weak_read(` in the next two lines: a weak floor puck read (the relaxed pass, floor-coloured, small) never drives a move without the second picture from another heading (owner, 2026-12-12; default off, G2_WEAK_PUCK_RECHECK=1)
+    R18 a second owner-make stop: `owner_make_after_miss(` or `_OWNER_MAKE` used anywhere but behavior/basket_lineup.py (every search, retrieve and line-up step reads the owner's make through its `stop_requested`) (owner, 2026-12-12; G2_STOP_ON_OWNER_MAKE=0 reverts)
     R7  a `MODE-SPECIFIC(...)` exception in the code that docs/specification/mode-exceptions.md does not list (the owner's explicit request, with the date)
     R13 a second wall rule: a wall turn / stop / hit / repeat number defined in a mode file (the ball chase, the goals, any file but behavior/wall_rules.py) or a numeric HIT_* / repeat constant or a second
         repeat history (`def _steer_repeats`, `WALL_STUCK_LOOKS`, `CHASE_WALL_*`, `WALL_SIDESTEP_*`, `WALL_THREE_POINT`, `NO_WALL_TURN_*`) in behavior/driver.py or behavior/ball_chase.py (owner, 2026-12-10: one global
@@ -109,6 +110,7 @@ def call_text(text: str, start: int) -> str:
 RETRIEVE_CALL = re.compile(r"\bretrieve\(")
 WEAK_CALL = re.compile(r"\b(is_weak|weak_second_agrees)\(")
 ACTING_LOOK = re.compile(r"^\s*basket, puck = env\.look\(\)")
+OWNER_MAKE_USE = re.compile(r"\b(owner_make_after_miss\(|_OWNER_MAKE\b)")
 SMALL_MARK_CALL = re.compile(r"\bfind_(?:small|dim)_puck_in_tub_array\(")
 
 
@@ -151,6 +153,8 @@ def violations() -> list[dict]:
                 add("R15", n, "a second pick-up start: the puck is looked for and fetched through behavior/basket_run.look_and_fetch (the one look-then-fetch, with the unsure hold check's drop)", True)
             if rel not in ("vision/puck_finder.py", "behavior/basket_run.py") and SMALL_MARK_CALL.search(line) and not line.lstrip().startswith(("#", "def ")):
                 add("R16", n, "a second small-spot read: the confirm's pictures are read by behavior/basket_run.RealEnv._quick and judged by quick_confirm (two sightings in the same place)", True)
+            if rel != "behavior/basket_lineup.py" and OWNER_MAKE_USE.search(line) and not line.lstrip().startswith(("#", "def ")):
+                add("R18", n, "a second owner-make stop: the owner's make verdict ends an attempt through behavior/basket_lineup.stop_requested (owner_make_after_miss), the one check every search, retrieve and line-up step makes", True)
             if rel not in ("vision/puck_finder.py", "behavior/basket_run.py") and WEAK_CALL.search(line) and not line.lstrip().startswith(("#", "def ")):
                 add("R17", n, "a second weak-read rule: the weak floor puck read is judged by vision/puck_finder.is_weak and checked by behavior/basket_run.recheck_weak_read", True)
             if rel.startswith("behavior/") and ACTING_LOOK.match(line) and not any("recheck_weak_read(" in x for x in lines[n:n + 2]):

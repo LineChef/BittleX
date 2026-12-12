@@ -1648,6 +1648,7 @@ def _attempt_once(env, rec: dict, holding: bool, say=print, persist=lambda state
                                                                                   # attempt before (owner approved 2026-12-06, STATUS 23: Dec 6 attempt 120's self-picked puck was logged as not after a retrieval)
     rec["throw"]["stand_holds"] = holds if isinstance(holds, dict) else None
     rec["throw"]["sent_at"] = round(sent_at, 1)                      # the owner's make/miss verdict belongs to the latest throw sent before it (goals/owner_verdict.py)
+    bl.arm_owner_make(sent_at)                                       # a `g2verdict make` after this throw ends the attempt at the next step, whatever the confirm says (bl.owner_make_after_miss; owner, 2026-12-12)
     if t.get("fell"):
         return "fell", holding
     if not t.get("ok"):

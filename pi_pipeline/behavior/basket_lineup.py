@@ -319,7 +319,51 @@ def stop_requested() -> bool:
         if os.path.exists(path):
             _log_stop_source(path)
             return True
-    return False
+    return owner_make_after_miss() is not None
+
+
+_OWNER_MAKE: dict = {"armed_at": None, "hit": None}
+
+
+def owner_make_stop_on() -> bool:
+    """G2_STOP_ON_OWNER_MAKE=0 turns the owner-make stop off (default on, owner 2026-12-12)."""
+    import os
+    return os.environ.get("G2_STOP_ON_OWNER_MAKE", "1") != "0"
+
+
+def arm_owner_make(sent_at: float | None) -> None:
+    """A throw went out at `sent_at` (epoch s): from now a `g2verdict make` given after it ends the attempt at the next step (`stop_requested`), whatever G2 concluded. Re-armed by every throw; `disarm_owner_make` clears it."""
+    _OWNER_MAKE["armed_at"], _OWNER_MAKE["hit"] = sent_at, None
+
+
+def disarm_owner_make() -> None:
+    _OWNER_MAKE["armed_at"] = _OWNER_MAKE["hit"] = None
+
+
+def owner_make_hit() -> dict | None:
+    """The owner's make verdict that stopped the attempt, or None."""
+    return _OWNER_MAKE["hit"]
+
+
+def owner_make_after_miss() -> dict | None:
+    """The ONE check every search, retrieve and line-up step makes (through `stop_requested`): the owner said "make" (`behavior/basket_verdicts.py`) for the throw sent last, after G2's own confirm did not call it in, so the puck is in the tub and there is nothing to
+    search for: the attempt ends there for the owner's reset (`why` "owner_make"; the goal scores it as the owner's make). Armed only by a throw (`arm_owner_make`), so a verdict for an earlier throw never counts. Applies to: all modes via stop_requested."""
+    t0 = _OWNER_MAKE["armed_at"]
+    if t0 is None or not owner_make_stop_on():
+        return None
+    if _OWNER_MAKE["hit"] is not None:
+        return _OWNER_MAKE["hit"]
+    from . import basket_verdicts as bv
+    try:
+        later = [v for v in bv.read() if v.get("verdict") == "make" and float(v.get("t", 0.0)) >= t0 - 1.0]
+    except Exception:  # noqa: BLE001
+        return None
+    if not later:
+        return None
+    _OWNER_MAKE["hit"] = later[-1]
+    import logging
+    logging.getLogger("g2.basket").warning("stop requested: the owner's make verdict at %s after the throw", later[-1].get("time"))
+    return later[-1]
 
 
 _stop_logged: set = set()

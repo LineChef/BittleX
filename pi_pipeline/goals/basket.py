@@ -126,7 +126,7 @@ class BasketGoal:
     diagnosis = DIAGNOSIS
     stage_of = STAGE_OF
     # An attempt that ended any of these ways leaves no puck in the claw and nothing to line up on: the session ends there (owner, 2026-11-24: after "could not get the puck back" it went on to pick up a puck that was not there and throw it at nothing). "made" ends it for the owner's reset.
-    ends_session = ("made", "puck_not_found", "could_not_reach_puck", "pick_failed", "circled_twice", "tub_lost", "camera_stalled", "no_basket", "basket_not_found", "could_not_align", "too_near_the_basket", "too_many_steps", "no_picture", "throw_failed", "not_released", "not_righted")
+    ends_session = ("made", "puck_not_found", "could_not_reach_puck", "pick_failed", "circled_twice", "tub_lost", "camera_stalled", "no_basket", "basket_not_found", "could_not_align", "too_near_the_basket", "too_many_steps", "no_picture", "throw_failed", "not_released", "not_righted", "owner_make")
 
     def __init__(self, *, shared=None, env=None, pace=None):
         self._shared, self.env, self.pace = shared, env, pace
@@ -282,6 +282,15 @@ class BasketGoal:
                 why = "fell"
             if why == "fell":
                 go_on = self._after_fall(rec, ctx, t0)
+            elif why != "made" and br.bl.owner_make_hit() is not None and rec.get("throw") is not None:
+                hit = br.bl.owner_make_hit()                                 # the owner said "make" after G2's confirm did not call it in (G2_STOP_ON_OWNER_MAKE): no search for a puck that is in the tub; he lies down and the session ends for the owner's reset
+                rec["owner_make"] = {"stopped_during": why, "verdict_t": hit.get("t"), "verdict_time": hit.get("time")}
+                ctx.say(f"the owner says it went in ({hit.get('time')}): lying down, the session ends for the owner's reset")
+                br._rest(self.env, rec)
+                if ctx.announce is not None:
+                    ctx.announce("You said it went in. Stopping here.")
+                why = "owner_make"
+        br.bl.disarm_owner_make()
         self._log_attempt(rec, why, ctx)
         return AttemptResult(why or "ready", round(time.monotonic() - t0, 1), [], {"rec": rec, "settings": {k: settings.get(k) for k in KNOBS}},
                              repeat=bool(rec.get("not_released") or rec.get("bad_lob")) and why is None, go_on=go_on)
@@ -419,6 +428,8 @@ class BasketGoal:
         retrieval, lineup = rec.get("retrieval"), rec.get("lineup")
         nums = {"seconds": result.seconds, "after": after.get("code"), "puck": after.get("puck"), "basket": after.get("basket"),
                 "retrieval": (retrieval or {}).get("outcome"), "lineup": (lineup or {}).get("outcome"), "pack_pct": (rec.get("throw") or {}).get("pack_pct")}
+        if ended == "owner_make":                                                # the session ended on the owner's make; `owner_outcome` turns this into the counted make (in_attempt runs right after score)
+            return Outcome("aborted", None, False, "stopped after the throw on the owner's make: counted as the owner's make", {**nums, "stopped_after_throw": True})
         if ended == "stopped":
             if rec.get("throw") is not None:                                     # the throw went out before the stop (owner approved 2026-12-06, STATUS 23: Dec 6 run 3 was worded "before the throw" with the throw done)
                 return Outcome("aborted", None, False, "stopped after the throw, result unknown: not counted", {**nums, "stopped_after_throw": True})
