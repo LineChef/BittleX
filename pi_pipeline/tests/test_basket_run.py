@@ -1252,6 +1252,32 @@ def test_after_the_turn_toward_the_carried_tub_a_tub_not_in_view_gets_one_step_c
     assert bl.next_action(None, st).kind == "scan"                                                      # an unconfirmed sighting's turn (not carried) gets no closer step
 
 
+def test_a_carried_tub_nearer_than_hint_near_in_gets_a_back_up_not_a_step_closer(monkeypatch):
+    """Owner approved 2026-12-12: the carried tub nearer than HINT_NEAR_IN and not in view after the turn is most likely too near to read (b373fd08: carried 14.0 in at +153, really about 8 in, a sliver at the picture's edge;
+    8813d802: carried 7.8 in at +118), so he backs up for another look; 16 in or more (fa07e062: about 24 in really) and no carried distance keep the forward step; the distance is passed through from the retrieval."""
+    monkeypatch.setenv("G2_LINEUP_DOUBT_FORWARD", "0")
+    moves = []
+
+    class M:
+        def __getattr__(self, kind):
+            if kind == "set_distance":
+                raise AttributeError(kind)
+            return lambda v: (moves.append((kind, v)), "ok")[1]
+    for hint_b, hint_d, want in ((153.0, 14.0, "back"), (118.0, 7.8, "back"), (37.0, 20.0, "forward"), (90.0, None, "forward")):
+        moves.clear()
+        looks = iter([None, None, B(16.5, 0.0)])
+        lu = bl.lineup(lambda: next(looks, B(16.5, 0.0)), M(), say=lambda s: None, hint_b=hint_b, hint_d=hint_d)
+        turn = bl.turn_chunks(bl._pivot_for(hint_b / bl.TURN_REAL_RATIO))
+        assert moves[len(turn)] == (want, bl.HINT_CLOSER_IN), (hint_b, hint_d, moves)
+        assert ("too near" in lu["steps"][1]["why"]) == (want == "back")
+    from types import SimpleNamespace
+    env = SimpleNamespace()
+    br._set_tub_hint(env, 153.0, 14.0)
+    assert env.tub_distance_hint == 14.0 and br.take_tub_hint(env) == (1, 153.0)
+    br._set_tub_hint(env, None, 14.0)
+    assert env.tub_distance_hint is None                                                                # no bearing, no distance
+
+
 def test_one_throw_ends_the_run_right_after_the_first_throw():
     """The shot-distance series (plan item 6, 2026-12-02): `--one-throw` stops at once after the throw (the owner gives the verdict): no look, no confirm walk-up, no retrieval."""
     env = Env([ok(), ok()], puck_after=[(24.0, 25.0), "in"])

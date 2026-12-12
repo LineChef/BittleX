@@ -1170,7 +1170,7 @@ def retrieve(env, say=print, on_step=None, first=None, announce=None, tub=None, 
     st = RState()
     lost = False                                   # he was scanning for the puck: when it comes back into view he says so
     tub = None if tub is None else (float(tub[0]), float(tub[1]))     # the tub as last seen (inches, bearing), carried through his turns and walks (`bl.carry`): the line-up after the pick turns toward it (owner approved 2026-12-08)
-    _set_tub_hint(env, None if tub is None else tub[1])
+    _set_tub_hint(env, None if tub is None else tub[1], None if tub is None else tub[0])
     while True:
         if bl.stop_requested():
             return {"outcome": "stopped", "steps": st.log}
@@ -1188,7 +1188,7 @@ def retrieve(env, say=print, on_step=None, first=None, announce=None, tub=None, 
                 return {"outcome": "fell", "steps": st.log}
         if basket is not None:
             tub = (float(basket.claw_in), float(basket.bearing_deg))
-            _set_tub_hint(env, tub[1])
+            _set_tub_hint(env, tub[1], tub[0])
         side = env.side_puck() if puck is None and hasattr(env, "side_puck") else None
         if puck is None:
             if (side is None and relook_on() and not st.relooked and st.last_seen_in is not None and st.last_seen_in <= VANISH_NEAR_IN
@@ -1203,7 +1203,7 @@ def retrieve(env, say=print, on_step=None, first=None, announce=None, tub=None, 
                     return {"outcome": "fell", "steps": st.log}
                 if basket is not None:
                     tub = (float(basket.claw_in), float(basket.bearing_deg))
-                    _set_tub_hint(env, tub[1])
+                    _set_tub_hint(env, tub[1], tub[0])
                 st.log.append({"action": "relook", "value": 0.0, "why": f"puck lost from {seen_in:.1f} in out: one more look in place before backing up: " + ("puck seen again" if puck is not None else "still not seen"),
                                "puck": None if puck is None else (round(puck.claw_in, 1), round(puck.bearing_deg, 1)), "found": puck is not None, "relook": True})
                 say(f"retrieve: {st.log[-1]['why']}")
@@ -1306,7 +1306,7 @@ def retrieve(env, say=print, on_step=None, first=None, announce=None, tub=None, 
 def _carry_tub(env, tub, kind: str, value: float):
     """The retrieval's tub after one of his moves (`bl.carry`), kept on the env as the line-up's hint."""
     tub = bl.carry(tub, kind, value)
-    _set_tub_hint(env, None if tub is None else tub[1])
+    _set_tub_hint(env, None if tub is None else tub[1], None if tub is None else tub[0])
     return tub
 
 
@@ -1317,10 +1317,11 @@ def _wrap_deg(a: float) -> float:
     return (a + 180.0) % 360.0 - 180.0
 
 
-def _set_tub_hint(env, bearing: float | None) -> None:
-    """Keep where the retrieval last saw the tub (its bearing carried through the turns since) on the env, for the line-up's search after the pick."""
+def _set_tub_hint(env, bearing: float | None, d: float | None = None) -> None:
+    """Keep where the retrieval last saw the tub (its bearing and distance carried through the moves since) on the env, for the line-up's search after the pick."""
     try:
         env.tub_bearing_hint = bearing
+        env.tub_distance_hint = None if bearing is None else d
     except AttributeError:
         pass
 
@@ -1928,8 +1929,9 @@ def lineup_phase(env, rec: dict, say=print, persist=lambda state="running": None
     drops = 0
     while True:
         try:
+            hint_d = getattr(env, "tub_distance_hint", None)                        # read before take_tub_hint clears it
             sign, hint = take_tub_hint(env)
-            lu = bl.lineup(watch_for_drop(env) if drops < MAX_DROPS else env.quick_basket, env.mover, say=say, announce=announce, attempt_cap=cap, search_sign=sign, hint_b=hint)
+            lu = bl.lineup(watch_for_drop(env) if drops < MAX_DROPS else env.quick_basket, env.mover, say=say, announce=announce, attempt_cap=cap, search_sign=sign, hint_b=hint, hint_d=hint_d)
             break
         except PuckDropped as e:
             drops += 1
