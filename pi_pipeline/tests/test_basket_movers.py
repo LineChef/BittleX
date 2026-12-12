@@ -78,7 +78,8 @@ def test_a_robot_without_a_scripted_walk_walks_with_walk():
     assert r.calls[-1][0] == "walk"
 
 
-def test_a_fall_in_a_move_is_reported_and_ends_the_line_up():
+def test_a_fall_in_a_move_is_reported_and_ends_the_line_up(monkeypatch):
+    monkeypatch.setenv("G2_LINEUP_DOUBT_FORWARD", "0")                               # the untrusted near read would step forward; this test is about a fall in a back-up
     r = FakeRobot(fall_on="back")
     m = bm.BasketMover(r)
     assert m.back(4.0) == "fell" and m.state == "fell"

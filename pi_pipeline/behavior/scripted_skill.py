@@ -161,20 +161,53 @@ def play_with_retry(play, say=print):
     return res, echoes, first
 
 
+STAND_AGE_MAX_S = 8.0               # a scripted skill played standing goes out on a stand at most this old (seconds since the last completed stand-up): older, he is laid down and stood up again first (owner, 2026-12-11: follow-up lobs went out 12 to 18 s after the last stand, past the point the legs hold, and were thrown from his knees after a check that passed)
+SEND_CHECK_GAP_S = 1.5              # the check runs again right before a send unless one finished this recently (the first send follows the plan's check at once; a resend, or a send after a slow step, gets its own)
+
+
+def _off(name: str) -> bool:
+    return os.environ.get(name, "1").strip().lower() in ("0", "off", "false", "no")
+
+
+def prethrow_restand_on() -> bool:
+    """The age rule (STAND_AGE_MAX_S); G2_PRETHROW_RESTAND=0 turns it off (the sag check alone, as before)."""
+    return not _off("G2_PRETHROW_RESTAND")
+
+
+def stand_age_s(robot) -> float | None:
+    """Seconds since the robot's last completed stand-up (SerialRobot._stood_at, set by every eased stand-up), None when it is not standing or never recorded one. Any lie-down leaves the posture at rest, so the age starts over with the next stand-up."""
+    t = getattr(robot, "_stood_at", None)
+    if t is None or getattr(robot, "posture", "stand") not in ("stand", "unknown"):
+        return None
+    try:
+        return float(getattr(robot, "_clock", time.monotonic)()) - float(t)
+    except (TypeError, ValueError):
+        return None
+
+
 def sag_check_before_send(robot, say=print) -> dict:
-    """The shared pre-move check (`SerialRobot.stand_up`: the timed sag check after SAG_CHECK_AFTER_S standing still and the move gate) run once before a scripted skill played standing (owner, 2026-12-11: he stood
-    still long enough for the confirm picture that the legs sagged, then threw on them). Nothing new: a sag is answered by the robot's own `recover_sag`, a body past the fall angle is laid in rest by `_already_fell`.
-    Returns {"outcome": "ok"/"fell"/..., "tilt": [pitch, roll] read (the sag's when it recovered), "recovered": bool, "seconds"}; {"outcome": "skipped"} when the robot has no stand_up. One line is printed.
-    G2_PRETHROW_SAG_CHECK=0 turns it off ({"outcome": "off"}: the script goes out as before 2026-12-11)."""
-    if os.environ.get("G2_PRETHROW_SAG_CHECK", "1").strip().lower() in ("0", "off", "false", "no"):
+    """The shared pre-move check run right before each send of a scripted skill played standing (owner, 2026-12-11: he stood still long enough for the confirm picture that the legs sagged, then threw on them).
+    Two parts. (1) The age rule: a stand older than STAND_AGE_MAX_S (`stand_age_s`) is renewed first with the robot's own `rest_then_stand` (the eased lie-down then the eased stand-up, no other stand-up); `restood` is True and no tilt read follows,
+    the stand is fresh. G2_PRETHROW_RESTAND=0 turns this part off. (2) Otherwise the check `SerialRobot.stand_up` makes (the timed sag check after SAG_CHECK_AFTER_S standing still and the move gate): a sag is answered by the robot's own `recover_sag`,
+    a body past the fall angle is laid in rest by `_already_fell`.
+    Returns {"outcome": "ok"/"fell"/..., "tilt": [pitch, roll] read (the sag's when it recovered), "recovered": bool, "restood": bool, "stand_age_s": seconds or None, "seconds"}; {"outcome": "skipped"} when the robot has no stand_up. One line is printed.
+    G2_PRETHROW_SAG_CHECK=0 turns the whole check off ({"outcome": "off"}: the script goes out as before 2026-12-11)."""
+    if _off("G2_PRETHROW_SAG_CHECK"):
         say("pre-throw sag check: off (G2_PRETHROW_SAG_CHECK=0)")
         return {"outcome": "off"}
     fn = getattr(robot, "stand_up", None)
     if not callable(fn):
         return {"outcome": "skipped"}
+    age = stand_age_s(robot)
+    t0 = time.monotonic()
+    restand = getattr(robot, "rest_then_stand", None)
+    if prethrow_restand_on() and age is not None and age > STAND_AGE_MAX_S and callable(restand):
+        outcome = restand()
+        rec = {"outcome": outcome, "tilt": None, "recovered": False, "restood": True, "stand_age_s": round(age, 1), "seconds": round(time.monotonic() - t0, 1)}
+        say(f"pre-throw sag check: the stand was {age:.1f} s old (over {STAND_AGE_MAX_S:.0f} s): laid down and stood up again before the script: {outcome} ({rec['seconds']} s)")
+        return rec
     sag_before = getattr(robot, "_last_sag_rec", None)
     read_before = getattr(robot, "_last_tilt_read", None)
-    t0 = time.monotonic()
     outcome = fn()
     sag = getattr(robot, "_last_sag_rec", None)
     recovered = sag is not None and sag is not sag_before                       # recover_sag logs a sag record first, whichever check called it
@@ -185,10 +218,14 @@ def sag_check_before_send(robot, say=print) -> dict:
         read = getattr(robot, "_last_tilt_read", None)
         if read and read is not read_before and read[1]:
             tilt = [round(read[1][0], 1), round(read[1][1], 1)]
-    rec = {"outcome": outcome, "tilt": tilt, "recovered": recovered, "seconds": round(time.monotonic() - t0, 1)}
+    rec = {"outcome": outcome, "tilt": tilt, "recovered": recovered, "restood": False, "stand_age_s": None if age is None else round(age, 1), "seconds": round(time.monotonic() - t0, 1)}
     say(f"pre-throw sag check: {outcome}; tilt {'not read' if tilt is None else f'pitch {tilt[0]} roll {tilt[1]} deg'}; "
-        f"{'legs sagged: recovered before the script' if recovered else 'no recovery'} ({rec['seconds']} s)")
+        f"{'legs sagged: recovered before the script' if recovered else 'no recovery'} (stand {'age unknown' if age is None else f'{age:.1f} s old'}; {rec['seconds']} s)")
     return rec
+
+
+class _FellBeforeSend(Exception):
+    """The pre-send check found him fallen: nothing is sent."""
 
 
 def play(a, script: dict, overrides: dict, link=None, robot=None, looker=None, rest_after: bool = True, on_send=None) -> dict:
@@ -221,6 +258,8 @@ def play(a, script: dict, overrides: dict, link=None, robot=None, looker=None, r
     own_looker = False
     grip = None
     sag_check = None
+    send_checks: list = []                                 # the checks made right before each send (the first send's included when it was not just checked, and the resend's)
+    last_check = [None]                                    # monotonic time the last check finished
     if looker is None and a.grip_look and a.pick:
         from .grip_look import GripLooker
         looker = GripLooker()
@@ -241,6 +280,7 @@ def play(a, script: dict, overrides: dict, link=None, robot=None, looker=None, r
             # Standing: the shared pre-move sag check, as before every walk, turn and back-up (owner, 2026-12-11). Before the pick-up when there is one (pickF moves every leg; its end pose is
             # not the stand the check compares with), else right before the joints are read, so the plan starts from the stand he is in after any recovery.
             sag_check = sag_check_before_send(robot)
+            last_check[0] = time.monotonic()
             if sag_check["outcome"] == "fell":
                 print("he has fallen (pre-throw sag check): nothing was sent")
                 out["fell"] = True
@@ -285,6 +325,15 @@ def play(a, script: dict, overrides: dict, link=None, robot=None, looker=None, r
             link.play_data_skill(message)
 
         def _play():
+            if not a.from_rest and not a.attention and not a.pick and (last_check[0] is None or time.monotonic() - last_check[0] >= SEND_CHECK_GAP_S):
+                # Right before EACH send, the resend included (owner, 2026-12-11: the lob went out 4 to 5 s after a check that passed, and again 3 to 4 s later when no K echo came: he sagged in between). With a pick-up the check ran before it
+                # (pickF's end pose is not the stand the check compares with), so a send after it is not checked here.
+                rec = sag_check_before_send(robot)
+                last_check[0] = time.monotonic()
+                rec["before_send"] = len(send_checks) + 1
+                send_checks.append(rec)
+                if rec["outcome"] == "fell":
+                    raise _FellBeforeSend()
             r = ast.run_skill(robot, "script_" + a.script, watch_s=watch, send=_send, expect_motion=False, pre_checks=False)
             return r, list(link.pop_other()[:40])
 
@@ -293,6 +342,8 @@ def play(a, script: dict, overrides: dict, link=None, robot=None, looker=None, r
         pre_throw = pre_throw_context(link, robot, pre_send)
         if sag_check is not None:
             pre_throw["sag_check"] = sag_check                                          # the pre-throw sag check's outcome, tilt and whether it recovered (owner, 2026-12-11)
+        if send_checks:
+            pre_throw["send_checks"] = send_checks                                      # the checks made right before a send: stand age in s, whether he was laid down and stood up again (restood)
         if isinstance(grip, dict):                                                   # (owner, 2026-12-05) where the held puck sat in the jaw picture just before the throw, next to how the lob swung: the jaw region is columns 40 to 200 (centre 120)
             pre_throw["grip"] = {k: grip.get(k) for k in ("verdict", "n", "cx", "cy")}
             if isinstance(grip.get("cx"), (int, float)):
@@ -304,6 +355,9 @@ def play(a, script: dict, overrides: dict, link=None, robot=None, looker=None, r
         path = ast.write_log(res, {"script": a.script, "amount": a.amount, "plan": plan, "base_joints": base, "attention": a.attention, "overrides": {f"{k[0]}.{k[1]}": v for k, v in overrides.items()}, "picked_first": a.pick, "pick_gap_s": a.pick_gap, "board_after_send": echoes, "retried_after_not_taken": retried, "grip_look": grip, "gyro_off": a.gyro_off, "pack_pct": pct, "pack_v": volts, "floor": a.floor, "pre_throw": pre_throw}, log_dir=LOG_DIR)
         print(f"RESULT {a.script}: body {res['verdict']} (roll {res['max_roll_dev']} pitch {res['max_pitch_dev']} deg){'; logged ' + path if path else ''}")
         out.update({"ok": True, "res": res, "path": path, "grip": grip, "pack_pct": pct})
+    except _FellBeforeSend:
+        print("he has fallen (pre-send check): the script was not sent")
+        out["fell"] = True
     except KeyboardInterrupt:
         print("ended")
     finally:

@@ -35,6 +35,12 @@ def test_the_tub_is_found_by_its_tape_with_a_bearing_and_a_distance_from_its_wid
     assert bf.find_basket_array(picture(tape(86, 144, rim=30))) is None                   # above the horizon
 
 
+@pytest.fixture(autouse=True)
+def _no_doubt_forward(monkeypatch):
+    """The line-up tests written before the forward step from an untrusted near reading (2026-12-11) test the capped back-up it replaces: they run with G2_LINEUP_DOUBT_FORWARD=0; the tests of the forward step delenv it."""
+    monkeypatch.setenv("G2_LINEUP_DOUBT_FORWARD", "0")
+
+
 class Read:
     def __init__(self, d, b):
         self.claw_in, self.bearing_deg = d, b
@@ -782,3 +788,74 @@ def test_the_run_2_ping_pong_at_the_near_edge_is_one_turn_and_one_back_up(true_s
     w = World()
     r = bl.lineup(w.look, w, say=lambda s: None)
     assert r["outcome"] == "aligned" and w.moves == ["back", "nudge", "back"], w.moves               # the old way: two back-ups
+
+
+def _fwd(out):
+    return [s for s in out["steps"] if s["action"] == "forward" and "untrusted" in s["why"]]
+
+
+def test_a_doubted_near_reading_steps_forward_three_inches_and_looks_again(true_scale, monkeypatch):
+    """Owner, 2026-12-11: facing the bright room the tub reads 9 to 12 in when it is 15 to 17; a doubted near read steps 3 in forward, not back."""
+    monkeypatch.delenv("G2_LINEUP_DOUBT_FORWARD", raising=False)
+    out, m = _run([Read(8.0, 0.0), Read(8.1, 0.0), Read(11.1, 0.0)], first=Read(20.0, 0.0))
+    assert m.moves[1] == ("forward", bl.DOUBT_FORWARD_IN) and not [b for b in _backs(out) if "untrusted" in b["why"]]
+    assert "untrusted reading, doubted" in _fwd(out)[0]["why"] and any(s["action"] == "doubt" for s in out["steps"])
+
+
+def test_a_doubted_near_reading_whose_second_picture_sees_no_tub_steps_forward(true_scale, monkeypatch):
+    monkeypatch.delenv("G2_LINEUP_DOUBT_FORWARD", raising=False)
+    out, m = _run([Read(9.6, 0.0), None, Read(12.6, 0.0)], first=Read(21.8, 0.0))
+    f = _fwd(out)[0]
+    assert f["value"] == bl.DOUBT_FORWARD_IN and f["claw_in"] == 9.6 and "second picture saw no tub" in f["why"]
+
+
+def test_a_near_reading_with_no_prediction_steps_forward(true_scale, monkeypatch):
+    monkeypatch.delenv("G2_LINEUP_DOUBT_FORWARD", raising=False)
+    out, m = _run([Read(9.0, 0.0), Read(12.0, 0.0)], max_steps=1)
+    assert m.moves == [("forward", bl.DOUBT_FORWARD_IN)] and "no prediction" in _fwd(out)[0]["why"]
+
+
+def test_a_trusted_near_reading_still_backs_up_all_the_way(true_scale, monkeypatch):
+    monkeypatch.delenv("G2_LINEUP_DOUBT_FORWARD", raising=False)
+    out, m = _run([Read(10.0, 0.0), Read(15.0, 0.0)], first=Read(9.5, 0.0))
+    assert m.moves[0] == ("forward", bl.DOUBT_FORWARD_IN)                                       # the first reading: nothing predicted it
+    assert m.moves[1] == ("back", round(bl.back_inches_to_target(10.0, 0.0), 2))                # 10.0 where 6.5 was expected... trusted by the prediction after the forward step: a back-up to the shot distance
+    st = bl.LineupState()
+    assert bl.next_action(Read(9.0, 0.0), st).kind == "back"                                    # next_action called directly: trusted unless told otherwise
+
+
+def test_no_forward_step_past_the_near_edge_of_the_last_trusted_reading(true_scale, monkeypatch):
+    """A trusted reading that put him inside the window's near side, or a doubted read too near the buffer: the capped back-up decides."""
+    monkeypatch.delenv("G2_LINEUP_DOUBT_FORWARD", raising=False)
+    st = bl.LineupState(untrusted="doubted", trusted_d=bl.TARGET_IN - bl.SHOT_CLOSE_TOL_IN + 1.0)
+    assert bl.next_action(Read(9.0, 0.0), st).kind == "back"                                    # the trusted 15.5-ish minus 3 is under the near edge
+    st = bl.LineupState(untrusted="doubted", trusted_d=bl.TARGET_IN + 3.0)
+    a = bl.next_action(Read(9.0, 0.0), st)
+    assert a.kind == "forward" and a.value == bl.DOUBT_FORWARD_IN
+    st = bl.LineupState(untrusted="doubted")
+    assert bl.next_action(Read(bl.BUFFER_IN + 2.0, 0.0), st).kind == "back"                      # 3 in forward would end inside the buffer
+    assert bl.next_action(Read(9.0, 0.0), bl.LineupState(untrusted="doubted")).kind == "forward"
+
+
+def test_forward_steps_from_untrusted_readings_are_capped_in_a_row(true_scale, monkeypatch):
+    monkeypatch.delenv("G2_LINEUP_DOUBT_FORWARD", raising=False)
+    st = bl.LineupState(untrusted="doubted", doubt_forwards=bl.DOUBT_FORWARD_MAX)
+    assert bl.next_action(Read(9.0, 0.0), st).kind == "back"                                    # two in a row already: the capped back-up decides
+    out, m = _run([Read(9.0, 0.0), Read(13.0, 0.0), Read(10.0, 0.0)], max_steps=2)             # 13.0 where 6.0 was expected is doubted again (a second picture, the same read): a second forward step
+    assert [k for k, _ in m.moves] == ["forward", "forward"]
+
+
+def test_the_forward_step_counts_against_the_attempt_cap(true_scale, monkeypatch):
+    monkeypatch.delenv("G2_LINEUP_DOUBT_FORWARD", raising=False)
+    st = bl.LineupState(untrusted="doubted")
+    assert bl.next_action(Read(9.0, 0.0), st).kind == "forward"
+    assert st.corrections == 1 and st.total == 1 and st.doubt_forwards == 1 and not st.backed
+
+
+def test_the_forward_switch_off_reverts_to_the_capped_back_up_and_then_the_uncapped(true_scale, monkeypatch):
+    monkeypatch.setenv("G2_LINEUP_DOUBT_FORWARD", "0")
+    out, m = _run([Read(9.0, 0.0), Read(12.0, 0.0)], max_steps=1)
+    assert m.moves == [("back", bl.DOUBT_BACK_MAX_IN)]
+    monkeypatch.setenv("G2_LINEUP_DOUBT_BACK", "0")
+    out, m = _run([Read(9.0, 0.0), Read(12.0, 0.0)], max_steps=1)
+    assert m.moves == [("back", round(bl.back_inches_to_target(9.0, 0.0), 2))]

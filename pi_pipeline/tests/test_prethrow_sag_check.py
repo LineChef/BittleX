@@ -50,11 +50,18 @@ def rig(monkeypatch, tmp_path):
     monkeypatch.setattr(chase, "_stand_if_lying", lambda link, token="kbalance": True)
     monkeypatch.setattr(chase, "read_joints", lambda link, **k: [0] * 8 + [30, 30, 30, 30, 30, 30, 30, 30])
 
-    def run(tilt, argv=()):
+    monkeypatch.delenv("G2_PRETHROW_RESTAND", raising=False)
+
+    def run(tilt, argv=(), stand_age=None, no_k=False):
         events: list = []
         link = Link(events)
         robot = chase.SerialRobot(link, sleep=lambda s: None)
         robot.posture, robot._moved_at = "stand", time.monotonic() - 10.0
+        if stand_age is not None:
+            robot._stood_at = robot._clock() - stand_age
+        robot.rest_then_stand = lambda: (events.append(("restand", None)), setattr(robot, "_stood_at", robot._clock()), "ok")[2]
+        if no_k:
+            link.pop_other = lambda: []                          # no K echo and no motion: the script is sent a second time
 
         def fake_tilt(seconds=0.5):
             events.append(("tilt", tilt))
@@ -69,7 +76,7 @@ def rig(monkeypatch, tmp_path):
 
         def fake_run_skill(robot_, token, send=None, **k):
             send()
-            return {"skill": token, "verdict": "ok", "fell": False, "max_roll_dev": 1.0, "max_pitch_dev": 27.0}
+            return {"skill": token, "verdict": "ok", "fell": False, "max_roll_dev": 1.0, "max_pitch_dev": 2.0 if no_k else 27.0}
         monkeypatch.setattr(ast, "run_skill", fake_run_skill)
         a = ss.parser().parse_args(["lob_soft", "--amount", "1.0", "--no-prompt", *argv])
         out = ss.play(a, ss.load_script("lob_soft"), {}, link=link, robot=robot, rest_after=False)
@@ -123,3 +130,66 @@ def test_a_skill_sent_with_no_pre_move_check_is_caught(tmp_path, monkeypatch):
     monkeypatch.setattr(cm, "PKG", pkg)
     got = sorted((v["file"], v["line"]) for v in cm.violations() if v["rule"] == "R14" and v["blocking"])
     assert got == [("behavior/scripted_skill.py", 5), ("goals/mine.py", 2)]
+
+
+def test_a_stand_older_than_eight_seconds_is_renewed_before_the_send(rig):
+    import json
+    out, events, _ = rig((1.0, -1.0), stand_age=12.0)
+    kinds = [e[0] for e in events]
+    assert "restand" in kinds and kinds.index("restand") < kinds.index("script") and "tilt" not in kinds[:kinds.index("restand")]
+    sc = json.load(open(out["path"]))["pre_throw"]["sag_check"]
+    assert sc["restood"] is True and 11.9 <= sc["stand_age_s"] <= 13.0
+
+
+def test_a_younger_stand_is_not_renewed(rig):
+    import json
+    out, events, _ = rig((1.0, -1.0), stand_age=3.0)
+    assert "restand" not in [e[0] for e in events]
+    sc = json.load(open(out["path"]))["pre_throw"]["sag_check"]
+    assert sc["restood"] is False and 2.9 <= sc["stand_age_s"] <= 4.0
+
+
+def test_the_restand_switch_and_a_lie_down_reset(rig, monkeypatch):
+    monkeypatch.setenv("G2_PRETHROW_RESTAND", "0")
+    _, events, _ = rig((1.0, -1.0), stand_age=30.0)
+    assert "restand" not in [e[0] for e in events]
+    monkeypatch.delenv("G2_PRETHROW_RESTAND")
+
+    class R:
+        posture, _stood_at, _clock = "rest", 0.0, staticmethod(lambda: 99.0)
+    assert ss.stand_age_s(R()) is None                                                 # lying down: no stand to age
+    R.posture = "stand"
+    assert ss.stand_age_s(R()) == 99.0
+    monkeypatch.setenv("G2_PRETHROW_SAG_CHECK", "0")
+    assert ss.sag_check_before_send(R(), say=lambda s: None) == {"outcome": "off"}       # the whole check off keeps the age rule off too
+
+
+def test_the_resend_runs_the_check_again_and_logs_it(rig, monkeypatch):
+    import json
+    monkeypatch.setattr(ss, "SEND_CHECK_GAP_S", 0.0)                                   # the gap rule is its own test below
+    out, events, _ = rig((3.0, 22.0), no_k=True)
+    kinds = [e[0] for e in events]
+    assert kinds.count("script") == 2                                                  # the board took nothing: sent a second time
+    first_script = kinds.index("script")
+    assert "recover" in kinds[first_script:] and kinds.index("recover", first_script) < len(kinds) - 1 and kinds[-1] == "script"   # a check (here a sag recovery) right before the second send too
+    log = json.load(open(out["path"]))["pre_throw"]
+    assert len(log["send_checks"]) == 2 and log["send_checks"][1]["before_send"] == 2
+
+
+def test_a_check_just_made_is_not_repeated_for_the_first_send(rig):
+    import json
+    out, events, _ = rig((1.0, -1.0))
+    assert "send_checks" not in json.load(open(out["path"]))["pre_throw"]
+
+
+def test_a_send_function_without_the_check_is_caught_by_the_rule(tmp_path, monkeypatch):
+    spec = importlib.util.spec_from_file_location("check_modes", ROOT / "tools" / "check_modes.py")
+    cm = importlib.util.module_from_spec(spec)
+    spec.loader.exec_module(cm)
+    pkg = tmp_path / "pi_pipeline"
+    (pkg / "behavior").mkdir(parents=True)
+    (pkg / "behavior" / "scripted_skill.py").write_text("def sag_check_before_send(robot, say=print):\n    pass\n\ndef play(robot):\n    sag_check_before_send(robot)\n    def _play():\n        return run_skill(robot, 'x')\n")
+    (pkg / "body.py").write_text((ROOT / "pi_pipeline" / "body.py").read_text())
+    monkeypatch.setattr(cm, "PKG", pkg)
+    got = [(v["file"], v["line"]) for v in cm.violations() if v["rule"] == "R14"]
+    assert got == [("behavior/scripted_skill.py", 6)]

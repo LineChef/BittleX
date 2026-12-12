@@ -53,6 +53,7 @@ class GoalSession:
         self.overrides = overrides
         self.judge = Judge(self.knobs, approach.diagnosis, self.state.for_goal(goal.id, self.cond_key), stage_of=getattr(approach, "stage_of", None), overrides=overrides, rng=rng)
         self.session = uuid.uuid4().hex[:8]
+        self._follow_up = False                                # the last attempt ended ready and the next one starts at once (see `_after_throw`)
 
     def _prior(self, base: dict) -> tuple[dict | None, str | None]:
         """His best values under the nearest other conditions (goals/prior.py), for a goal with no record here yet."""
@@ -68,6 +69,22 @@ class GoalSession:
                 self.state.save()
         except Exception as e:  # noqa: BLE001
             self.say(f"(could not apply the owner's verdicts: {e})")
+
+    def _after_throw(self, fn) -> None:
+        """Bookkeeping between two attempts that follow each other at once (`self._follow_up`): an approach with `throw_first` (the basket goal; MODE-SPECIFIC(basket_run.py, 2026-12-11), owner "approved") queues it until the lob is sent, so nothing sits between the last aligned picture and the lob. Any other goal runs it now."""
+        defer = getattr(self.approach, "defer_after_throw", None)
+        if self._follow_up and getattr(self.approach, "throw_first", False) and callable(defer):
+            defer(fn)
+        else:
+            fn()
+
+    def _flush_after_throw(self) -> None:
+        fn = getattr(self.approach, "flush_after_throw", None)
+        if callable(fn):
+            try:
+                fn()
+            except Exception:  # noqa: BLE001
+                pass
 
     def _speak(self, text: str) -> None:
         if self.announce is not None:
@@ -147,7 +164,7 @@ class GoalSession:
                         self._speak("My battery is low, so I'm stopping.")           # (not for an unreadable pack: that is not the same thing)
                     break
                 if i > 1:
-                    self._apply_owner_verdicts()
+                    self._after_throw(self._apply_owner_verdicts)
                 settings = self.judge.settings(base)
                 n = next_number(self.judge.state)                     # the attempt's number across sessions (this goal and these conditions), never reused
                 self.say(f"attempt {i} of {g.attempts} (#{n}), {bat}")
@@ -160,7 +177,9 @@ class GoalSession:
                 wall0 = time.time()
                 attempt_mono = time.monotonic()
                 ctx.last_attempt = i >= g.attempts
+                self._follow_up = False
                 result = self.approach.run_attempt(settings, ctx)
+                self._flush_after_throw()                              # anything still queued (the attempt ended before its lob) runs now
                 outcome = self.approach.score(result, settings)
                 scored = outcome
                 outcome, owner_v, owner_replaced = owner_verdict.in_attempt(self.approach, outcome, result.extra, wall0, time.time(), self.journal.read(), g.id)     # the owner's make or miss given during the attempt overrides the finders
@@ -185,9 +204,12 @@ class GoalSession:
                 if outcome.counted:
                     counted += 1
                     successes += int(outcome.success)
+                self._follow_up = bool(getattr(self.approach, "throw_first", False)) and result.ended == "ready" and not self.stop() and not (g.target_successes and successes >= g.target_successes) \
+                    and (i < g.attempts or (bool(getattr(result, "repeat", False)) and not outcome.counted))
                 if outcome.counted:
                     if not (outcome.success and getattr(self.approach, "got_it_announced", False)):      # (the active look already said "Got it." right after the punt)
-                        self._speak("Got it." if outcome.success else "Missed.")
+                        said = "Got it." if outcome.success else "Missed."
+                        self._after_throw(lambda said=said: self._speak(said))
                 if (outcome.fell or result.ended == "fell") and not getattr(result, "go_on", False):          # (a fall after a successful punt is scored as the punt, but the session still ends; `go_on`: the approach
                     why = "fell"                                                                             # recovered from it, the basket goal after a righted self-righting)
                     break
@@ -208,9 +230,10 @@ class GoalSession:
                     why = "target"
                     break
                 repeating = bool(getattr(result, "repeat", False)) and not outcome.counted         # the next attempt takes this one's place
-                if i < g.attempts or repeating:
+                if (i < g.attempts or repeating) and not self._follow_up:          # (a follow-up throw goes at once: no standing still before it)
                     self.sleep(g.rest_between_s)
         finally:
+            self._flush_after_throw()
             from ..behavior import self_right
             fell = why == "fell"
             self_right.wait_until_done(since=attempt_mono if fell else None, start_grace_s=self_right.START_GRACE_S if fell else 0.0)    # a running self-righting finishes before the goal tears down (2026-12-07 round 4 and 5); every goal's end, through this one function

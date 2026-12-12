@@ -1114,11 +1114,12 @@ def pick_test(env, placed_in, side_in, say=print) -> dict:
     return {**pre, "outcome": outcome, "jaw": None if reading is None else {"base_row": reading.base_row, "centre_col": reading.centre_col, "width_px": reading.width_px}}
 
 
-def retrieve(env, say=print, on_step=None, first=None, announce=None, tub=None, search_after: tuple = ()) -> dict:
+def retrieve(env, say=print, on_step=None, first=None, announce=None, tub=None, search_after: tuple = (), unsure_stop: bool = False) -> dict:
     """Search for the puck, walk to it and pick it up. Returns {"outcome": "retrieved" | a give-up reason | "fell", "steps": [...]}. `tub`: where the tub is at the start (inches, bearing) when `first` has no reading
     of it (the circle's estimate, `circle_tub_estimate`), carried like a reading.
     `search_after`: hold-check verdicts of the retrieval's FIRST pick-up that end it at once with the outcome NOT_IN_CLAW (no second pick in place) for the caller to run the search (`find_and_fetch`);
-    a round's first pick-up passes `SEARCH_AFTER_PICK` (owner, 2026-12-11). Empty (the default): every pick-up is tried again up to PICK_TRIES as before."""
+    a round's first pick-up passes `SEARCH_AFTER_PICK` (owner, 2026-12-11). Empty (the default): every pick-up is tried again up to PICK_TRIES as before.
+    `unsure_stop`: a hold check that comes back "unsure" ends it at once with the outcome UNSURE_HELD instead of going on as held, for `look_and_fetch` to open the claw, back off with the arm raised and look again (owner, 2026-12-11; `unsure_drop_on`)."""
     st = RState()
     lost = False                                   # he was scanning for the puck: when it comes back into view he says so
     tub = None if tub is None else (float(tub[0]), float(tub[1]))     # the tub as last seen (inches, bearing), carried through his turns and walks (`bl.carry`): the line-up after the pick turns toward it (owner approved 2026-12-08)
@@ -1207,6 +1208,8 @@ def retrieve(env, say=print, on_step=None, first=None, announce=None, tub=None, 
             st.log.append({"action": "picked_check", "value": 0.0, "why": note, "puck": None if still is None else (round(still.claw_in, 1), round(still.bearing_deg, 1))})
             if st.picks == 1 and held in search_after:
                 return {"outcome": NOT_IN_CLAW, "held": held, "source": source, "steps": st.log, "overshoots": dict(st.over), "overshoot_events": st.over_events}
+            if held == "unsure" and unsure_stop:
+                return {"outcome": UNSURE_HELD, "held": held, "source": source, "steps": st.log, "overshoots": dict(st.over), "overshoot_events": st.over_events}
             if not gone and still is not None:
                 st.over["pick_missed_puck_seen"] += 1                                          # the pick closed on nothing and the puck lies in view (pushed aside or never at the claw)
                 st.over_events.append({"event": "pick missed, puck still on the floor", "puck": (round(float(still.claw_in), 1), round(float(still.bearing_deg), 1)), "walk_in": None if act is None else round(float(act.value), 1)})
@@ -1457,12 +1460,40 @@ def after_throw_walkup(env, rec: dict, say=print, persist=lambda state="running"
     return None, res["basket"], res["puck"]
 
 
+def run_after_throw_jobs(env) -> int:
+    """MODE-SPECIFIC(basket_run.py, 2026-12-11; owner "approved" the second-shot sag fix list: throw straight after the line-up, bookkeeping after the lob): the bookkeeping the goal runner queued (`env.after_throw_jobs`: the spoken result of the last attempt, the owner's verdicts)
+    runs here, right after the lob is sent, never between the last aligned picture and the lob. Every job's error is swallowed. Returns how many ran."""
+    jobs = getattr(env, "after_throw_jobs", None)
+    n = 0
+    while jobs:
+        job = jobs.pop(0)
+        n += 1
+        try:
+            job()
+        except Exception:  # noqa: BLE001
+            pass
+    return n
+
+
+def read_pack_ahead(env) -> None:
+    """The pack-gate reads of the NEXT attempt's start, taken before the last line-up (the end of this step), so the follow-up throw is not delayed by them (`RealEnv.read_pack_ahead`; an env without it reads at the attempt's start as before)."""
+    fn = getattr(env, "read_pack_ahead", None)
+    if callable(fn):
+        try:
+            fn()
+        except Exception:  # noqa: BLE001
+            pass
+
+
 def _attempt_once(env, rec: dict, holding: bool, say=print, persist=lambda state="running": None, announce=None, last: bool = False) -> tuple[str | None, bool]:
     """ONE attempt: the throw, the look, and after a miss the retrieval and the line-up for the next throw. `rec` is the attempt's record (filled in as it goes). Returns (why it must stop or None to go on, whether he is holding the puck
     for the next throw). The stop reasons are those of `run_sequence`; "made" (a puck seen inside the tub from close up) and the other after-throw codes end a run for the owner's reset. The goal (goals/basket.py) and `run_sequence` both call this."""
     held_at_entry = holding                                                       # a puck held from the attempt before: retrieved there (or not released by the lob)
     n = rec.get("attempt", 1)
-    if not env.battery_ok():
+    ahead = getattr(env, "pack_ahead_ok", None)                                    # read before the last line-up of the attempt before (`read_pack_ahead`): no read between the aligned picture and the lob
+    if ahead is not None:
+        env.pack_ahead_ok = None
+    if not (env.battery_ok() if ahead is None else ahead):
         return "battery", holding
     if bl.stop_requested():
         return "stopped", holding
@@ -1487,7 +1518,9 @@ def _attempt_once(env, rec: dict, holding: bool, say=print, persist=lambda state
     holds_fn = getattr(getattr(env, "link", None), "stand_holds_before", None)
     holds = holds_fn() if callable(holds_fn) else None                            # the stand holds of the stand before the throw (owner approved 2026-12-06, STATUS 23: compared with the throw falls)
     t = env.throw(holding)
+    jobs_ran = run_after_throw_jobs(env)                                          # the last attempt's spoken result and the like, only now the lob is out
     rec["throw"] = {k: t.get(k) for k in ("ok", "fell", "path", "pack_pct")}
+    rec["throw"]["after_throw_jobs"] = jobs_ran
     res_ = t.get("res") if isinstance(t.get("res"), dict) else {}
     rec["throw"]["quality"] = res_.get("quality")                                  # "weak" / "rolled": the lob did not swing the body like one (scripted_skill.lob_quality); a miss after it is a failed throw, not evidence about the settings
     if rec["throw"]["quality"] in ("weak", "rolled"):
@@ -1522,6 +1555,7 @@ def _attempt_once(env, rec: dict, holding: bool, say=print, persist=lambda state
         if prev_unreleased:
             _rest(env, rec)
             return "not_released", holding
+        read_pack_ahead(env)
         why = lineup_phase(env, rec, say, persist, announce, on_step)
         return why, True if why is None else holding
     if last and not rec.get("bad_lob"):                                              # a weak or rolled lob that missed is not the round's last throw: he retrieves and throws again in its place
@@ -1530,14 +1564,15 @@ def _attempt_once(env, rec: dict, holding: bool, say=print, persist=lambda state
         persist()
         _rest(env, rec)
         return "round_over", holding
-    why = find_and_fetch(env, rec, rec, basket, puck, say, persist, announce)      # a puck seen on the floor is fetched; none in view: the circle round the tub first (owner, 2026-11-24)
+    why = look_and_fetch(env, rec, rec, say, persist, announce, basket, puck, looked=True)      # a puck seen on the floor is fetched; none in view: the circle round the tub first (owner, 2026-11-24); the look after the throw is the look
     if why is not None:
         return why, holding
+    read_pack_ahead(env)
     why = lineup_phase(env, rec, say, persist, announce, on_step)
     return why, True if why is None else holding
 
 
-def find_and_fetch(env, rec: dict, where: dict, basket=None, puck=None, say=print, persist=lambda state="running": None, announce=None) -> str | None:
+def find_and_fetch(env, rec: dict, where: dict, basket=None, puck=None, say=print, persist=lambda state="running": None, announce=None, search_after: tuple = (), unsure_stop: bool = False) -> str | None:
     """Fetch the puck: the one search-and-pick-up after a missed throw (`_attempt_once`) and after a round's first pick-up that left the puck on the floor (`start_round`, and `chained_start` after its drop; owner 2026-12-11). Shared so they never drift.
     `puck` seen (with `basket`, the same picture): the retrieval starts from that reading. No puck in view: the circle search round the tub first (`circle_search`: it faces the tub, walks up to the circle start window,
     turns the tub beside him and arcs round it until the puck is seen), then the retrieval from what it saw (the circle's tub estimate carried to the line-up).
@@ -1561,15 +1596,15 @@ def find_and_fetch(env, rec: dict, where: dict, basket=None, puck=None, say=prin
             return c["outcome"]
         basket, puck = c["basket"], c["puck"]
         tub_est = c.get("tub")
-    r = retrieve(env, say=say, on_step=on_step, first=(basket, puck), announce=announce, tub=tub_est)
+    r = retrieve(env, say=say, on_step=on_step, first=(basket, puck), announce=announce, tub=tub_est, search_after=search_after, unsure_stop=unsure_stop)
     where["retrieval"] = r
     persist()
     return None if r["outcome"] == "retrieved" else r["outcome"]
 
 
-SEARCH_AFTER_PICK = ("not_held",)   # the hold-check verdicts after a round's first pick-up (the normal round start's, and the chained start's after the drop) that send him to the tub and round it for the puck (`find_and_fetch`, owner 2026-12-11). "unsure" goes on as held: still open with the owner; adding it here is the one change that sends it to the search as well
+SEARCH_AFTER_PICK = ("not_held",)   # the hold-check verdicts after a round's first pick-up (the normal round start's, and the chained start's after the drop) that send him to the tub and round it for the puck (`look_and_fetch`, owner 2026-12-11). "unsure" is not here: it opens the claw and backs off first (`unsure_drop_on`)
 NOT_IN_CLAW = "not_in_claw"         # `retrieve(search_after=...)`'s outcome when the first pick-up's hold check says the puck is not in the claw: the caller searches, it never ends a round
-START_PICK_TRIES = 1   # round-start pick-up tries (owner 2026-12-11, replacing the 2026-12-07 second try: after the first pick-up he looks whether the puck is in his claw, and if it is not he goes to the tub and circles it for the puck, `find_and_fetch`)
+UNSURE_HELD = "unsure_held"         # `retrieve(unsure_stop=True)`'s outcome when a hold check says "unsure": the caller opens the claw, backs off with the arm raised and looks again (`look_and_fetch`)
 
 
 def full_round_on() -> bool:
@@ -1577,50 +1612,81 @@ def full_round_on() -> bool:
     return os.environ.get("G2_BASKET_FULL_ROUND", "1") != "0"
 
 
-def start_round(env, rec: dict, say=print, persist=lambda state="running": None, announce=None) -> str | None:
-    """The first step of a round (owner, 2026-11-29): the puck is right in front of him, so he picks it up (`START_PICK_TRIES` tries, 1 since 2026-12-11) and the hold check asks whether it is in the claw.
-    Not in the claw (a verdict in `SEARCH_AFTER_PICK`; owner, 2026-12-11: "after the first pickup, g2 should look to see if the puck is in his claw and if it isn't, he should approach the tub, get within turning distance, then pivot 90 degrees and start
-    the arc search for the puck"): the same search and pick-up as after a missed throw (`find_and_fetch`: the circle round the tub, then the retrieval from what it saw), recorded in `rec["start"]["missed_pick_search"]`.
-    None when he holds the puck (the jaw pictures show it, nothing contradicts it, or the search picked it up), else why the round ends: "fell", the circle's outcome (laid in rest) or the retrieval's.
-    The pick goes in `rec["start"]["pick"]` and the pick ledger (one row per try; the search's own pick-up is logged by the retrieval)."""
-    start = rec.setdefault("start", {})
-    held = "held"
-    for attempt in range(1, START_PICK_TRIES + 1):
-        say(f"round start: picking up the puck in front of him (try {attempt} of {START_PICK_TRIES})")
-        pre = pick_before(env, RAction("pick", 0.0, "round start: the puck at the claw tip"), RState())
-        if env.pick() == "fell":
-            log_pick(env, pre, "fell")
-            start["pick"] = {"outcome": "fell"}
-            return "fell"
-        held, source, detail = "held", "unchecked", None
-        try:
-            if hasattr(env, "look"):
-                env.look()
-        except Fell:
-            log_pick(env, pre, "fell")
-            start["pick"] = {"outcome": "fell"}
-            return "fell"
-        if close_align_on() and hasattr(env, "close_reading"):
-            held, source, detail = held_verdict(env)
-        after = basket_ledger.snapshot(env)
-        log_pick(env, pre, "fell" if held == "fell" else basket_ledger.pick_outcome(held != "not_held", held, None), after, None, source, detail)
-        start["pick"] = {"outcome": held, "source": source, "tries": attempt}
-        persist()
-        if held not in SEARCH_AFTER_PICK:
-            break
-        if attempt < START_PICK_TRIES:
-            say("round start: the puck is not in the claw after the pick: trying once more")
-    if held == "fell":
-        return "fell"
-    if held in SEARCH_AFTER_PICK:
-        say(f"round start: the puck is not in the claw ({held}): going to the tub and circling it for the puck")
-        search = start["missed_pick_search"] = {}
-        persist()
-        why = find_and_fetch(env, rec, search, None, None, say, persist, announce)
+def unsure_drop_on() -> bool:
+    """G2_UNSURE_DROP=0 puts an unsure hold check back to going on as if the puck were held. On is the default (owner, 2026-12-11: "when g2 is unsure if he is holding the puck, have him open the claw all the way and then backup with the arm raised ...
+    there is no doubt about if he is holding the puck anymore")."""
+    return os.environ.get("G2_UNSURE_DROP", "1") != "0"
+
+
+def _unsure_drop(env, where: dict, say=print) -> str | None:
+    """The unsure hold check's answer (owner, 2026-12-11): the claw opened, the back-up of CHAINED_BACK_IN with the arm raised, the arm down (`drop_and_back_off`, the sequence the pick-up drill and the chained start use). Recorded in `where["unsure_drops"]`. "fell" or None."""
+    say("the hold check is unsure: opening the claw and backing off with the arm raised, then looking for the puck again")
+    d = drop_and_back_off(env, CHAINED_BACK_IN, say=lambda t: say("unsure hold: " + t))
+    where.setdefault("unsure_drops", []).append({"state": d["state"], "info": d["drop"], "back_in": d["back_in"], "skipped": d["skipped"]})
+    return "fell" if d["state"] == "fell" else None
+
+
+def look_and_fetch(env, rec: dict, where: dict, say=print, persist=lambda state="running": None, announce=None, basket=None, puck=None, looked: bool = False, search_after: tuple = (), drop_first: bool = False, unsure_drop: bool | None = None) -> str | None:
+    """Look for the puck, then fetch it: the ONE function every pick-up start uses (owner, 2026-12-11: "start with g2 looking for the puck, if it's in view, go pick it up and get aligned for a shot, if not, walk up to the basket and start the arc search"). Applies to: all modes via
+    this function: the normal round start (`start_round`), the chained start's new pick-up and its circle path (`chained_start`), the line-up's dropped-puck retrieval (`lineup_phase`) and the retrieval after a missed throw (`_attempt_once`).
+    The claw-down look (`env.look()`, the retrieval's own look) unless `looked` (the caller just looked: `basket`, `puck` are that picture; `looked` with no puck is the search at once, the chained start's not-held path). Puck in view: `find_and_fetch` picks it up (`retrieve`: the walk, the pick, the hold check).
+    None in view: the same function walks to the tub's circle start distance, turns 90 degrees and arcs round it. A first pick-up whose hold check is in `search_after` goes to that search at once, recorded in `where["missed_pick_search"]`.
+    An UNSURE hold check (`unsure_drop`, default `unsure_drop_on()`) opens the claw and backs off with the arm raised (`_unsure_drop`), then looks and fetches once more; a second unsure after that goes on as held. `drop_first` starts with that drop (the line-up's retrieval that came back unsure).
+    Records in `where`: "look" (what the first look saw and which branch ran: "pick" or "search"), "relooks", "unsure_drops", "circle", "retrieval". None when the puck is picked up and held, else why it ended ("fell", the circle's or the retrieval's outcome)."""
+    allow = unsure_drop_on() if unsure_drop is None else unsure_drop
+    cur = where
+    while True:
+        if drop_first:
+            drop_first = False
+            if _unsure_drop(env, cur, say) == "fell":
+                cur["retrieval"] = {"outcome": "fell", "steps": []}
+                persist()
+                return "fell"
+            allow, looked, basket, puck = False, False, None, None
+        if not looked:
+            try:
+                basket, puck = env.look()
+            except Fell:
+                cur["retrieval"] = {"outcome": "fell", "steps": []}
+                persist()
+                return "fell"
+            looked = True
+            row = {"puck": None if puck is None else [round(float(puck.claw_in), 1), round(float(puck.bearing_deg), 1)], "basket": None if basket is None else [round(float(basket.claw_in), 1), round(float(basket.bearing_deg), 1)],
+                   "branch": "pick" if puck is not None else "search"}
+            if "look" in cur:
+                cur.setdefault("relooks", []).append(row)
+            else:
+                cur["look"] = row
+            say("looking for the puck: " + ("it is in view: going to it" if puck is not None else "not in view: walking up to the tub and circling it for the puck"))
+            persist()
+        why = find_and_fetch(env, rec, cur, basket, puck, say, persist, announce, search_after=search_after, unsure_stop=allow)
+        if why == NOT_IN_CLAW:
+            say(f"the puck is not in the claw after the pick-up ({(cur.get('retrieval') or {}).get('held')}): going to the tub and circling it for the puck")
+            nxt = cur["missed_pick_search"] = {}
+            cur = nxt
+            search_after, basket, puck, looked = (), None, None, True
+            persist()
+            continue
+        if why == UNSURE_HELD:
+            drop_first = True
+            continue
         if why is not None:
-            say(f"round start: the search for the puck ended: {why}")
+            say(f"the search for the puck ended: {why}")
         return why
-    return None
+
+
+def start_round(env, rec: dict, say=print, persist=lambda state="running": None, announce=None) -> str | None:
+    """The first step of a round (owner, 2026-12-11: "lets change the way the beginning of the drill works. instead of starting with a canned pickup where the puck is right in front of the claw lets start with g2 looking for the puck, if it's in view,
+    go pick it up and get aligned for a shot, if not, walk up to the basket and start the arc search"): `look_and_fetch`, the one look-then-fetch every pick-up start shares, with the first pick-up's `SEARCH_AFTER_PICK` verdicts going to the search.
+    None when he holds the puck (the caller lines up), else why the round ends ("fell", the circle's outcome with him laid in rest, or the retrieval's). Records in `rec["start"]`: "look" (what the look saw), "branch" ("pick" or "search"), "fetch" (the circle, retrieval, unsure drops) and "pick" ({"outcome": "held" or why})."""
+    start = rec.setdefault("start", {})
+    fetch = start["fetch"] = {}
+    persist()
+    why = look_and_fetch(env, rec, fetch, say, persist, announce, search_after=SEARCH_AFTER_PICK)
+    start["look"], start["branch"] = fetch.get("look"), (fetch.get("look") or {}).get("branch")
+    start["pick"] = {"outcome": "held" if why is None else why, "branch": start["branch"]}
+    persist()
+    return why
 
 
 def drop_and_back_off(env, back_in: float, turn_deg: float = 0.0, say=print, note=None) -> dict:
@@ -1675,9 +1741,9 @@ def chained_start_due(env) -> bool:
 
 def chained_start(env, rec: dict, say=print, persist=lambda state="running": None, announce=None) -> str | None:
     """The round start of a session that follows another one with nobody resetting the course (owner, 2026-12-09). He lies at rest where the last session left him, with the puck in the claw or somewhere on the floor (a puck in the tub never gets here: no session follows a make).
-    He stands up (the eased stand-up, a camera warm-up picture on its own thread), takes a picture and asks the hold check (`held_verdict`). Held or unsure: the drop with the arm up, a back-up of CHAINED_BACK_IN with the arm still up and the arm down (`drop_and_back_off`, shared with the pick-up drill), then a new pick-up wherever the puck lies (`retrieve`).
-    Not held: the circle search round the tub (`circle_search`: it finds the tub, walks in or backs up to the turn distance, turns the tub beside him and arcs round it), then the pick-up from what it saw. Then the round's first line-up (`lineup_phase`, `first_shot`).
-    The new pick-up after the drop is the round's first pick-up (owner, 2026-12-11): a hold check in `SEARCH_AFTER_PICK` after it is not tried again in place; he goes to the tub and round it (`find_and_fetch`, as at the normal round start and after a missed throw), recorded in `ch["missed_pick_search"]`.
+    He stands up (the eased stand-up, a camera warm-up picture on its own thread), takes a picture and asks the hold check (`held_verdict`). Held or unsure: the drop with the arm up, a back-up of CHAINED_BACK_IN with the arm still up and the arm down (`drop_and_back_off`, shared with the pick-up drill), then a new pick-up: `look_and_fetch`, the look-then-fetch shared with the normal round start (puck in view: pick it up; not in view: the tub walk-up and arc search).
+    Not held: the circle search round the tub at once (the same `look_and_fetch`, already looked: it finds the tub, walks in or backs up to the turn distance, turns the tub beside him and arcs round it), then the pick-up from what it saw. Then the round's first line-up (`lineup_phase`, `first_shot`).
+    The new pick-up after the drop is the round's first pick-up (owner, 2026-12-11): a hold check in `SEARCH_AFTER_PICK` after it is not tried again in place; he goes to the tub and round it, recorded in `ch["missed_pick_search"]`.
     None when he is lined up holding the puck, else why the round ends ("fell", or the circle's or retrieval's outcome; the caller lays him down for anything but a fall). Everything goes in `rec["start"]["chained"]`."""
     try:
         env.chained_start_done = True
@@ -1687,13 +1753,6 @@ def chained_start(env, rec: dict, say=print, persist=lambda state="running": Non
     ch = start["chained"] = {}
     persist()
 
-    def retrieval_step(log):
-        ch["retrieval"] = {"outcome": "running", "steps": list(log)}
-        persist()
-
-    def circle_step(log):
-        ch["circle"] = {"outcome": "running", "steps": list(log)}
-        persist()
     say("chained start: standing up and checking the claw for the puck")
     if hasattr(env, "stand_up_warm") and env.stand_up_warm() == "fell":
         ch["hold"] = {"verdict": "fell", "source": "stand_up"}
@@ -1711,7 +1770,6 @@ def chained_start(env, rec: dict, say=print, persist=lambda state="running": Non
     persist()
     if held == "fell":
         return "fell"
-    first, tub = None, None
     if held in ("held", "unsure"):
         ch["path"] = "drop"
         say(f"chained start: the puck {'is in the claw' if held == 'held' else 'may be in the claw'}: dropping it, backing up and picking it up again")
@@ -1724,29 +1782,10 @@ def chained_start(env, rec: dict, say=print, persist=lambda state="running": Non
     else:
         ch["path"] = "circle"
         say("chained start: the puck is not in the claw: finding the tub and circling it for the puck")
-        c = circle_search(env, say=say, on_step=circle_step, announce=announce)
-        ch["circle"] = {"outcome": c["outcome"], "steps": c["steps"], "tub": None if c.get("tub") is None else [round(v, 1) for v in c["tub"]]}
-        persist()
-        if c["outcome"] != "found":
-            ch["retrieval"] = {"outcome": "puck_not_found" if c["outcome"] != "fell" else "fell", "steps": []}
-            persist()
-            if c["outcome"] != "fell":
-                _rest(env, rec)
-            return c["outcome"]
-        first, tub = (c["basket"], c["puck"]), c.get("tub")
-    r = retrieve(env, say=say, on_step=retrieval_step, first=first, announce=announce, tub=tub, search_after=SEARCH_AFTER_PICK if ch["path"] == "drop" else ())
-    ch["retrieval"] = r
-    persist()
-    if r["outcome"] == NOT_IN_CLAW:
-        say(f"chained start: the puck is not in the claw after the new pick-up ({r.get('held')}): going to the tub and circling it for the puck")
-        search = ch["missed_pick_search"] = {}
-        persist()
-        why = find_and_fetch(env, rec, search, None, None, say, persist, announce)
-        if why is not None:
-            say(f"chained start: the search for the puck ended: {why}")
-            return why
-    elif r["outcome"] != "retrieved":
-        return r["outcome"]
+    # the new pick-up (or, not held, the circle search at once) is the round's look-then-fetch, the one every pick-up start shares (owner, 2026-12-11)
+    why = look_and_fetch(env, rec, ch, say, persist, announce, looked=ch["path"] == "circle", search_after=SEARCH_AFTER_PICK if ch["path"] == "drop" else ())
+    if why is not None:
+        return why
     return lineup_phase(env, rec, say, persist, announce, None, where=start, first_shot=True)
 
 
@@ -1769,10 +1808,14 @@ def lineup_phase(env, rec: dict, say=print, persist=lambda state="running": None
             where.setdefault("dropped", []).append({"why": e.why, "puck": None if e.puck is None else (round(float(e.puck.claw_in), 1), round(float(e.puck.bearing_deg), 1))})
             say("line-up: the puck is on the floor again (dropped): fetching it" if e.puck is not None else "line-up: the claw is empty (the puck was lost): looking for it")
             _say_target(announce)
-            r = retrieve(env, say=say, on_step=on_step, first=None if e.puck is None else (None, e.puck), announce=announce)
+            r = retrieve(env, say=say, on_step=on_step, first=None if e.puck is None else (None, e.puck), announce=announce, unsure_stop=unsure_drop_on())
             where["retrieval"] = r
             persist()
-            if r["outcome"] != "retrieved":
+            if r["outcome"] == UNSURE_HELD:                                           # unsure whether he holds it: the claw opened, backed off with the arm raised, looked for again (`look_and_fetch`, once)
+                why = look_and_fetch(env, rec, where, say, persist, announce, drop_first=True, unsure_drop=False)
+                if why is not None:
+                    return why
+            elif r["outcome"] != "retrieved":
                 return r["outcome"]
     where["lineup"] = {"outcome": lu["outcome"], "steps": lu["steps"], "attempts": lu.get("attempts"), "resets": lu.get("resets"), "forced": lu.get("forced"), "hint_b": None if hint is None else round(hint, 1)}
     persist()
@@ -1888,6 +1931,8 @@ class RealEnv:
         self.confirm_picture_ok = True
         self.last_walkup = None
         self.last_quick, self.last_quick_failed = None, False
+        self.after_throw_jobs: list = []                                 # bookkeeping that waits for the lob to be sent (`run_after_throw_jobs`)
+        self.pack_ahead_ok, self.pack_ahead_gate, self.pack_gate_min_pct = None, None, None     # the pack reads taken before the last line-up (`read_pack_ahead`)
         self.quick_hist: list = []                                       # the last few quick pictures' readings: the confirm needs two that agree
         self.quick_reads: list = []                                      # (picture number, reading) of the last QUICK_READS_KEEP quick pictures
         self.walkup_from = None                                          # the picture count when the confirm walk-up began (`confirm_throw`)
@@ -1921,6 +1966,15 @@ class RealEnv:
 
     def battery_ok(self) -> bool:
         return bool(self.robot.battery_ok())
+
+    def read_pack_ahead(self) -> None:
+        """MODE-SPECIFIC(basket_run.py, 2026-12-11): both pack reads of the gate between attempts (this env's, and the goal's own at `pack_gate_min_pct`, `goals/basket.py` `battery_ok`) taken now, before the last line-up of the attempt, so none sits between the aligned
+        picture and the next lob. The gate itself is unchanged: `_attempt_once` and the goal read the answers at the next attempt's start and stop between attempts as before."""
+        self.pack_ahead_ok = self.battery_ok()
+        min_pct = self.pack_gate_min_pct
+        if min_pct is not None and self.link is not None:
+            from ..power import battery
+            self.pack_ahead_gate = (min_pct, time.time(), battery.settled_gate(self.link, min_percent=min_pct, reread_passed=True))
 
     def throw(self, holding: bool) -> dict:
         """The lob (a pick-up first unless he already holds the puck)."""

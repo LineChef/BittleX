@@ -1819,3 +1819,41 @@ def test_the_ball_punt_keeps_every_picture_in_the_run_picture_folder(tmp_path, m
     assert files == ["a02_punt001.jpg", "a02_punt002.jpg"]                                     # no file for a look with no picture
     rows = [json.loads(x) for x in open(glob.glob(str(tmp_path / "g2_runs/basket_run/pictures/*/pictures.jsonl"))[0])]
     assert [r["goal"] for r in rows] == ["ball_punt", "ball_punt"] and rows[0]["attempt"] == 2
+
+
+def test_a_throw_first_goal_speaks_the_last_result_only_after_the_next_throw_is_sent(tmp_path):
+    """MODE-SPECIFIC(basket_run.py, 2026-12-11, owner "approved"): the basket goal's follow-up attempt throws first; the spoken result of the attempt before waits until the lob is sent. The last attempt of the session speaks at once; a goal without `throw_first` speaks at once always."""
+    events = []
+
+    class TF(FakeApproach):
+        throw_first = True
+
+        def __init__(self, *a):
+            super().__init__(*a)
+            self.jobs = []
+
+        def defer_after_throw(self, fn):
+            self.jobs.append(fn)
+
+        def flush_after_throw(self):
+            self._run_jobs()
+
+        def _run_jobs(self):
+            while self.jobs:
+                self.jobs.pop(0)()
+
+        def run_attempt(self, settings, ctx):
+            events.append("start")
+            events.append("throw")
+            self._run_jobs()                                                              # what basket_run.run_after_throw_jobs does right after the lob
+            return AttemptResult("ready", 1.0, [])
+    ap = TF([oc("bad", 0.2)] * 3)
+    s, _mem = _session(tmp_path, ap, attempts=3, announce=lambda t: events.append("said"))
+    s.run()
+    assert events == ["start", "throw", "start", "throw", "said", "start", "throw", "said", "said"]
+    events.clear()
+    ap = FakeApproach([oc("bad", 0.2)] * 2)
+    ap.run_attempt = lambda settings, ctx: events.append("start") or AttemptResult("ready", 1.0, [])
+    s, _mem = _session(tmp_path, ap, attempts=2, announce=lambda t: events.append("said"))
+    s.run()
+    assert events == ["start", "said", "start", "said"]

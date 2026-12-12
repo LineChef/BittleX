@@ -60,6 +60,8 @@ EDGE_HINT_MAX = 2            # a reading cut off by the picture's edge is only a
 EDGE_HINT_MAX_DEG = 10.0     # the largest turn answering an edge-cut reading
 EDGE_HINT_MIN_DEG = 3.0      # a bearing inside this is just looked at again
 DOUBT_BACK_MAX_IN = 3.0      # a back-up decided from a reading the line-up cannot trust (doubted against the prediction, whatever the second picture said, or with no prediction to check it against: the first reading, or the first after a picture with no tub) backs up at most this far and looks again; a trusted one still backs up all the way to the target (owner, 2026-12-11: 28 line-up back-ups audited, false "too close" reads facing a bright room, the tub at 11 to 14 in read 8 to 9.6, brought 6.9 to 8.2 in back-ups and 3 lost the tub). G2_LINEUP_DOUBT_BACK=0 reverts
+DOUBT_FORWARD_IN = 3.0       # a back-up decided from an untrusted reading (see DOUBT_BACK_MAX_IN) is replaced by a forward step this long and another look (owner, 2026-12-11: "if there is a doubted reading, lets have him move 3 inches forward instead of backwards and take another reading"; facing the bright room the tub box spills past the lid and reads 9 to 12 in when it is 15 to 17, and backing from that false near read lost the tub twice in run 3). Never taken when it could carry him past the near edge of what the last trusted reading allows (the shot window's near edge, the buffer), nor more than DOUBT_FORWARD_MAX times in a row; then the capped back-up decides. G2_LINEUP_DOUBT_FORWARD=0 reverts
+DOUBT_FORWARD_MAX = 2        # consecutive forward steps from untrusted readings in one line-up (a trusted reading, or any other move, starts the count over)
 
 
 def _switch_on(name: str) -> bool:
@@ -70,6 +72,11 @@ def _switch_on(name: str) -> bool:
 def doubt_back_on() -> bool:
     """The capped back-up from an untrusted reading (DOUBT_BACK_MAX_IN); G2_LINEUP_DOUBT_BACK=0 turns it off."""
     return _switch_on("G2_LINEUP_DOUBT_BACK")
+
+
+def doubt_forward_on() -> bool:
+    """The forward step from an untrusted near reading (DOUBT_FORWARD_IN); G2_LINEUP_DOUBT_FORWARD=0 turns it off (the capped back-up, DOUBT_BACK_MAX_IN, decides)."""
+    return _switch_on("G2_LINEUP_DOUBT_FORWARD")
 
 
 def turn_first_on() -> bool:
@@ -109,6 +116,8 @@ class LineupState:
     relooks: int = 0                 # pictures taken in place for the loss that is going on (RELOOK_MAX)
     edge_hints: int = 0              # edge-cut readings answered with a hint move in a row (EDGE_HINT_MAX); a reading that is not cut by the edge starts it over
     untrusted: str = ""              # why the reading this decision acts on is not trusted ("" trusted): set by `lineup` before each decision ("doubted", "doubted, the second picture saw no tub", "no prediction to check it against"); a back-up from it is capped at DOUBT_BACK_MAX_IN
+    trusted_d: float | None = None   # where the last trusted reading puts the tub now (inches from the claw tip, carried through the moves since; None: none yet, or the tub was lost since): the forward step from an untrusted near reading never goes past what it allows
+    doubt_forwards: int = 0          # forward steps in a row taken from untrusted readings (DOUBT_FORWARD_MAX)
     backed: bool = False             # he just backed up: the tub must be squared up again (a back-up drifts him sideways) before he walks forward (owner, 2026-11-25)
     log: list = field(default_factory=list)
 
@@ -167,11 +176,18 @@ def back_inches_to_target(d: float, bearing_deg: float, target_in: float | None 
     return max(MIN_STEP_IN, min(BACK_STEP_MAX_IN, (lo + hi) / 2))
 
 
-def _back_from(st: "LineupState", d: float, b: float, target_in: float, why: str) -> "Action":
+def _back_from(st: "LineupState", d: float, b: float, target_in: float, why: str, close_tol: float | None = None) -> "Action":
     """The back-up from a reading `d` inches out at bearing `b`: all the way to `target_in` (back_inches_to_target), or at most DOUBT_BACK_MAX_IN when the reading is not trusted (`st.untrusted`) and G2_LINEUP_DOUBT_BACK is on; the next picture decides the rest."""
     st.bump()
-    st.backed = True
     full = back_inches_to_target(d, b, target_in)
+    if st.untrusted and doubt_forward_on() and st.doubt_forwards < DOUBT_FORWARD_MAX:
+        near_edge = max(BUFFER_IN + CLOSE_MARGIN_IN, target_in - (SHOT_CLOSE_TOL_IN if close_tol is None else close_tol) - EDGE_IN)
+        if d - DOUBT_FORWARD_IN >= BUFFER_IN and (st.trusted_d is None or st.trusted_d - DOUBT_FORWARD_IN >= near_edge):
+            st.doubt_forwards += 1
+            st.backed = False
+            st.last_back_in = 0.0
+            return Action("forward", DOUBT_FORWARD_IN, f"{why} (untrusted reading, {st.untrusted}: a forward step of {DOUBT_FORWARD_IN:.1f} in instead, then look again)")
+    st.backed = True
     if st.untrusted and full > DOUBT_BACK_MAX_IN and doubt_back_on():
         st.last_back_in = DOUBT_BACK_MAX_IN
         return Action("back", DOUBT_BACK_MAX_IN, f"{why} (untrusted reading, {st.untrusted}: {DOUBT_BACK_MAX_IN:.1f} in of {full:.1f}, then look again)")
@@ -242,7 +258,7 @@ def next_action(reading, st: LineupState, target_in: float | None = None, dist_t
     if d < BUFFER_IN + CLOSE_MARGIN_IN:
         if st.cap is not None and st.corrections >= st.cap:
             st.reset()                                                                 # backing out of the buffer is never refused: it is the one reset
-        return _back_from(st, d, b, target_in, "inside the buffer: back up first")
+        return _back_from(st, d, b, target_in, "inside the buffer: back up first", close_tol)
     if st.cap is not None and st.corrections >= st.cap and d >= FORCE_MIN_IN and not (abs(b) <= align_tol and -close_tol - EDGE_IN <= d - target_in <= dist_tol + EDGE_IN):
         st.forced = True                                                       # the attempts are used up and he is not lined up: the shot is taken as he stands (lined up on the last look, it is an ordinary shot, not forced: 2026-11-29 run 1)
         return Action("shoot", 0.0, f"{st.cap} alignment attempts used: taking the shot")
@@ -273,7 +289,7 @@ def next_action(reading, st: LineupState, target_in: float | None = None, dist_t
         if near_in is None and abs(b) > align_tol and target_in - d - close_tol - EDGE_IN < MIN_STEP_IN and turn_first_on():
             st.bump()                                                # the shot's line-up, just inside the near edge and off to the side: the turn first, its creep (NUDGE_CREEP_IN) carries him nearer, and the next picture decides the back-up. Backing up first ended at the far side after the minimum back-up and the turn then crept him back inside the near edge, another back-up (owner, 2026-12-11: six such overshoots). G2_LINEUP_TURN_FIRST=0 reverts
             return Action("nudge", b, "too close by less than the shortest back-up and off to the side: the alignment turn first (turn first), the next picture decides the back-up")
-        return _back_from(st, d, b, target_in, "too close: back up")
+        return _back_from(st, d, b, target_in, "too close: back up", close_tol)
     if abs(b) > align_tol:
         if near_in is not None and -close_tol - EDGE_IN <= d - target_in <= dist_tol + EDGE_IN and d - NUDGE_CREEP_MAX_IN < near_in:
             return Action("shoot", 0.0, "aligned: in the window, and a turn could creep him nearer than its near edge")
@@ -417,9 +433,18 @@ def lineup(look, mover, max_steps: int = 120, say=print, target_in: float | None
                 st.hint_b, st.hint_why, st.hint_carried = float(reading.bearing_deg), "the unconfirmed sighting", False
             reading = again if agreed else None
         st.untrusted = untrusted or ("no prediction to check it against" if pred is None else "")      # no prediction: the first reading, or the first after a picture with no tub (or a look)
+        was_forwards = st.doubt_forwards
         act = next_action(reading, st, target_in, dist_tol, align_tol, close_tol, near_in)
+        if st.doubt_forwards == was_forwards:
+            st.doubt_forwards = 0                                                        # only forward steps from untrusted readings in a row count
         unseen = reading is None
         pred = predict(reading, act)
+        if reading is None:
+            st.trusted_d = None                                                          # the tub is lost: nothing is known about where he stands to it
+        elif not st.untrusted:
+            st.trusted_d = pred[0] if pred is not None else float(reading.claw_in)       # a trusted reading, carried through the move this decision makes
+        elif st.trusted_d is not None:
+            st.trusted_d = st.trusted_d - act.value if act.kind == "forward" else st.trusted_d + act.value if act.kind == "back" else st.trusted_d
         t_dec = clock()
         st.log.append({"action": act.kind, "value": round(act.value, 1), "why": act.why, "claw_in": None if reading is None else round(reading.claw_in, 1),
                        "bearing_deg": None if reading is None else round(reading.bearing_deg, 1), "t_s": round(t_dec - t0, 1), "look_s": round(t_dec - t_step, 1)})

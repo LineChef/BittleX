@@ -17,7 +17,8 @@ only call it. This script fails when a mode builds its own.
     R12 a session end that does not wait for a running self-righting: a mode file that tears a session down (`warm_speech(`, the speech reload, or `approach.close()`) without calling
         `self_right.wait_until_done(` on an earlier line (2026-12-07: a goal's end closed the port and froze the service in the middle of a recovery), or a second wait (a mode reading `self_right._latest` / `self_right.latest()` itself)
     R14 a skill played standing with no pre-move sag check: `pre_checks=False` (run_skill without its tilt read and stand_up) anywhere but behavior/scripted_skill.py, or there without
-        `sag_check_before_send(` on an earlier line (owner, 2026-12-11: the throw went out on legs that had sagged while he stood for the confirm picture; every walk, turn and back-up runs SerialRobot.stand_up's check)
+        `sag_check_before_send(` on an earlier line (owner, 2026-12-11: the throw went out on legs that had sagged while he stood for the confirm picture; every walk, turn and back-up runs SerialRobot.stand_up's check); and in scripted_skill.py the send function `_play` (called again for the resend) without that call within its first lines (owner, 2026-12-11: the check ran once before the first try)
+    R15 a second pick-up start: `retrieve(` (the walk to the puck, the pick and the hold check) called anywhere but behavior/basket_run.py (and the pick-up drill, goals/pickup.py, which measures the pick-up itself, and the basket goal's search in place after a righted fall, goals/basket.py), where `look_and_fetch` is the one look-then-fetch every pick-up start uses (owner, 2026-12-11) and an unsure hold check opens the claw and backs off before a new look
     R7  a `MODE-SPECIFIC(...)` exception in the code that docs/specification/mode-exceptions.md does not list (the owner's explicit request, with the date)
     R13 a second wall rule: a wall turn / stop / hit / repeat number defined in a mode file (the ball chase, the goals, any file but behavior/wall_rules.py) or a numeric HIT_* / repeat constant or a second
         repeat history (`def _steer_repeats`, `WALL_STUCK_LOOKS`, `CHASE_WALL_*`, `WALL_SIDESTEP_*`, `WALL_THREE_POINT`, `NO_WALL_TURN_*`) in behavior/driver.py or behavior/ball_chase.py (owner, 2026-12-10: one global
@@ -103,6 +104,9 @@ def call_text(text: str, start: int) -> str:
     return text[start:start + 2000]
 
 
+RETRIEVE_CALL = re.compile(r"\bretrieve\(")
+
+
 def violations() -> list[dict]:
     out = []
     fall = body_fall_deg()
@@ -136,6 +140,10 @@ def violations() -> list[dict]:
                     add("R13", n, "a second copy of a wall rule (repeat history, stuck count, chase-only wall turn): call behavior/wall_rules.py", True)
             if PRE_CHECKS_OFF.search(line) and not line.lstrip().startswith(("#", "def ")) and (rel != SAG_CHECK_HOME or not any(SAG_CHECK_CALL in x and not x.lstrip().startswith(("def ", "#")) for x in lines[:n - 1])):
                 add("R14", n, "a skill played standing with no pre-move sag check: keep run_skill's pre_checks, or run scripted_skill.sag_check_before_send(robot) (SerialRobot.stand_up) before it", True)
+            if rel == SAG_CHECK_HOME and line.strip().startswith("def _play(") and not any(SAG_CHECK_CALL in x for x in lines[n:n + 12]):
+                add("R14", n, "the scripted skill's send (`_play`, which the retry calls again for the resend) must run scripted_skill.sag_check_before_send(robot) right before the send", True)
+            if rel not in ("behavior/basket_run.py", "goals/pickup.py", "goals/basket.py") and RETRIEVE_CALL.search(line) and not line.lstrip().startswith(("#", "def ")):
+                add("R15", n, "a second pick-up start: the puck is looked for and fetched through behavior/basket_run.look_and_fetch (the one look-then-fetch, with the unsure hold check's drop)", True)
             if rel not in LOOK_HOME and LOOK_NAMES.match(line):
                 add("R1", n, "a second claw look: every mode calls claw_survey.run_claw_look (the ball chase's sequence)", True)
             for m in FALL_NUM.finditer(line):

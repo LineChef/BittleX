@@ -210,11 +210,39 @@ class BasketGoal:
                 pass
         self._consumers = []
 
+    # MODE-SPECIFIC(basket_run.py, 2026-12-11): throw first, bookkeeping after (owner "approved" the second-shot sag fix list: throw straight after the line-up, bookkeeping after the lob). The runner (`goals/runner.py`) hands the spoken result and the
+    # owner-verdict step to `defer_after_throw` when another attempt follows at once; `behavior/basket_run.run_after_throw_jobs` runs them right after the lob is sent. Only the basket goal has `throw_first`.
+    throw_first = True
+
+    def defer_after_throw(self, fn) -> None:
+        jobs = getattr(self.env, "after_throw_jobs", None)
+        if jobs is None:
+            fn()
+        else:
+            jobs.append(fn)
+
+    def flush_after_throw(self) -> None:
+        """Whatever is still queued (the attempt ended before its lob) runs now."""
+        from ..behavior import basket_run as br
+        if self.env is not None:
+            br.run_after_throw_jobs(self.env)
+
     def battery_ok(self, min_pct: int) -> tuple[bool, str]:
         if self._link is None:
             return True, "battery ok"
         from ..power import battery
-        ok, pct, volts = battery.settled_gate(self._link, min_percent=min_pct, reread_passed=True)
+        if self.env is not None:
+            try:
+                self.env.pack_gate_min_pct = min_pct
+            except AttributeError:
+                pass
+        ahead = getattr(self.env, "pack_ahead_gate", None)                       # read before the last line-up (`RealEnv.read_pack_ahead`): none between the aligned picture and the lob
+        if ahead is not None:
+            self.env.pack_ahead_gate = None
+        if ahead is not None and ahead[0] == min_pct and time.time() - ahead[1] < 300.0:
+            ok, pct, volts = ahead[2]
+        else:
+            ok, pct, volts = battery.settled_gate(self._link, min_percent=min_pct, reread_passed=True)
         self.last_pack_pct = pct
         self.last_pack_volts = volts
         if pct is None:
@@ -301,7 +329,7 @@ class BasketGoal:
 
         def on_step(log, after=after):
             after["retrieval"] = {"outcome": "running", "steps": list(log)}
-        r = br.retrieve(self.env, say=ctx.say, on_step=on_step, announce=ctx.announce)
+        r = br.retrieve(self.env, say=ctx.say, on_step=on_step, announce=ctx.announce)             # the search in place, unchanged (the owner's look-first start does not apply after a righted fall)
         after["retrieval"] = r
         if r.get("outcome") != "retrieved":
             after["ended"] = r.get("outcome")

@@ -26,3 +26,7 @@ Registered exceptions:
     - The request: "if g2 falls and recovers from the fall, the first thing he will need to do is search from the puck".
     - The code: `goals/basket.py` (`BasketGoal._after_fall`).
     - The scope: in the basket goal, when the self-righting rolls him onto his belly, the fall is cleared and he gets the eased stand-up (the only stand-up after a fall), then the puck search, the pick-up and the line-up, and the session goes on; the attempt still counts as a fall. Every other goal still ends on a fall, and the basket goal ends as before when the self-righting fails.
+- The basket goal's follow-up throw (2026-12-11, this mode only):
+  - The request: "approved" to the second-shot sag fix list (throw straight after the line-up, bookkeeping after the lob), 2026-12-11.
+  - The code: `behavior/basket_run.py` (`run_after_throw_jobs`, `read_pack_ahead`, `RealEnv.read_pack_ahead`), `goals/basket.py` (`throw_first`, `defer_after_throw`) and `goals/runner.py` (`_after_throw`), all tagged `MODE-SPECIFIC(basket_run.py, 2026-12-11)`.
+  - The scope: in the basket goal, when another attempt follows at once, the pack-gate reads are taken before the last line-up, and the spoken result, the owner-verdict step and the standing-still pause run after the lob is sent instead of between the aligned picture and the lob. The pack gate's own rule is unchanged: a low pack still stops him between attempts.
