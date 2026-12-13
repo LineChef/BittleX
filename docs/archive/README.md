@@ -2,6 +2,7 @@
 
 Closed work, kept because code or other notes still cite it. Nothing here describes the current build; for that see [`../STATUS.md`](../STATUS.md) and [`../capabilities.md`](../capabilities.md). Finished logs and plans that nothing cites were removed from the working tree and remain in git history.
 
+- [`doc-review-2026-12-12.md`](doc-review-2026-12-12.md): What the Dec 12 2026 documentation review changed: the new goal charts, the pages rewritten, facts corrected and repeats removed.
 - [`status-2026-12-12.md`](status-2026-12-12.md): The status page as it stood on Dec 12 2026, with the run-by-run basket record and the full next-steps list from Nov 23 on.
 - [`history.md`](history.md): The dated project narrative as of late September 2026.
 - [`rl/v3-retrain-plan.md`](rl/v3-retrain-plan.md) and [`rl/v3-decisions-log.md`](rl/v3-decisions-log.md): The V3 retrain plan and its decisions. Calibration data: `rl/v3-data/calibration/`.

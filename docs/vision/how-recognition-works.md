@@ -18,7 +18,7 @@ What the camera sees
 
 The camera is on the claw and looks forward and slightly down, so it sees only what is ahead of him, from a few inches above the floor. A picture is 240 by 240 pixels. Claw position 120 matches the standing view, so every picture a finder reads is taken from it.
 
-- Exposure: balancing is always on. A frame with more than 8 percent of its pixels blown out, or one that is too dark, is retaken with the exposure target moved toward better light.
+- Exposure: balancing is always on; a blown-out or too-dark frame is retaken ([Vision specification](../specification/perception.md)).
 - Frame age: the module answers each request with the previous picture, so a picture is taken twice and the first dropped.
 - Light: the finders read pictures as the camera gives them, with no brightness correction. Their fits come from pictures measured 85 to 137 on a scale of 0 to 255; brighter rooms are less tested. The brightness of every session is logged.
 
