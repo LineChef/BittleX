@@ -19,8 +19,8 @@ Starting it
 Two tiers
 ---------
 
-- 0, attentive: What: stands still, turns toward sounds, follows faces with his gaze, reacts; Starts: always, as soon as the session is up
-- 1, roam: What: walks legs, looks, takes pictures, steers away from walls; Starts: armed by the start command; capped by the roam time
+- 0, stationary: stays put and runs the idle behaviour; on whenever the session is up, and the whole session with `g2_explore.sh stationary` until `arm`.
+- 1, roam: walks legs, looks, takes pictures and steers away from walls; starts at once by default, capped by the roam time.
 
 What a roam does
 ----------------

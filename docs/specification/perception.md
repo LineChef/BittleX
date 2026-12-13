@@ -34,7 +34,7 @@ Constraints
 
 - Frame age: The module answers each request with the previous picture, so a picture is taken twice and the first dropped. Claw camera frames are about 1 s old, so a look waits 1.5 s.
 - Camera direction: A positive claw pan turns the camera left.
-- Wall estimate: It needs recalibrating for the claw camera and reads "8 in" almost every time, so three identical readings in a row are not believed.
+- Wall estimate: A wall base at or below the calibration's closest row reads that closest distance (8 in) whatever its true distance, so it is believed only when at least three column groups read near (`CLAMP_GROUPS`); otherwise it is a floor, not a measurement.
 - Downloads: Models are fetched only with explicit approval and are never committed ([Models](../guides/models.md)).
 
 Failure handling

@@ -16,6 +16,7 @@ Behaviour
 - Stand-ups: Every stand-up is the eased stand-up, a board-played `K` skill. It starts from rest, a sit, the attention pose or any pose the board reports. The pose is read first (three tries), and an unreadable or unusual pose is laid in rest first.
 - Moves into skills: The link eases the legs from the known pose into each firmware skill, so no joint exceeds 80 degrees per second.
 - Walk start: After a firmware gait or skill, a walk first settles into a still stand, and it never starts while G2 is tilted past 30 degrees.
+- Back-up: defined once in `gait/back_straight.py`. Under 1.2 s it is the plain back-up (`kbkF`); from 1.2 s it plays the plain back-up and then 30 percent of the time on the left-turning back gait (`kbkL`), which measured within 2 degrees of straight at 1.5 to 2.4 s (the plain one drifts the nose left about 5 degrees). `G2_BACK_LONG_MIX`, `G2_BACK_LONG_SHARE`, `G2_BACK_STRAIGHT` and `G2_BACK_STRAIGHT_SHARE` change it.
 - Stopping: A stop out of a stride is `kbalance` and is immediate. A fall lays G2 in the rest position, and no stand-up is sent.
 
 Interfaces

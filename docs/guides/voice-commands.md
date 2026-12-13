@@ -115,29 +115,18 @@ Falls are answered from the log around the fall (the fall record, the guards' li
 The BiBoard's own voice module (heard by the board, not the Pi)
 ------------------------------------------------------------
 
-G2's BiBoard has a separate offline voice module with **no wake word**: it listens all the time and acts on its fixed phrases (40 in two languages, plus up to 10 recorded in learning mode). It
-does not go through the Pi's voice loop, so a phrase meant for the Pi can also trigger it. Details and the incident history: [`../hardware/petoi-firmware-reference.md`](../hardware/petoi-firmware-reference.md).
+G2's BiBoard has a separate offline voice module with no wake word: it listens all the time and acts on its fixed phrases, so a phrase meant for the Pi can also trigger it. Its serial settings and the stuck-in-Chinese recovery: [Petoi firmware reference](../hardware/petoi-firmware-reference.md#onboard-voice-module).
 
-- "bing bing": Switches the module to **English** (use it when the module has fallen back to Chinese and G2 ignores English commands); Serial equivalent: `XAa`
-- "play sound": Liveness test (replies with a Do-Re-Mi tone, works in either language) and turns the module's basic commands back on after "be quiet"
-- "be quiet": Mutes the module: it ignores basic commands such as "rest" until "play sound" (never `Xa` or `XAd`: they silently break the module)
-- "rest": One of the module's fixed commands (G2 lies down). "stop" is not one
-
-Pi-side command, for when the module has fallen back to Korean or Chinese: say "gee two, switch to English" (also "fix your language", "reset your language", "set your language to English"). The Pi answers
-"Okay, setting my voice module to English." and sends `XAc`, `XAb`, `XAa` about 1.2 s apart (the documented recovery, never `Xa` / `XAd`). It works while the module is in the wrong language because the Pi hears the speaker, not the module. It needs the voice
-service running (`g2-voice`) and G2 not mid-gait (raw tokens are skipped while a gait runs). Local command, no API call (`voice_language` in `voice/commands.py`).
-
-Other serial settings for the same module (sent by the Pi or `check_serial`, never spoken): `XAb` Chinese, `XAc` enable, `XAe` learning mode. If it answers "ok" but the body does not move, send `XA`
-and check the dial on the hat is on "Voice Command". Recovery when it is stuck defaulting to Chinese: `XAc`, `XAb`, `XAa` about 1.2 s apart (or say "bing bing").
+- "bing bing": switches the module to English, when it has fallen back to Chinese and ignores English commands.
+- "play sound": a liveness test (a Do-Re-Mi tone in either language); also turns its commands back on after "be quiet".
+- "be quiet": mutes the module's commands until "play sound".
+- "rest": one of its fixed commands (G2 lies down); "stop" is not one.
+- "gee two, switch to English" (also "fix your language", "reset your language", "set your language to English"): the Pi's own command. It answers "Okay, setting my voice module to English." and sends `XAc`, `XAb`, `XAa` about 1.2 s apart; it works while the module is in the wrong language, because the Pi hears the speaker. Needs the voice service and G2 not mid-gait (`voice_language` in `voice/commands.py`).
 
 Not a voice command, but related
 --------------------------------
 
-G2 also acts on some things with no phrase to say at all -- the always-on
-Tier 0 "attentive" layer (turning toward a sound, following a face with its
-head, reacting to something new in view) and idle fidgets/mood-driven chirps
-run on their own, no wake word needed. See
-[`../capabilities.md`](../capabilities.md) for the full behaviour inventory.
+Idle fidgets, mood chirps, the sleep descent and the "Can I go exploring?" ask run on their own with no phrase; see [Capabilities](../capabilities.md).
 
 The three sounds of an exchange
 -------------------------------
