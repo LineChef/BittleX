@@ -1,7 +1,7 @@
 <svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 640 320" width="640" height="320" role="img" aria-labelledby="t d">
 <title id="t">The ball punt: how far each round got</title>
-<desc id="d">Bars, one per stage of a round, in the current scoring rule: the average score of the stage (a stage scores 0 to 1; for the basket most are pass or fail), with the number of rounds that reached it under each bar. found 24% of 129; got close 74% of 234; lined up 56% of 176; punt scored 37% of 102.</desc>
-<style>.bg{fill:#fff}.ax{stroke:#8a8f98;stroke-width:1;fill:none}.gr{stroke:#e3e5e8;stroke-width:1}.tx{fill:#2b2f36;font:12px system-ui,sans-serif}.tt{fill:#2b2f36;font:600 14px system-ui,sans-serif}.sm{fill:#5b616b;font:11px system-ui,sans-serif}.b1{fill:#2f6fdb}.b2{fill:#d9822b}.b3{fill:#8a8f98}.ln{stroke:#d9822b;stroke-width:2;fill:none}.pt{fill:#2f6fdb;fill-opacity:.45}.ep{stroke:#8a8f98;stroke-dasharray:4 3}@media (prefers-color-scheme:dark){.bg{fill:#14171c}.ax{stroke:#7b818c}.gr{stroke:#2a2f37}.tx,.tt{fill:#e6e8eb}.sm{fill:#a2a8b2}.b1{fill:#6aa3ff}.b2{fill:#f0a35a}.pt{fill:#6aa3ff;fill-opacity:.5}.ln{stroke:#f0a35a}}</style>
+<desc id="d">Bars, one per stage of a round, over all attempts: the average score of the stage (a stage scores 0 to 1; for the basket most are pass or fail), with the number of rounds that reached it under each bar. found 24% of 136; got close 74% of 241; lined up 58% of 183; punt scored 37% of 109.</desc>
+<style>.bg{fill:#fff}.ax{stroke:#8a8f98;stroke-width:1;fill:none}.gr{stroke:#e3e5e8;stroke-width:1}.tx{fill:#2b2f36;font:12px system-ui,sans-serif}.tt{fill:#2b2f36;font:600 14px system-ui,sans-serif}.sm{fill:#5b616b;font:11px system-ui,sans-serif}.ok{fill:#2e9e5b}.miss{fill:#2f6fdb}.bad{fill:#d64545}.cd{fill:#f5f6f8;stroke:#e3e5e8}.cv{fill:#2b2f36;font:26px Georgia,serif}.cs{fill:#2b2f36;font:16px Georgia,serif}.tl{stroke:#8a8f98;stroke-width:2;fill:none}.dt{fill:#2f6fdb}.b1{fill:#2f6fdb}.b2{fill:#d9822b}.b3{fill:#8a8f98}.ln{stroke:#d9822b;stroke-width:2;fill:none}.pt{fill:#2f6fdb;fill-opacity:.45}.ep{stroke:#8a8f98;stroke-dasharray:4 3}@media (prefers-color-scheme:dark){.bg{fill:#14171c}.ax{stroke:#7b818c}.gr{stroke:#2a2f37}.tx,.tt{fill:#e6e8eb}.sm{fill:#a2a8b2}.b1{fill:#6aa3ff}.b2{fill:#f0a35a}.ok{fill:#4cc38a}.miss{fill:#6aa3ff}.bad{fill:#ff6b6b}.cd{fill:#1d2128;stroke:#2a2f37}.cv,.cs{fill:#e6e8eb}.dt{fill:#6aa3ff}}</style>
 <rect class="bg" x="0" y="0" width="640" height="320"/>
 <text class="tt" x="20" y="26">The ball punt: how far each round got</text>
 <line class="gr" x1="64" y1="264.0" x2="620" y2="264.0"/>
@@ -16,17 +16,17 @@
 <text class="sm" x="58" y="56.0" text-anchor="end">100%</text>
 <line class="ax" x1="64" y1="264" x2="620" y2="264"/><line class="ax" x1="64" y1="264" x2="64" y2="52"/>
 <text class="sm" x="16" y="158" transform="rotate(-90 16 158)" text-anchor="middle">average stage score</text>
-<rect class="b1" x="84.8" y="213.7" width="97.3" height="50.3"/>
+<rect class="b1" x="84.8" y="212.3" width="97.3" height="51.7"/>
 <text class="sm" x="133.5" y="278" text-anchor="middle">found</text>
-<text class="sm" x="133.5" y="291" text-anchor="middle">129</text>
-<rect class="b1" x="223.8" y="107.8" width="97.3" height="156.2"/>
+<text class="sm" x="133.5" y="291" text-anchor="middle">136</text>
+<rect class="b1" x="223.8" y="106.2" width="97.3" height="157.8"/>
 <text class="sm" x="272.5" y="278" text-anchor="middle">got close</text>
-<text class="sm" x="272.5" y="291" text-anchor="middle">234</text>
-<rect class="b1" x="362.9" y="145.4" width="97.3" height="118.6"/>
+<text class="sm" x="272.5" y="291" text-anchor="middle">241</text>
+<rect class="b1" x="362.9" y="141.8" width="97.3" height="122.2"/>
 <text class="sm" x="411.5" y="278" text-anchor="middle">lined up</text>
-<text class="sm" x="411.5" y="291" text-anchor="middle">176</text>
-<rect class="b1" x="501.9" y="184.6" width="97.3" height="79.4"/>
+<text class="sm" x="411.5" y="291" text-anchor="middle">183</text>
+<rect class="b1" x="501.9" y="184.8" width="97.3" height="79.2"/>
 <text class="sm" x="550.5" y="278" text-anchor="middle">punt scored</text>
-<text class="sm" x="550.5" y="291" text-anchor="middle">102</text>
+<text class="sm" x="550.5" y="291" text-anchor="middle">109</text>
 <text class="sm" x="342" y="312" text-anchor="middle">stages of a round (the number under a bar is the rounds that reached it)</text>
 </svg>

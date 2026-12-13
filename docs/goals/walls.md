@@ -31,12 +31,12 @@ What he learns
 The charts
 ----------
 
-The charts are drawn from the goal journal (see [Goals](README.md) for how to read them). An encounter has no duration, so there is no time chart. Most encounters end well, so the success rate sits high, and the interesting part is which outcomes are left.
+All time, from the goal journal (how to read them: [Goals](README.md)). Most encounters end well; the interesting part is which outcomes are left.
 
-![Turning away from walls: success by session](../assets/goals/walls-success-by-session.svg)
+![Turning away from walls: all-time numbers](../assets/goals/walls-summary.svg)
 
-![Turning away from walls: score of every attempt, with a running average](../assets/goals/walls-score-per-attempt.svg)
+![Turning away from walls: encounters per test day, by outcome](../assets/goals/walls-outcomes-by-day.svg)
+
+![Turning away from walls: success rate per test day](../assets/goals/walls-rate-by-day.svg)
 
 ![Turning away from walls: how encounters ended](../assets/goals/walls-outcomes.svg)
-
-![Turning away from walls: success by turn-away distance](../assets/goals/walls-success-by-setting.svg)

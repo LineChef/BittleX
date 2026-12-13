@@ -3,14 +3,14 @@
 
     python tools/gen_goal_charts.py [--journal ~/Desktop/G2Memory/goals/goal_journal.jsonl] [--out docs/assets/goals] [--goals ball_punt basket] [--check]
 
-For each goal it writes five charts (four for a goal whose attempts have no duration, the walls goal; the basket and the punt have a sixth and the punt a seventh), named <goal>-<chart>.svg:
-  success-by-session   the share of attempts that succeeded in each session, with the attempt count under each bar;
-  score-per-attempt    every attempt's score and its running average (10 attempts); a change of scoring epoch starts a new line, because scores from two scoring rules are not comparable;
-  outcomes             how the attempts ended, as counts of the scorer's outcome codes;
-  success-by-setting   the success rate for each value of the goal's main setting (the basket's throw distance, the punt's distance), the dot's size the number of attempts;
-  seconds-per-attempt  how long each session's attempts took (the median, with the shortest and longest);
-  stage-pass-rates     (basket and punt) the average score of each stage of a round in the current scoring rule: the basket's picked up, lined up within the alignment attempts, shot made, puck back, re-aligned; the punt's found, got close, lined up, punt scored;
-  success-by-distance  (punt only) the share of punts that succeeded for each inch of distance they were made from.
+For each goal it writes all-time charts in the style of the session report, named <goal>-<chart>.svg:
+  summary            the all-time numbers as cards: days tested, sessions, attempts, successes, success rate, falls, median minutes per attempt;
+  outcomes-by-day    one stacked bar per test day: its attempts succeeded, missed (a scored try that failed), fell, or stopped (ended before a scored try);
+  rate-by-day        the success rate per test day, each dot labelled with successes over attempts, and the all-time rate as a dashed line;
+  outcomes           how all attempts ended, as counts of the scorer's outcome codes;
+  stage-pass-rates   (basket and punt) the average score of each stage of a round over every attempt that reached it;
+  misses-by-day      (basket only) the share of each test day's attempts that ended with the puck or the tub not found, not picked up or not lined up on.
+An owner's verdict (`g2verdict`) replaces the scorer's outcome of its attempt, as in the session report.
 Every file has a title and a text description, draws in light and dark (a media query inside the SVG), and carries only goal names, counts, scores and settings: no pictures, no text from the journal, nothing personal. A goal with too little data gets a chart that says so, so a page never links a missing file.
 `--check` writes nothing and exits 1 when the files on disk differ from what the journal would draw (for a hook or a test). The journal is copied from the Pi by the review page's "Sync from the Pi" button, which also runs this.
 """
@@ -32,8 +32,9 @@ GOALS = {"ball_punt": ("The ball punt", "punt_max_in", "the farthest he punts fr
 NO_TIME = {"walls"}       # a wall encounter has no duration (the journal records 0), so a time chart would always be empty
 W, H = 640, 320
 STYLE = ("<style>.bg{fill:#fff}.ax{stroke:#8a8f98;stroke-width:1;fill:none}.gr{stroke:#e3e5e8;stroke-width:1}.tx{fill:#2b2f36;font:12px system-ui,sans-serif}.tt{fill:#2b2f36;font:600 14px system-ui,sans-serif}"
-         ".sm{fill:#5b616b;font:11px system-ui,sans-serif}.b1{fill:#2f6fdb}.b2{fill:#d9822b}.b3{fill:#8a8f98}.ln{stroke:#d9822b;stroke-width:2;fill:none}.pt{fill:#2f6fdb;fill-opacity:.45}.ep{stroke:#8a8f98;stroke-dasharray:4 3}"
-         "@media (prefers-color-scheme:dark){.bg{fill:#14171c}.ax{stroke:#7b818c}.gr{stroke:#2a2f37}.tx,.tt{fill:#e6e8eb}.sm{fill:#a2a8b2}.b1{fill:#6aa3ff}.b2{fill:#f0a35a}.pt{fill:#6aa3ff;fill-opacity:.5}.ln{stroke:#f0a35a}}</style>")
+         ".sm{fill:#5b616b;font:11px system-ui,sans-serif}.ok{fill:#2e9e5b}.miss{fill:#2f6fdb}.bad{fill:#d64545}.cd{fill:#f5f6f8;stroke:#e3e5e8}.cv{fill:#2b2f36;font:26px Georgia,serif}.cs{fill:#2b2f36;font:16px Georgia,serif}"
+         ".tl{stroke:#8a8f98;stroke-width:2;fill:none}.dt{fill:#2f6fdb}.b1{fill:#2f6fdb}.b2{fill:#d9822b}.b3{fill:#8a8f98}.ln{stroke:#d9822b;stroke-width:2;fill:none}.pt{fill:#2f6fdb;fill-opacity:.45}.ep{stroke:#8a8f98;stroke-dasharray:4 3}"
+         "@media (prefers-color-scheme:dark){.bg{fill:#14171c}.ax{stroke:#7b818c}.gr{stroke:#2a2f37}.tx,.tt{fill:#e6e8eb}.sm{fill:#a2a8b2}.b1{fill:#6aa3ff}.b2{fill:#f0a35a}.ok{fill:#4cc38a}.miss{fill:#6aa3ff}.bad{fill:#ff6b6b}.cd{fill:#1d2128;stroke:#2a2f37}.cv,.cs{fill:#e6e8eb}.dt{fill:#6aa3ff}}</style>")
 
 
 def read_rows(path: str) -> list[dict]:
@@ -53,7 +54,8 @@ def read_rows(path: str) -> list[dict]:
 
 
 def attempts(rows: list[dict], goal: str) -> list[dict]:
-    out = [r for r in rows if r.get("kind") == "attempt" and r.get("goal") == goal]
+    verdicts = {(r.get("session"), r.get("number")): r.get("now") for r in rows if r.get("kind") == "owner_verdict" and r.get("goal") == goal and r.get("now")}
+    out = [dict(r, outcome=verdicts.get((r.get("session"), r.get("number")), r.get("outcome"))) for r in rows if r.get("kind") == "attempt" and r.get("goal") == goal]
     out.sort(key=lambda r: r.get("time", ""))
     return out
 
@@ -94,62 +96,131 @@ def frame(out: list[str], ylabel: str, ymax: float, ticks: int = 4, fmt=lambda v
     return x0, x1, y0, y1
 
 
-def success_by_session(goal: str, att: list[dict]) -> str:
+MON = ["Jan", "Feb", "Mar", "Apr", "May", "Jun", "Jul", "Aug", "Sep", "Oct", "Nov", "Dec"]
+KINDS = [("ok", "succeeded"), ("miss", "missed"), ("bad", "fell"), ("b3", "stopped")]
+
+
+def day_label(d: str) -> str:
+    try:
+        return f"{MON[int(d[5:7]) - 1]} {int(d[8:10])}"
+    except (ValueError, IndexError):
+        return d
+
+
+def kind_of(a: dict) -> str:
+    """The attempt's class, as the session report counts it: succeeded, missed (a scored try that failed), fell, or stopped (ended before a scored try)."""
+    code = str((a.get("outcome") or {}).get("code") or "")
+    if ok(a):
+        return "ok"
+    if code == "fell":
+        return "bad"
+    return "miss" if code.startswith("missed") or code in ("hit_unseen", "pushed_away", "turned_but_hit", "bumped") else "b3"
+
+
+def by_day(att: list[dict]) -> "OrderedDict[str, list[dict]]":
+    d: OrderedDict = OrderedDict()
+    for a in att:
+        d.setdefault(str(a.get("time", ""))[:10], []).append(a)
+    return d
+
+
+def summary(goal: str, att: list[dict]) -> str:
+    """All-time numbers as cards: days tested, sessions, attempts, successes, success rate, falls, median minutes per attempt."""
     name = GOALS[goal][0]
-    title = f"{name}: success by session"
-    sess = by_session(att)
-    if len(sess) < 2:
-        return empty(title, "Not enough sessions yet")
-    items = list(sess.items())[-24:]
-    rates = [sum(ok(a) for a in v) / len(v) for _k, v in items]
-    desc = f"Bars, one per session, newest on the right: the share of attempts that succeeded. {len(items)} sessions, {sum(len(v) for _k, v in items)} attempts, success rates from {min(rates):.0%} to {max(rates):.0%}."
+    title = f"{name}: all-time numbers"
+    if not att:
+        return empty(title, "No attempts yet")
+    n = len(att)
+    good = sum(ok(a) for a in att)
+    days = by_day(att)
+    secs = [float(a["seconds"]) for a in att if isinstance(a.get("seconds"), (int, float)) and a["seconds"] > 0]
+    cards = [(f"{len(days)}", "days tested"), (f"{len(by_session(att))}", "sessions"), (f"{n}", "attempts"), (f"{good}", "succeeded"),
+             (f"{good / n:.0%}", "success rate"), (f"{sum(kind_of(a) == 'bad' for a in att)}", "fell")]
+    cards.append((f"{statistics.median(secs) / 60:.1f}", "median minutes per attempt") if goal not in NO_TIME and secs else (f"{sum(kind_of(a) == 'miss' for a in att)}", "missed"))
+    cards.append((f"{day_label(list(days)[0])} to {day_label(list(days)[-1])}", "dates"))
+    desc = f"All attempts in the goal journal: " + ", ".join(f"{v} {k}" for v, k in cards) + "."
+    h = 200
     out = head(title, desc)
-    x0, x1, y0, y1 = frame(out, "attempts that succeeded", 1.0, 4, lambda v: f"{v:.0%}")
-    bw = (x1 - x0) / len(items)
-    for i, ((k, v), r) in enumerate(zip(items, rates)):
-        h = (y0 - y1) * r
-        x = x0 + i * bw + bw * 0.15
-        out.append(f'<rect class="b1" x="{x:.1f}" y="{y0 - h:.1f}" width="{bw * 0.7:.1f}" height="{max(h, 0.5):.1f}"/>')
-        out.append(f'<text class="sm" x="{x + bw * 0.35:.1f}" y="{y0 + 14}" text-anchor="middle">{len(v)}</text>')
-    out.append(f'<text class="sm" x="{(x0 + x1) / 2:.0f}" y="{H - 14}" text-anchor="middle">sessions, oldest to newest (the number under a bar is its attempts)</text>')
+    out[0] = out[0].replace(f'viewBox="0 0 {W} {H}" width="{W}" height="{H}"', f'viewBox="0 0 {W} {h}" width="{W}" height="{h}"')
+    out[4] = f'<rect class="bg" x="0" y="0" width="{W}" height="{h}"/>'
+    cw, ch, gap = (W - 40 - 3 * 10) / 4, 62, 10
+    for i, (v, k) in enumerate(cards):
+        x, y = 20 + (i % 4) * (cw + gap), 46 + (i // 4) * (ch + gap)
+        big = "cv" if len(v) <= 8 else "cs"
+        out.append(f'<rect class="cd" x="{x:.1f}" y="{y}" width="{cw:.1f}" height="{ch}" rx="6"/>')
+        out.append(f'<text class="{big}" x="{x + 12:.1f}" y="{y + 32}">{esc(v)}</text><text class="sm" x="{x + 12:.1f}" y="{y + 50}">{esc(k)}</text>')
     out.append("</svg>")
     return "\n".join(out) + "\n"
 
 
-def running_mean(vals: list[float], window: int = 10) -> list[float]:
-    return [sum(vals[max(0, i - window + 1):i + 1]) / len(vals[max(0, i - window + 1):i + 1]) for i in range(len(vals))]
+def day_axis(out: list[str], days: list[str], X, y0: float) -> None:
+    every = max(1, -(-len(days) // 12))
+    for i, d in enumerate(days):
+        if i % every == 0:
+            out.append(f'<text class="sm" x="{X(i):.1f}" y="{y0 + 14}" text-anchor="middle">{esc(day_label(d))}</text>')
 
 
-def score_per_attempt(goal: str, att: list[dict]) -> str:
+def outcomes_by_day(goal: str, att: list[dict]) -> str:
+    """One stacked bar per test day: its attempts by class (succeeded, missed, fell, stopped)."""
     name = GOALS[goal][0]
-    title = f"{name}: score of every attempt"
-    if len(att) < 5:
-        return empty(title, "Not enough attempts yet")
-    att = att[-300:]
-    scores = [float((a.get("outcome") or {}).get("score") or 0.0) for a in att]
-    epochs = [a.get("scoring_epoch") for a in att]
-    desc = f"{len(att)} attempts in order, oldest left: each score from 0 to 1 as a dot, with a running average of 10. A dashed line shows a change of scoring rule; averages restart there."
+    title = f"{name}: attempts per test day, by outcome"
+    days = by_day(att)
+    if len(days) < 2:
+        return empty(title, "Not enough test days yet")
+    items = list(days.items())
+    top = max(len(v) for _k, v in items)
+    tot = Counter(kind_of(a) for a in att)
+    desc = f"One stacked bar per test day, {len(items)} days, oldest left: the day's attempts by outcome. All time: " + ", ".join(f"{tot[k]} {lab}" for k, lab in KINDS) + "."
     out = head(title, desc)
-    x0, x1, y0, y1 = frame(out, "score (1 = success)", 1.0, 4, lambda v: f"{v:g}")
-    n = len(att)
+    x0, x1, y0, y1 = frame(out, "attempts", top, 4, lambda v: f"{v:.0f}")
+    for i, (k, lab) in enumerate(KINDS):
+        out.append(f'<rect class="{k}" x="{72 + i * 96}" y="34" width="10" height="10"/><text class="sm" x="{87 + i * 96}" y="43">{lab}</text>')
+    bw = (x1 - x0) / len(items)
+    for i, (_d, v) in enumerate(items):
+        acc = 0
+        c = Counter(kind_of(a) for a in v)
+        for k, _lab in KINDS:
+            if c[k]:
+                ya, yb = y0 - (y0 - y1) * (acc + c[k]) / top, y0 - (y0 - y1) * acc / top
+                out.append(f'<rect class="{k}" x="{x0 + i * bw + bw * 0.15:.1f}" y="{ya:.1f}" width="{bw * 0.7:.1f}" height="{yb - ya:.1f}"/>')
+                acc += c[k]
+    day_axis(out, [d for d, _v in items], lambda i: x0 + (i + 0.5) * bw, y0)
+    out.append(f'<text class="sm" x="{(x0 + x1) / 2:.0f}" y="{H - 14}" text-anchor="middle">test days, oldest to newest</text>')
+    out.append("</svg>")
+    return "\n".join(out) + "\n"
+
+
+def trend(goal: str, title: str, items: list, ylabel: str, what: str) -> str:
+    """A rate per test day as a line of dots, each labelled with its count over the day's attempts. items: [(day, count, total)]."""
+    if len(items) < 2:
+        return empty(title, "Not enough test days yet")
+    rates = [c / t for _d, c, t in items]
+    ymax = max(0.4, max(rates))
+    ymax = min(1.0, -(-ymax * 5 // 1) / 5)
+    tc, tt = sum(c for _d, c, _t in items), sum(t for _d, _c, t in items)
+    desc = f"One dot per test day, {len(items)} days, oldest left: {what}, labelled with the count over the day's attempts. All time: {tc} of {tt} ({tc / tt:.0%})."
+    out = head(title, desc)
+    x0, x1, y0, y1 = frame(out, ylabel, ymax, 4, lambda v: f"{v:.0%}")
 
     def X(i):
-        return x0 + (x1 - x0) * (i + 0.5) / n
-    for i, s in enumerate(scores):
-        out.append(f'<circle class="pt" cx="{X(i):.1f}" cy="{y0 - (y0 - y1) * s:.1f}" r="3"/>')
-    seg_start = 0
-    for i in range(1, n + 1):
-        if i == n or epochs[i] != epochs[i - 1]:
-            seg = scores[seg_start:i]
-            pts = " ".join(f"{X(seg_start + j):.1f},{y0 - (y0 - y1) * m:.1f}" for j, m in enumerate(running_mean(seg)))
-            if len(seg) > 1:
-                out.append(f'<polyline class="ln" points="{pts}"/>')
-            if i < n:
-                out.append(f'<line class="ep" x1="{X(i) - (x1 - x0) / n / 2:.1f}" y1="{y1}" x2="{X(i) - (x1 - x0) / n / 2:.1f}" y2="{y0}"/>')
-            seg_start = i
-    out.append(f'<text class="sm" x="{(x0 + x1) / 2:.0f}" y="{H - 14}" text-anchor="middle">attempts, oldest to newest</text>')
+        return x0 + (x1 - x0) * (i + 0.5) / len(items)
+
+    def Y(r):
+        return y0 - (y0 - y1) * r / ymax
+    out.append('<polyline class="tl" points="' + " ".join(f"{X(i):.1f},{Y(r):.1f}" for i, r in enumerate(rates)) + '"/>')
+    for i, ((_d, c, t), r) in enumerate(zip(items, rates)):
+        out.append(f'<circle class="dt" cx="{X(i):.1f}" cy="{Y(r):.1f}" r="4.5"/><text class="sm" x="{X(i):.1f}" y="{Y(r) - 8:.1f}" text-anchor="middle">{c}/{t}</text>')
+    out.append(f'<text class="sm" x="{x1}" y="44" text-anchor="end">all time {tc / tt:.0%}</text>')
+    out.append(f'<line class="ep" x1="{x0}" y1="{Y(tc / tt):.1f}" x2="{x1}" y2="{Y(tc / tt):.1f}"/>')
+    day_axis(out, [d for d, _c, _t in items], X, y0)
+    out.append(f'<text class="sm" x="{(x0 + x1) / 2:.0f}" y="{H - 14}" text-anchor="middle">test days, oldest to newest (dashed: the all-time rate)</text>')
     out.append("</svg>")
     return "\n".join(out) + "\n"
+
+
+def rate_by_day(goal: str, att: list[dict]) -> str:
+    items = [(d, sum(ok(a) for a in v), len(v)) for d, v in by_day(att).items()]
+    return trend(goal, f"{GOALS[goal][0]}: success rate per test day", items, "attempts that succeeded", "the share of attempts that succeeded")
 
 
 def outcomes(goal: str, att: list[dict]) -> str:
@@ -170,96 +241,21 @@ def outcomes(goal: str, att: list[dict]) -> str:
         y = top + i * row
         w = (x1 - x0) * v / mx
         out.append(f'<text class="tx" x="{x0 - 8}" y="{y + row * 0.62:.1f}" text-anchor="end">{esc(k)}</text>')
-        out.append(f'<rect class="{"b1" if k in good else "b3"}" x="{x0}" y="{y + row * 0.15:.1f}" width="{max(w, 1):.1f}" height="{row * 0.7:.1f}"/>')
+        out.append(f'<rect class="{"ok" if k in good else "b3"}" x="{x0}" y="{y + row * 0.15:.1f}" width="{max(w, 1):.1f}" height="{row * 0.7:.1f}"/>')
         out.append(f'<text class="sm" x="{x0 + w + 6:.1f}" y="{y + row * 0.62:.1f}">{v}</text>')
     out.append("</svg>")
     return "\n".join(out) + "\n"
 
 
-def success_by_setting(goal: str, att: list[dict]) -> str:
-    name, key, words = GOALS[goal]
-    title = f"{name}: success by {key.replace('_', ' ')}"
-    groups: dict = {}
-    for a in att:
-        v = (a.get("settings") or {}).get(key)
-        if isinstance(v, (int, float)):
-            g = groups.setdefault(float(v), [0, 0])
-            g[1] += 1
-            g[0] += 1 if ok(a) else 0
-    if len(groups) < 2:
-        return empty(title, "Not enough different settings tried yet")
-    xs = sorted(groups)
-    desc = f"Each dot is a value of the setting ({words}); height is the share of attempts that succeeded, size is how many attempts used it. Values from {xs[0]:g} to {xs[-1]:g}."
-    out = head(title, desc)
-    x0, x1, y0, y1 = frame(out, "attempts that succeeded", 1.0, 4, lambda v: f"{v:.0%}")
-    lo, hi = xs[0], xs[-1]
-    span = (hi - lo) or 1.0
-    for v in xs:
-        s, n = groups[v]
-        cx = x0 + 20 + (x1 - x0 - 40) * (v - lo) / span
-        cy = y0 - (y0 - y1) * s / n
-        out.append(f'<circle class="b1" fill-opacity=".6" cx="{cx:.1f}" cy="{cy:.1f}" r="{min(4 + n ** 0.5 * 2, 16):.1f}"/>')
-        out.append(f'<text class="sm" x="{cx:.1f}" y="{y0 + 14}" text-anchor="middle">{v:g}</text>')
-        out.append(f'<text class="sm" x="{cx:.1f}" y="{cy - min(4 + n ** 0.5 * 2, 16) - 5:.1f}" text-anchor="middle">{n}</text>')
-    out.append(f'<text class="sm" x="{(x0 + x1) / 2:.0f}" y="{H - 14}" text-anchor="middle">{esc(words)} (the number over a dot is its attempts)</text>')
-    out.append("</svg>")
-    return "\n".join(out) + "\n"
+PUCK_MISS = {"puck_not_found", "could_not_reach_puck", "pick_failed"}   # the same classes as the session report (tools/g2_report_data.py)
+TUB_MISS = {"basket_not_found", "could_not_align", "too_near_the_basket"}
 
 
-def seconds_per_attempt(goal: str, att: list[dict]) -> str:
-    name = GOALS[goal][0]
-    title = f"{name}: time per attempt"
-    sess = [(k, [float(a["seconds"]) for a in v if isinstance(a.get("seconds"), (int, float))]) for k, v in by_session(att).items()]
-    sess = [(k, v) for k, v in sess if v][-24:]
-    if len(sess) < 2:
-        return empty(title, "Not enough sessions yet")
-    meds = [statistics.median(v) for _k, v in sess]
-    ymax = max(max(v) for _k, v in sess)
-    desc = f"For each of the last {len(sess)} sessions, the median seconds an attempt took (bar) and the shortest and longest (line). Medians from {min(meds):.0f} to {max(meds):.0f} seconds."
-    out = head(title, desc)
-    x0, x1, y0, y1 = frame(out, "seconds", ymax, 4, lambda v: f"{v:.0f}")
-    bw = (x1 - x0) / len(sess)
-    for i, ((_k, v), m) in enumerate(zip(sess, meds)):
-        x = x0 + i * bw + bw * 0.15
-        h = (y0 - y1) * m / ymax
-        out.append(f'<rect class="b2" x="{x:.1f}" y="{y0 - h:.1f}" width="{bw * 0.7:.1f}" height="{max(h, 0.5):.1f}"/>')
-        cx = x + bw * 0.35
-        out.append(f'<line class="ax" x1="{cx:.1f}" y1="{y0 - (y0 - y1) * min(v) / ymax:.1f}" x2="{cx:.1f}" y2="{y0 - (y0 - y1) * max(v) / ymax:.1f}"/>')
-    out.append(f'<text class="sm" x="{(x0 + x1) / 2:.0f}" y="{H - 14}" text-anchor="middle">sessions, oldest to newest</text>')
-    out.append("</svg>")
-    return "\n".join(out) + "\n"
-
-
-def success_by_distance(goal: str, att: list[dict]) -> str:
-    """The punt's success rate by the distance it was made from (the attempt's `numbers.punt_at_in`), in 1 inch groups: shows whether the punch distance matters (owner approved 2026-11-29)."""
-    name = GOALS[goal][0]
-    title = f"{name}: success by the distance of the punt"
-    groups: dict = {}
-    for a in att:
-        d = (a.get("numbers") or {}).get("punt_at_in")
-        if isinstance(d, (int, float)):
-            g = groups.setdefault(int(d), [0, 0])
-            g[1] += 1
-            g[0] += 1 if ok(a) else 0
-    if len(groups) < 2:
-        return empty(title, "Not enough punts at different distances yet")
-    xs = sorted(groups)
-    desc = f"Each dot is a one inch group of the distance the ball was punted from; height is the share of those punts that succeeded, size is how many. From {xs[0]} to {xs[-1]} inches."
-    out = head(title, desc)
-    x0, x1, y0, y1 = frame(out, "punts that succeeded", 1.0, 4, lambda v: f"{v:.0%}")
-    lo, hi = xs[0], xs[-1]
-    span = (hi - lo) or 1.0
-    for v in xs:
-        sc, n = groups[v]
-        cx = x0 + 20 + (x1 - x0 - 40) * (v - lo) / span
-        cy = y0 - (y0 - y1) * sc / n
-        r = min(4 + n ** 0.5 * 2, 16)
-        out.append(f'<circle class="b1" fill-opacity=".6" cx="{cx:.1f}" cy="{cy:.1f}" r="{r:.1f}"/>')
-        out.append(f'<text class="sm" x="{cx:.1f}" y="{y0 + 14}" text-anchor="middle">{v}</text>')
-        out.append(f'<text class="sm" x="{cx:.1f}" y="{cy - r - 5:.1f}" text-anchor="middle">{n}</text>')
-    out.append(f'<text class="sm" x="{(x0 + x1) / 2:.0f}" y="{H - 14}" text-anchor="middle">inches from the ball at the punch (the number over a dot is its punts)</text>')
-    out.append("</svg>")
-    return "\n".join(out) + "\n"
+def misses_by_day(goal: str, att: list[dict]) -> str:
+    """(basket) The share of each test day's attempts that ended because the puck or the tub was not found, picked up or lined up on."""
+    items = [(d, sum((a.get("outcome") or {}).get("code") in PUCK_MISS | TUB_MISS for a in v), len(v)) for d, v in by_day(att).items()]
+    return trend(goal, f"{GOALS[goal][0]}: puck and tub misses per test day", items, "attempts with a puck or tub miss",
+                 "the share of attempts that ended with the puck or the tub not found, not picked up or not lined up on (lower is better)")
 
 
 STAGE_SETS = {"basket": [("pickup", "picked up"), ("tub_aligned", "lined up"), ("throw", "shot made"), ("retrieve", "puck back"), ("lineup", "re-aligned")],
@@ -268,20 +264,17 @@ STAGES = STAGE_SETS["basket"]
 
 
 def stage_pass_rates(goal: str, att: list[dict]) -> str:
-    """The share of attempts that passed each stage of a round (the basket's funnel, owner 2026-11-29): picked up the puck in one try, lined up on the tub within the alignment attempts (a forced shot is a fail), made the shot (aligned shots only), got the puck back after a miss, lined up again. Latest scoring epoch only."""
+    """The average score of each stage of a round over every attempt that reached it, all scoring rules (the basket: picked up, lined up, shot made, puck back, re-aligned; the punt: found, got close, lined up, punt scored)."""
     name = GOALS[goal][0]
     stages_of = STAGE_SETS.get(goal, STAGES)
     title = f"{name}: how far each round got"
-    if att:
-        latest = max(int(a.get("scoring_epoch") or 1) for a in att)
-        att = [a for a in att if int(a.get("scoring_epoch") or 1) == latest]
     stats = []
     for key, label in stages_of:
         vals = [float(((a.get("outcome") or {}).get("stages") or {})[key]) for a in att if key in ((a.get("outcome") or {}).get("stages") or {})]
         stats.append((label, len(vals), (sum(vals) / len(vals)) if vals else None))
     if not any(n for _l, n, _r in stats):
         return empty(title, "No rounds with stage results yet")
-    desc = "Bars, one per stage of a round, in the current scoring rule: the average score of the stage (a stage scores 0 to 1; for the basket most are pass or fail), with the number of rounds that reached it under each bar. " + "; ".join(f"{l} {r:.0%} of {n}" for l, n, r in stats if r is not None) + "."
+    desc = "Bars, one per stage of a round, over all attempts: the average score of the stage (a stage scores 0 to 1; for the basket most are pass or fail), with the number of rounds that reached it under each bar. " + "; ".join(f"{l} {r:.0%} of {n}" for l, n, r in stats if r is not None) + "."
     out = head(title, desc)
     x0, x1, y0, y1 = frame(out, "average stage score", 1.0, 4, lambda v: f"{v:.0%}")
     bw = (x1 - x0) / len(stats)
@@ -297,7 +290,7 @@ def stage_pass_rates(goal: str, att: list[dict]) -> str:
     return "\n".join(out) + "\n"
 
 
-CHARTS = [("success-by-session", success_by_session), ("score-per-attempt", score_per_attempt), ("outcomes", outcomes), ("success-by-setting", success_by_setting), ("seconds-per-attempt", seconds_per_attempt), ("stage-pass-rates", stage_pass_rates), ("success-by-distance", success_by_distance)]
+CHARTS = [("summary", summary), ("outcomes-by-day", outcomes_by_day), ("rate-by-day", rate_by_day), ("outcomes", outcomes), ("stage-pass-rates", stage_pass_rates), ("misses-by-day", misses_by_day)]
 
 
 def render_all(rows: list[dict], goals: list[str]) -> dict:
@@ -306,12 +299,10 @@ def render_all(rows: list[dict], goals: list[str]) -> dict:
     for g in goals:
         att = attempts(rows, g)
         for name, fn in CHARTS:
-            if name == "seconds-per-attempt" and g in NO_TIME:
-                continue
             if name == "stage-pass-rates" and g not in STAGE_SETS:
                 continue                                                  # only the basket's and the punt's rounds have stages that mean a funnel
-            if name == "success-by-distance" and g != "ball_punt":
-                continue                                                  # only the punt is made from a distance the journal records
+            if name == "misses-by-day" and g != "basket":
+                continue                                                  # puck and tub misses are the basket's recognition classes
             files[f"{g}-{name}.svg"] = fn(g, att)
     return files
 

@@ -5,7 +5,7 @@ kind: overview
 
 # Goals: how G2 practises a task and learns from it
 
-A goal is a task G2 practises on his own, with his own camera and IMU to judge the result and no Claude call anywhere in the loop. One spoken command starts a session of up to 10 attempts. After each attempt he scores what happened, decides on the Pi what to change for the next one, and writes it all down. This section explains how that works and shows what the goals have done so far. The operator's side (starting, stopping, pinning a setting, reading the report) is in [Goals: running them](../guides/goals.md).
+A goal is a task G2 practises on his own, with his own camera and IMU to judge the result and no Claude call anywhere in the loop. One spoken command starts a session of up to 10 attempts. After each attempt he scores what happened, decides on the Pi what to change for the next one, and writes it all down. The operator's side (starting, stopping, pinning a setting, reading the report) is in [Goals: running them](../guides/goals.md).
 
 The goals today
 ---------------
@@ -30,7 +30,7 @@ One session
 Scoring
 -------
 
-Every attempt gets three things: an outcome code, a score and a success flag. The code says how it ended ("made", "puck not found", "never found"). The score is 1 for a success and a part-credit between 0 and 1 for getting partway, so a goal that is hard to finish still shows progress. The scoring rules are kept in code and change over time; every attempt is stamped with the scoring epoch it was scored under, and attempts from an older epoch are not mixed into what he learns. The charts therefore start a new line where the epoch changes.
+Every attempt gets three things: an outcome code, a score and a success flag. The code says how it ended ("made", "puck not found", "never found"). The score is 1 for a success and a part-credit between 0 and 1 for getting partway, so a goal that is hard to finish still shows progress. The scoring rules are kept in code and change over time; every attempt is stamped with the scoring epoch it was scored under, and attempts from an older epoch are not mixed into what he learns.
 
 How he learns
 -------------
@@ -45,12 +45,12 @@ How he learns
 Reading the charts
 ------------------
 
-Each goal page shows five charts drawn from the goal journal on the Pi, copied to the Mac when the operator syncs. Their numbers are counts of attempts, so the sessions with only a few attempts mean little on their own.
+Each goal page shows all-time charts drawn from the goal journal (copied to the Mac by the review page's sync button, which also redraws them). An owner's verdict replaces the scorer's call of its attempt.
 
-- Success by session: the share of attempts that succeeded in each session, newest on the right.
-- Score of every attempt: each attempt's score with a running average. A dashed line is a change of scoring rule.
+- All-time numbers: days tested, sessions, attempts, successes, success rate and falls.
+- Attempts per test day, by outcome: succeeded, missed (a scored try that failed), fell, or stopped (ended before a scored try: not found, given up, stopped by hand).
+- Success rate per test day: each dot labelled with successes over attempts; the dashed line is the all-time rate.
 - How attempts ended: the count of each outcome code.
-- Success by setting: the success rate for each value of the goal's main setting, with how many attempts used it.
-- Time per attempt: the median seconds an attempt took in each session.
+- How far each round got (basket and ball punt): the average score of each stage over every attempt that reached it.
 
-The charts are redrawn every time the operator presses the review page's sync button; the date on the data is in each chart's description. A chart that says there is not enough data yet will fill in as sessions are added.
+Days with only a few attempts mean little on their own.

@@ -1,0 +1,39 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 640 320" width="640" height="320" role="img" aria-labelledby="t d">
+<title id="t">Identifying new objects: success rate per test day</title>
+<desc id="d">One dot per test day, 8 days, oldest left: the share of attempts that succeeded, labelled with the count over the day&#x27;s attempts. All time: 4 of 24 (17%).</desc>
+<style>.bg{fill:#fff}.ax{stroke:#8a8f98;stroke-width:1;fill:none}.gr{stroke:#e3e5e8;stroke-width:1}.tx{fill:#2b2f36;font:12px system-ui,sans-serif}.tt{fill:#2b2f36;font:600 14px system-ui,sans-serif}.sm{fill:#5b616b;font:11px system-ui,sans-serif}.ok{fill:#2e9e5b}.miss{fill:#2f6fdb}.bad{fill:#d64545}.cd{fill:#f5f6f8;stroke:#e3e5e8}.cv{fill:#2b2f36;font:26px Georgia,serif}.cs{fill:#2b2f36;font:16px Georgia,serif}.tl{stroke:#8a8f98;stroke-width:2;fill:none}.dt{fill:#2f6fdb}.b1{fill:#2f6fdb}.b2{fill:#d9822b}.b3{fill:#8a8f98}.ln{stroke:#d9822b;stroke-width:2;fill:none}.pt{fill:#2f6fdb;fill-opacity:.45}.ep{stroke:#8a8f98;stroke-dasharray:4 3}@media (prefers-color-scheme:dark){.bg{fill:#14171c}.ax{stroke:#7b818c}.gr{stroke:#2a2f37}.tx,.tt{fill:#e6e8eb}.sm{fill:#a2a8b2}.b1{fill:#6aa3ff}.b2{fill:#f0a35a}.ok{fill:#4cc38a}.miss{fill:#6aa3ff}.bad{fill:#ff6b6b}.cd{fill:#1d2128;stroke:#2a2f37}.cv,.cs{fill:#e6e8eb}.dt{fill:#6aa3ff}}</style>
+<rect class="bg" x="0" y="0" width="640" height="320"/>
+<text class="tt" x="20" y="26">Identifying new objects: success rate per test day</text>
+<line class="gr" x1="64" y1="264.0" x2="620" y2="264.0"/>
+<text class="sm" x="58" y="268.0" text-anchor="end">0%</text>
+<line class="gr" x1="64" y1="211.0" x2="620" y2="211.0"/>
+<text class="sm" x="58" y="215.0" text-anchor="end">25%</text>
+<line class="gr" x1="64" y1="158.0" x2="620" y2="158.0"/>
+<text class="sm" x="58" y="162.0" text-anchor="end">50%</text>
+<line class="gr" x1="64" y1="105.0" x2="620" y2="105.0"/>
+<text class="sm" x="58" y="109.0" text-anchor="end">75%</text>
+<line class="gr" x1="64" y1="52.0" x2="620" y2="52.0"/>
+<text class="sm" x="58" y="56.0" text-anchor="end">100%</text>
+<line class="ax" x1="64" y1="264" x2="620" y2="264"/><line class="ax" x1="64" y1="264" x2="64" y2="52"/>
+<text class="sm" x="16" y="158" transform="rotate(-90 16 158)" text-anchor="middle">attempts that succeeded</text>
+<polyline class="tl" points="98.8,264.0 168.2,264.0 237.8,264.0 307.2,264.0 376.8,264.0 446.2,158.0 515.8,52.0 585.2,52.0"/>
+<circle class="dt" cx="98.8" cy="264.0" r="4.5"/><text class="sm" x="98.8" y="256.0" text-anchor="middle">0/3</text>
+<circle class="dt" cx="168.2" cy="264.0" r="4.5"/><text class="sm" x="168.2" y="256.0" text-anchor="middle">0/3</text>
+<circle class="dt" cx="237.8" cy="264.0" r="4.5"/><text class="sm" x="237.8" y="256.0" text-anchor="middle">0/3</text>
+<circle class="dt" cx="307.2" cy="264.0" r="4.5"/><text class="sm" x="307.2" y="256.0" text-anchor="middle">0/8</text>
+<circle class="dt" cx="376.8" cy="264.0" r="4.5"/><text class="sm" x="376.8" y="256.0" text-anchor="middle">0/2</text>
+<circle class="dt" cx="446.2" cy="158.0" r="4.5"/><text class="sm" x="446.2" y="150.0" text-anchor="middle">1/2</text>
+<circle class="dt" cx="515.8" cy="52.0" r="4.5"/><text class="sm" x="515.8" y="44.0" text-anchor="middle">2/2</text>
+<circle class="dt" cx="585.2" cy="52.0" r="4.5"/><text class="sm" x="585.2" y="44.0" text-anchor="middle">1/1</text>
+<text class="sm" x="620" y="44" text-anchor="end">all time 17%</text>
+<line class="ep" x1="64" y1="228.7" x2="620" y2="228.7"/>
+<text class="sm" x="98.8" y="278" text-anchor="middle">Nov 6</text>
+<text class="sm" x="168.2" y="278" text-anchor="middle">Nov 7</text>
+<text class="sm" x="237.8" y="278" text-anchor="middle">Nov 10</text>
+<text class="sm" x="307.2" y="278" text-anchor="middle">Nov 12</text>
+<text class="sm" x="376.8" y="278" text-anchor="middle">Nov 13</text>
+<text class="sm" x="446.2" y="278" text-anchor="middle">Nov 14</text>
+<text class="sm" x="515.8" y="278" text-anchor="middle">Nov 18</text>
+<text class="sm" x="585.2" y="278" text-anchor="middle">Dec 1</text>
+<text class="sm" x="342" y="306" text-anchor="middle">test days, oldest to newest (dashed: the all-time rate)</text>
+</svg>

@@ -1,0 +1,92 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 640 320" width="640" height="320" role="img" aria-labelledby="t d">
+<title id="t">The basket: attempts per test day, by outcome</title>
+<desc id="d">One stacked bar per test day, 18 days, oldest left: the day&#x27;s attempts by outcome. All time: 27 succeeded, 47 missed, 43 fell, 100 stopped.</desc>
+<style>.bg{fill:#fff}.ax{stroke:#8a8f98;stroke-width:1;fill:none}.gr{stroke:#e3e5e8;stroke-width:1}.tx{fill:#2b2f36;font:12px system-ui,sans-serif}.tt{fill:#2b2f36;font:600 14px system-ui,sans-serif}.sm{fill:#5b616b;font:11px system-ui,sans-serif}.ok{fill:#2e9e5b}.miss{fill:#2f6fdb}.bad{fill:#d64545}.cd{fill:#f5f6f8;stroke:#e3e5e8}.cv{fill:#2b2f36;font:26px Georgia,serif}.cs{fill:#2b2f36;font:16px Georgia,serif}.tl{stroke:#8a8f98;stroke-width:2;fill:none}.dt{fill:#2f6fdb}.b1{fill:#2f6fdb}.b2{fill:#d9822b}.b3{fill:#8a8f98}.ln{stroke:#d9822b;stroke-width:2;fill:none}.pt{fill:#2f6fdb;fill-opacity:.45}.ep{stroke:#8a8f98;stroke-dasharray:4 3}@media (prefers-color-scheme:dark){.bg{fill:#14171c}.ax{stroke:#7b818c}.gr{stroke:#2a2f37}.tx,.tt{fill:#e6e8eb}.sm{fill:#a2a8b2}.b1{fill:#6aa3ff}.b2{fill:#f0a35a}.ok{fill:#4cc38a}.miss{fill:#6aa3ff}.bad{fill:#ff6b6b}.cd{fill:#1d2128;stroke:#2a2f37}.cv,.cs{fill:#e6e8eb}.dt{fill:#6aa3ff}}</style>
+<rect class="bg" x="0" y="0" width="640" height="320"/>
+<text class="tt" x="20" y="26">The basket: attempts per test day, by outcome</text>
+<line class="gr" x1="64" y1="264.0" x2="620" y2="264.0"/>
+<text class="sm" x="58" y="268.0" text-anchor="end">0</text>
+<line class="gr" x1="64" y1="211.0" x2="620" y2="211.0"/>
+<text class="sm" x="58" y="215.0" text-anchor="end">8</text>
+<line class="gr" x1="64" y1="158.0" x2="620" y2="158.0"/>
+<text class="sm" x="58" y="162.0" text-anchor="end">16</text>
+<line class="gr" x1="64" y1="105.0" x2="620" y2="105.0"/>
+<text class="sm" x="58" y="109.0" text-anchor="end">24</text>
+<line class="gr" x1="64" y1="52.0" x2="620" y2="52.0"/>
+<text class="sm" x="58" y="56.0" text-anchor="end">32</text>
+<line class="ax" x1="64" y1="264" x2="620" y2="264"/><line class="ax" x1="64" y1="264" x2="64" y2="52"/>
+<text class="sm" x="16" y="158" transform="rotate(-90 16 158)" text-anchor="middle">attempts</text>
+<rect class="ok" x="72" y="34" width="10" height="10"/><text class="sm" x="87" y="43">succeeded</text>
+<rect class="miss" x="168" y="34" width="10" height="10"/><text class="sm" x="183" y="43">missed</text>
+<rect class="bad" x="264" y="34" width="10" height="10"/><text class="sm" x="279" y="43">fell</text>
+<rect class="b3" x="360" y="34" width="10" height="10"/><text class="sm" x="375" y="43">stopped</text>
+<rect class="ok" x="68.6" y="250.8" width="21.6" height="13.2"/>
+<rect class="bad" x="68.6" y="244.1" width="21.6" height="6.6"/>
+<rect class="ok" x="99.5" y="250.8" width="21.6" height="13.2"/>
+<rect class="bad" x="99.5" y="244.1" width="21.6" height="6.6"/>
+<rect class="b3" x="99.5" y="230.9" width="21.6" height="13.2"/>
+<rect class="ok" x="130.4" y="244.1" width="21.6" height="19.9"/>
+<rect class="miss" x="130.4" y="237.5" width="21.6" height="6.6"/>
+<rect class="b3" x="130.4" y="171.2" width="21.6" height="66.2"/>
+<rect class="b3" x="161.3" y="257.4" width="21.6" height="6.6"/>
+<rect class="miss" x="192.2" y="230.9" width="21.6" height="33.1"/>
+<rect class="bad" x="192.2" y="224.2" width="21.6" height="6.6"/>
+<rect class="b3" x="192.2" y="164.6" width="21.6" height="59.6"/>
+<rect class="ok" x="223.1" y="250.8" width="21.6" height="13.2"/>
+<rect class="miss" x="223.1" y="237.5" width="21.6" height="13.2"/>
+<rect class="bad" x="223.1" y="230.9" width="21.6" height="6.6"/>
+<rect class="b3" x="223.1" y="211.0" width="21.6" height="19.9"/>
+<rect class="ok" x="254.0" y="250.8" width="21.6" height="13.2"/>
+<rect class="miss" x="254.0" y="211.0" width="21.6" height="39.8"/>
+<rect class="bad" x="254.0" y="144.8" width="21.6" height="66.2"/>
+<rect class="b3" x="254.0" y="52.0" width="21.6" height="92.8"/>
+<rect class="ok" x="284.9" y="257.4" width="21.6" height="6.6"/>
+<rect class="miss" x="284.9" y="224.2" width="21.6" height="33.1"/>
+<rect class="bad" x="284.9" y="204.4" width="21.6" height="19.9"/>
+<rect class="b3" x="284.9" y="171.2" width="21.6" height="33.1"/>
+<rect class="ok" x="315.7" y="257.4" width="21.6" height="6.6"/>
+<rect class="b3" x="315.7" y="250.8" width="21.6" height="6.6"/>
+<rect class="ok" x="346.6" y="250.8" width="21.6" height="13.2"/>
+<rect class="miss" x="346.6" y="211.0" width="21.6" height="39.8"/>
+<rect class="bad" x="346.6" y="164.6" width="21.6" height="46.4"/>
+<rect class="b3" x="346.6" y="138.1" width="21.6" height="26.5"/>
+<rect class="ok" x="377.5" y="250.8" width="21.6" height="13.2"/>
+<rect class="miss" x="377.5" y="230.9" width="21.6" height="19.9"/>
+<rect class="bad" x="377.5" y="191.1" width="21.6" height="39.8"/>
+<rect class="b3" x="377.5" y="164.6" width="21.6" height="26.5"/>
+<rect class="miss" x="408.4" y="257.4" width="21.6" height="6.6"/>
+<rect class="bad" x="408.4" y="250.8" width="21.6" height="6.6"/>
+<rect class="b3" x="408.4" y="237.5" width="21.6" height="13.2"/>
+<rect class="ok" x="439.3" y="244.1" width="21.6" height="19.9"/>
+<rect class="miss" x="439.3" y="237.5" width="21.6" height="6.6"/>
+<rect class="bad" x="439.3" y="204.4" width="21.6" height="33.1"/>
+<rect class="b3" x="439.3" y="191.1" width="21.6" height="13.2"/>
+<rect class="ok" x="470.2" y="257.4" width="21.6" height="6.6"/>
+<rect class="miss" x="470.2" y="244.1" width="21.6" height="13.2"/>
+<rect class="b3" x="470.2" y="171.2" width="21.6" height="72.9"/>
+<rect class="ok" x="501.1" y="250.8" width="21.6" height="13.2"/>
+<rect class="miss" x="501.1" y="224.2" width="21.6" height="26.5"/>
+<rect class="bad" x="501.1" y="217.6" width="21.6" height="6.6"/>
+<rect class="b3" x="501.1" y="204.4" width="21.6" height="13.2"/>
+<rect class="miss" x="532.0" y="250.8" width="21.6" height="13.2"/>
+<rect class="bad" x="532.0" y="244.1" width="21.6" height="6.6"/>
+<rect class="b3" x="532.0" y="224.2" width="21.6" height="19.9"/>
+<rect class="ok" x="562.9" y="250.8" width="21.6" height="13.2"/>
+<rect class="miss" x="562.9" y="204.4" width="21.6" height="46.4"/>
+<rect class="bad" x="562.9" y="184.5" width="21.6" height="19.9"/>
+<rect class="b3" x="562.9" y="78.5" width="21.6" height="106.0"/>
+<rect class="ok" x="593.7" y="250.8" width="21.6" height="13.2"/>
+<rect class="miss" x="593.7" y="237.5" width="21.6" height="13.2"/>
+<rect class="bad" x="593.7" y="224.2" width="21.6" height="13.2"/>
+<rect class="b3" x="593.7" y="151.4" width="21.6" height="72.9"/>
+<text class="sm" x="79.4" y="278" text-anchor="middle">Nov 23</text>
+<text class="sm" x="141.2" y="278" text-anchor="middle">Nov 25</text>
+<text class="sm" x="203.0" y="278" text-anchor="middle">Nov 27</text>
+<text class="sm" x="264.8" y="278" text-anchor="middle">Dec 1</text>
+<text class="sm" x="326.6" y="278" text-anchor="middle">Dec 3</text>
+<text class="sm" x="388.3" y="278" text-anchor="middle">Dec 5</text>
+<text class="sm" x="450.1" y="278" text-anchor="middle">Dec 7</text>
+<text class="sm" x="511.9" y="278" text-anchor="middle">Dec 9</text>
+<text class="sm" x="573.7" y="278" text-anchor="middle">Dec 11</text>
+<text class="sm" x="342" y="306" text-anchor="middle">test days, oldest to newest</text>
+</svg>

@@ -1,0 +1,50 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 640 320" width="640" height="320" role="img" aria-labelledby="t d">
+<title id="t">The ball punt: success rate per test day</title>
+<desc id="d">One dot per test day, 18 days, oldest left: the share of attempts that succeeded, labelled with the count over the day&#x27;s attempts. All time: 61 of 329 (19%).</desc>
+<style>.bg{fill:#fff}.ax{stroke:#8a8f98;stroke-width:1;fill:none}.gr{stroke:#e3e5e8;stroke-width:1}.tx{fill:#2b2f36;font:12px system-ui,sans-serif}.tt{fill:#2b2f36;font:600 14px system-ui,sans-serif}.sm{fill:#5b616b;font:11px system-ui,sans-serif}.ok{fill:#2e9e5b}.miss{fill:#2f6fdb}.bad{fill:#d64545}.cd{fill:#f5f6f8;stroke:#e3e5e8}.cv{fill:#2b2f36;font:26px Georgia,serif}.cs{fill:#2b2f36;font:16px Georgia,serif}.tl{stroke:#8a8f98;stroke-width:2;fill:none}.dt{fill:#2f6fdb}.b1{fill:#2f6fdb}.b2{fill:#d9822b}.b3{fill:#8a8f98}.ln{stroke:#d9822b;stroke-width:2;fill:none}.pt{fill:#2f6fdb;fill-opacity:.45}.ep{stroke:#8a8f98;stroke-dasharray:4 3}@media (prefers-color-scheme:dark){.bg{fill:#14171c}.ax{stroke:#7b818c}.gr{stroke:#2a2f37}.tx,.tt{fill:#e6e8eb}.sm{fill:#a2a8b2}.b1{fill:#6aa3ff}.b2{fill:#f0a35a}.ok{fill:#4cc38a}.miss{fill:#6aa3ff}.bad{fill:#ff6b6b}.cd{fill:#1d2128;stroke:#2a2f37}.cv,.cs{fill:#e6e8eb}.dt{fill:#6aa3ff}}</style>
+<rect class="bg" x="0" y="0" width="640" height="320"/>
+<text class="tt" x="20" y="26">The ball punt: success rate per test day</text>
+<line class="gr" x1="64" y1="264.0" x2="620" y2="264.0"/>
+<text class="sm" x="58" y="268.0" text-anchor="end">0%</text>
+<line class="gr" x1="64" y1="211.0" x2="620" y2="211.0"/>
+<text class="sm" x="58" y="215.0" text-anchor="end">15%</text>
+<line class="gr" x1="64" y1="158.0" x2="620" y2="158.0"/>
+<text class="sm" x="58" y="162.0" text-anchor="end">30%</text>
+<line class="gr" x1="64" y1="105.0" x2="620" y2="105.0"/>
+<text class="sm" x="58" y="109.0" text-anchor="end">45%</text>
+<line class="gr" x1="64" y1="52.0" x2="620" y2="52.0"/>
+<text class="sm" x="58" y="56.0" text-anchor="end">60%</text>
+<line class="ax" x1="64" y1="264" x2="620" y2="264"/><line class="ax" x1="64" y1="264" x2="64" y2="52"/>
+<text class="sm" x="16" y="158" transform="rotate(-90 16 158)" text-anchor="middle">attempts that succeeded</text>
+<polyline class="tl" points="79.4,264.0 110.3,167.6 141.2,179.2 172.1,234.6 203.0,87.3 233.9,195.6 264.8,264.0 295.7,205.1 326.6,228.7 357.4,188.3 388.3,222.4 419.2,231.9 450.1,210.7 481.0,146.2 511.9,158.0 542.8,216.9 573.7,217.9 604.6,193.3"/>
+<circle class="dt" cx="79.4" cy="264.0" r="4.5"/><text class="sm" x="79.4" y="256.0" text-anchor="middle">0/1</text>
+<circle class="dt" cx="110.3" cy="167.6" r="4.5"/><text class="sm" x="110.3" y="159.6" text-anchor="middle">9/33</text>
+<circle class="dt" cx="141.2" cy="179.2" r="4.5"/><text class="sm" x="141.2" y="171.2" text-anchor="middle">6/25</text>
+<circle class="dt" cx="172.1" cy="234.6" r="4.5"/><text class="sm" x="172.1" y="226.6" text-anchor="middle">2/24</text>
+<circle class="dt" cx="203.0" cy="87.3" r="4.5"/><text class="sm" x="203.0" y="79.3" text-anchor="middle">1/2</text>
+<circle class="dt" cx="233.9" cy="195.6" r="4.5"/><text class="sm" x="233.9" y="187.6" text-anchor="middle">6/31</text>
+<circle class="dt" cx="264.8" cy="264.0" r="4.5"/><text class="sm" x="264.8" y="256.0" text-anchor="middle">0/13</text>
+<circle class="dt" cx="295.7" cy="205.1" r="4.5"/><text class="sm" x="295.7" y="197.1" text-anchor="middle">1/6</text>
+<circle class="dt" cx="326.6" cy="228.7" r="4.5"/><text class="sm" x="326.6" y="220.7" text-anchor="middle">1/10</text>
+<circle class="dt" cx="357.4" cy="188.3" r="4.5"/><text class="sm" x="357.4" y="180.3" text-anchor="middle">3/14</text>
+<circle class="dt" cx="388.3" cy="222.4" r="4.5"/><text class="sm" x="388.3" y="214.4" text-anchor="middle">2/17</text>
+<circle class="dt" cx="419.2" cy="231.9" r="4.5"/><text class="sm" x="419.2" y="223.9" text-anchor="middle">1/11</text>
+<circle class="dt" cx="450.1" cy="210.7" r="4.5"/><text class="sm" x="450.1" y="202.7" text-anchor="middle">8/53</text>
+<circle class="dt" cx="481.0" cy="146.2" r="4.5"/><text class="sm" x="481.0" y="138.2" text-anchor="middle">12/36</text>
+<circle class="dt" cx="511.9" cy="158.0" r="4.5"/><text class="sm" x="511.9" y="150.0" text-anchor="middle">3/10</text>
+<circle class="dt" cx="542.8" cy="216.9" r="4.5"/><text class="sm" x="542.8" y="208.9" text-anchor="middle">2/15</text>
+<circle class="dt" cx="573.7" cy="217.9" r="4.5"/><text class="sm" x="573.7" y="209.9" text-anchor="middle">3/23</text>
+<circle class="dt" cx="604.6" cy="193.3" r="4.5"/><text class="sm" x="604.6" y="185.3" text-anchor="middle">1/5</text>
+<text class="sm" x="620" y="44" text-anchor="end">all time 19%</text>
+<line class="ep" x1="64" y1="198.5" x2="620" y2="198.5"/>
+<text class="sm" x="79.4" y="278" text-anchor="middle">Oct 31</text>
+<text class="sm" x="141.2" y="278" text-anchor="middle">Nov 2</text>
+<text class="sm" x="203.0" y="278" text-anchor="middle">Nov 4</text>
+<text class="sm" x="264.8" y="278" text-anchor="middle">Nov 6</text>
+<text class="sm" x="326.6" y="278" text-anchor="middle">Nov 8</text>
+<text class="sm" x="388.3" y="278" text-anchor="middle">Nov 10</text>
+<text class="sm" x="450.1" y="278" text-anchor="middle">Nov 15</text>
+<text class="sm" x="511.9" y="278" text-anchor="middle">Nov 17</text>
+<text class="sm" x="573.7" y="278" text-anchor="middle">Nov 19</text>
+<text class="sm" x="342" y="306" text-anchor="middle">test days, oldest to newest (dashed: the all-time rate)</text>
+</svg>

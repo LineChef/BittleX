@@ -5,7 +5,7 @@ kind: overview
 
 # The ball punt
 
-The ball punt is the first goal and the one with the most history. With the arm fitted, G2 finds a green treat ball on the floor, walks up to it, lines the claw up and punches it, then watches where it went. Each attempt is scored, and over many sessions he tunes how far he punches from, how he lines up and how he searches. How goals work in general is on the [Goals](README.md) page; starting and stopping a session is in [Goals: running them](../guides/goals.md).
+With the arm fitted, G2 finds a green treat ball on the floor, walks up to it, lines the claw up and punches it, then watches where it went. Each attempt is scored, and over many sessions he tunes how far he punches from, how he lines up and how he searches. How goals work in general is on the [Goals](README.md) page; starting and stopping a session is in [Goals: running them](../guides/goals.md).
 
 An attempt
 ----------
@@ -19,14 +19,14 @@ An attempt
 
 He says short cues as he goes ("searching", "target acquired", "punting") and "Got it." or "Missed." at the end.
 
-Every picture the camera takes during a session is kept on the Pi in the run's picture folder (`~/g2_runs/basket_run/pictures/<run>/`, files `a<attempt>_punt<n>.jpg` with a line each in `pictures.jsonl`), the same folder the basket goal uses, so the run report and the picture sync read both goals' pictures. The ball readings stay in the attempt's trace and match the pictures by time.
+Every picture of a session is kept on the Pi in `~/g2_runs/basket_run/pictures/<run>/` (files `a<attempt>_punt<n>.jpg`, one line each in `pictures.jsonl`), the folder the basket goal also uses.
 
 How it ends
 -----------
 
 The scorer gives each attempt an outcome code. The common ones:
 
-- punted: the ball moved at least 2 inches (a success).
+- hit: the ball moved at least 2 inches (a success).
 - never found: the ball was not seen in the search.
 - never reached: he saw it and could not get close enough.
 - align stuck: he could not get the claw lined up with it.
@@ -45,18 +45,14 @@ About thirty settings are in play, and he works on one at a time: how far he pun
 The charts
 ----------
 
-The charts are drawn from the goal journal (see [Goals](README.md) for how to read them).
+All time, from the goal journal (how to read them: [Goals](README.md)).
 
-![The ball punt: success by session](../assets/goals/ball_punt-success-by-session.svg)
+![The ball punt: all-time numbers](../assets/goals/ball_punt-summary.svg)
 
-![The ball punt: score of every attempt, with a running average](../assets/goals/ball_punt-score-per-attempt.svg)
+![The ball punt: attempts per test day, by outcome](../assets/goals/ball_punt-outcomes-by-day.svg)
+
+![The ball punt: success rate per test day](../assets/goals/ball_punt-rate-by-day.svg)
 
 ![The ball punt: how attempts ended](../assets/goals/ball_punt-outcomes.svg)
 
-![The ball punt: success by its main setting](../assets/goals/ball_punt-success-by-setting.svg)
-
-![The ball punt: time per attempt](../assets/goals/ball_punt-seconds-per-attempt.svg)
-
 ![The ball punt: how far each attempt got](../assets/goals/ball_punt-stage-pass-rates.svg)
-
-![The ball punt: success by the distance of the punt](../assets/goals/ball_punt-success-by-distance.svg)

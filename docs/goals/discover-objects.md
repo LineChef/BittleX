@@ -25,7 +25,7 @@ Scoring
 - Never found: no picture stop at all. A miss.
 - Fell: a failure. Stopped: the operator stopped it, and it is not counted.
 
-The old rule scored a roam by whether it added a new gallery candidate. That could never happen, because survey pictures wait for review before they reach the gallery, so every roam scored as finding nothing new. The scoring rule changed once this was seen, and the charts start a new line at that change.
+Roams scored under the first rule show as "nothing new": that rule counted only new gallery candidates, which survey pictures never become before review.
 
 What he learns
 --------------
@@ -35,14 +35,12 @@ He tunes how long a roam lasts, how often he looks for something new, how long h
 The charts
 ----------
 
-The charts are drawn from the goal journal (see [Goals](README.md) for how to read them). This goal has the fewest attempts of the four, most of them scored under the old rule, so read the charts as a record of what has happened rather than a trend.
+All time, from the goal journal (how to read them: [Goals](README.md)). This goal has the fewest attempts, most under the first scoring rule: a record, not a trend.
 
-![Identifying new objects: success by session](../assets/goals/discover_objects-success-by-session.svg)
+![Identifying new objects: all-time numbers](../assets/goals/discover_objects-summary.svg)
 
-![Identifying new objects: score of every attempt, with a running average](../assets/goals/discover_objects-score-per-attempt.svg)
+![Identifying new objects: roams per test day, by outcome](../assets/goals/discover_objects-outcomes-by-day.svg)
+
+![Identifying new objects: success rate per test day](../assets/goals/discover_objects-rate-by-day.svg)
 
 ![Identifying new objects: how roams ended](../assets/goals/discover_objects-outcomes.svg)
-
-![Identifying new objects: success by roam length](../assets/goals/discover_objects-success-by-setting.svg)
-
-![Identifying new objects: time per roam](../assets/goals/discover_objects-seconds-per-attempt.svg)
