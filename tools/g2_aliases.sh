@@ -620,8 +620,8 @@ g2ledger() {
 }
 # g2runpics [STAMP]  -- every picture one basket session took, on one page in the Mac's browser: copies the session's folder from the Pi (read-only, newest by default) to ~/g2_reports/run_pictures/ and captions each picture with its time and the tub and puck readings
 g2runpics() { (cd "$G2_ROOT" && "$_G2_PY" tools/g2_run_pictures.py "$@"); }
-# g2autopics  -- stays running and opens every picture of a basket session in the browser as each session ends (tools/g2_auto_pictures.sh); Ctrl-C stops it. Runs in a terminal or as a background task: a login agent needs Full Disk Access for /bin/bash because the repo is under Desktop (tools/g2_auto_pictures_agent.sh install)
-g2autopics() { bash "$G2_ROOT/tools/g2_auto_pictures.sh"; }
+# g2autopics [--next]  -- stays running and opens every picture of a basket session in the browser as each session ends (tools/g2_auto_pictures.sh); --next instead waits for the next picture G2 takes (a goal run or a drill), opens it with what the finders read and exits; Ctrl-C stops it. Runs in a terminal or as a background task: a login agent needs Full Disk Access for /bin/bash because the repo is under Desktop (tools/g2_auto_pictures_agent.sh install)
+g2autopics() { bash "$G2_ROOT/tools/g2_auto_pictures.sh" "$@"; }
 # g2throws add SCRIPT INCHES [--side IN] [--grip TEXT] [--grab good|marginal|bad] [--note TEXT] | g2throws summary  -- the throw tally on the Mac (~/.local/share/g2/throw_distances.csv, outside the repo): one row per throw with the distance and the sideways offset (inches right of the aim line, negative = left) you measure, and a summary per script and grip. Reads nothing from G2.
 g2throws() { (cd "$G2_ROOT" && "$_G2_PY" -m pi_pipeline.behavior.throw_tally "$@"); }
 # g2lastrun [N]  -- what the newest N (default 1) scripted, arm-skill or catapult runs on the Pi did, in one read-only look: the verdict, tilt, pack, and for a script whether the board took it (the K echo) or not; then what the Pi sent and the board did on its own (the quiet lines left out). Use it after any run, also one you started yourself.
@@ -918,6 +918,19 @@ g2standup() {
   g2stop voice || return 1
   ssh "$G2_PI" "cd ~/bittleX && pi_pipeline/.venv/bin/python -m pi_pipeline.behavior.transition_drill --variant baseline --stand-only --cycles ${1:-1}"
 }
+
+# g2standcheck [N] [--label TEXT]  -- the calibration stand check: `g2stop voice` (rests him; the voice service stays off for the session), then N (default 4) eased stand-ups from rest, each watched 10 s and laid down at two tilt readings in a row over 12 deg; prints held or sagged (when, which way) per stand and keeps the summary with the label in ~/g2_reports/stand_checks.jsonl. Hands near.
+g2standcheck() {
+  : "${G2_PI:?set G2_PI to user@host of the Pi}"
+  g2stop voice || return 1
+  local out; out="$(mktemp)"
+  ssh "$G2_PI" "cd ~/bittleX && PYTHONPATH=. pi_pipeline/.venv/bin/python -u -m pi_pipeline.behavior.stand_check $*" 2>&1 | grep --line-buffered -vE 'g2\.(link|noise)' | tee "$out"
+  mkdir -p "$HOME/g2_reports" && grep '^SUMMARY ' "$out" | sed 's/^SUMMARY //' >> "$HOME/g2_reports/stand_checks.jsonl"
+  rm -f "$out"
+}
+
+# g2funnel [--last N | --since "YYYY-MM-DD HH:MM"] [--split COMMIT|TIME]  -- how far the basket goal's circle searches get (circle, turn, arc, puck found, picked up, tub read again, lined up, threw, made), the median seconds to each stage and why the ones that stopped stopped; --split shows before and after a deploy. Read-only (tools/g2_goal_funnel.py).
+g2funnel() { (cd "$G2_ROOT" && python3 tools/g2_goal_funnel.py "$@"); }
 
 # g2backtry [--variant F|L|R|F+L|F+R] [--share S] [--seconds N] [--times N | --sequence F+L:0.3,F+L:0.5,... [--sizes 0.6,1.2,2.4]]  -- try a back-up BY EYE (G2 at rest, hands near, a clear two feet behind him): `g2stop voice` first, one eased stand-up, N back-ups (default 3 of 1.0 s) with the variant (F = the plain back-up, which turns him left by 3 to 20 degrees; L / R the firmware's turning back gaits; F+L / F+R the plain back-up then S of the time on the turning gait, default 0.3), the board's yaw printed for each, then rest. `--sequence` runs several tries one after another, each its own stand-up, a back-up at every `--sizes` length (small, medium, long) and rest with a 10 s pause, so they can be told apart; the variant S is the straightening mix every back-up now plays (G2_BACK_STRAIGHT=0 turns that off). You say how straight it went and the next try changes the share. The voice service starts again at the end.
 g2backtry() {

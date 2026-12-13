@@ -3,6 +3,9 @@
 # on each "== END" line of a basket goal it runs tools/g2_run_pictures.py (copies the session's picture folder, builds the page, opens it). Read-only on the Pi.
 # A session that took no new pictures opens nothing. Run by the launchd agent (tools/g2_auto_pictures_agent.sh install); run it by hand to test:
 #   bash tools/g2_auto_pictures.sh
+# --next: wait for the next picture G2 takes (any goal run or drill: they all save under the basket run picture folder), open it with what the
+#   finders read on it, and exit; --wait-min N gives up after N minutes (default 15).
+#   bash tools/g2_auto_pictures.sh --next
 set -uo pipefail
 ROOT="$(cd "$(dirname "${BASH_SOURCE[0]}")/.." && pwd)"
 if [ -z "${G2_PI:-}" ]; then
@@ -16,6 +19,30 @@ STATE="$HOME/g2_reports/run_pictures/.last_auto"
 SSH=(ssh -o ConnectTimeout=8 -o BatchMode=yes -o ServerAliveInterval=15 -o ServerAliveCountMax=3 "$G2_PI")
 PY="$ROOT/pi_pipeline/.venv/bin/python"; [ -x "$PY" ] || PY=python3
 mkdir -p "$(dirname "$STATE")"
+
+if [ "${1:-}" = "--next" ]; then
+  limit=15; [ "${2:-}" = "--wait-min" ] && limit="${3:-15}"
+  base="$("${SSH[@]}" "cd $PICS 2>/dev/null && ls -t | head -1 | while read d; do echo \"\$d \$(ls \$d/*.jpg 2>/dev/null | wc -l)\"; done" 2>/dev/null)"
+  [ -n "$base" ] || base="none 0"
+  echo "$(date '+%I:%M:%S %p') next picture: waiting (up to $limit min) for the next picture after ${base% *} (${base#* } pictures)"
+  end=$(( $(date +%s) + limit * 60 ))
+  while [ "$(date +%s)" -lt "$end" ]; do
+    now="$("${SSH[@]}" "cd $PICS 2>/dev/null && ls -t | head -1 | while read d; do echo \"\$d \$(ls \$d/*.jpg 2>/dev/null | wc -l)\"; done" 2>/dev/null)"
+    if [ -n "$now" ] && [ "$now" != "$base" ] && [ "${now#* }" != "0" ]; then
+      sleep 1                                   # the picture's own log line is written just after the file
+      stamp="${now% *}"; out="$HOME/g2_reports/run_pictures/next"; mkdir -p "$out"
+      f="$("${SSH[@]}" "ls -t $PICS/$stamp/*.jpg | head -1" 2>/dev/null | tr -d '[:space:]')"
+      name="$(basename "$f")"
+      scp -q -o ConnectTimeout=8 -o BatchMode=yes "$G2_PI:$f" "$out/${stamp}_$name" || { echo "could not copy $name"; exit 1; }
+      "${SSH[@]}" "grep -F '\"$name\"' $PICS/$stamp/pictures.jsonl | tail -1" 2>/dev/null | (cd "$ROOT/tools" && "$PY" -c 'import json, sys; from g2_run_pictures import _caption; line = sys.stdin.read().strip(); print("  " + (_caption(json.loads(line)) if line else "(no log line for it yet)"))' 2>/dev/null)
+      open "$out/${stamp}_$name"
+      echo "$(date '+%I:%M:%S %p') next picture: opened $stamp/$name"
+      exit 0
+    fi
+    sleep 2
+  done
+  echo "$(date '+%I:%M:%S %p') next picture: none in $limit min"; exit 2
+fi
 
 newest() { "${SSH[@]}" "ls -t $PICS 2>/dev/null | head -1" 2>/dev/null | tr -d '[:space:]'; }
 log() { echo "$(date '+%I:%M:%S %p') auto-pictures: $*"; }

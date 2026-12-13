@@ -40,6 +40,9 @@ Most used
 - `g2verdict held`: your verdict on the last pick-up or throw (beside, pushed, make, miss)
 - `g2ledger`: basket moves, pick-ups, verdicts and G2's make/miss agreement
 - `g2runpics`: every picture of a basket session on one page, opened in the browser
+- `g2autopics --next`: wait for the next picture G2 takes and open it with its readings
+- `g2funnel`: how far basket circle searches get and why they stop (`--split COMMIT`)
+- `g2standcheck 4 --label TEXT`: four watched stand-ups after a leg calibration
 - `g2basketrun --pick-test --placed 1`: one pick-up reach trial, the puck placed by hand
 - `g2basketrun --step-cal --turns-only`: measure the small turns, the puck 15 in ahead
 - `g2basketrun --step-cal --back-only`: which back-up gait goes straight back, the puck 15 in ahead
@@ -351,6 +354,7 @@ Every command on this page (generated; `python tools/gen_cheatsheet_index.py` re
 - `g2attend`: [Most used](#most-used)
 - `g2audio`: [Voice and mic](#voice-and-mic)
 - `g2auto`: [Camera model](#camera-model)
+- `g2autopics`: [Most used](#most-used)
 - `g2back`: [Setup](#setup)
 - `g2backtry`: [Most used](#most-used)
 - `g2ball`: [Most used](#most-used), [Ball goal and punts](#ball-goal-and-punts)
@@ -388,6 +392,7 @@ Every command on this page (generated; `python tools/gen_cheatsheet_index.py` re
 - `g2floor`: [Most used](#most-used), [Walk tests](#walk-tests)
 - `g2focus`: [Most used](#most-used)
 - `g2followcal`: [Most used](#most-used)
+- `g2funnel`: [Most used](#most-used)
 - `g2goal`: [Ball goal and punts](#ball-goal-and-punts)
 - `g2groom`: [Data and review](#data-and-review)
 - `g2help`: [Setup](#setup)
@@ -431,6 +436,7 @@ Every command on this page (generated; `python tools/gen_cheatsheet_index.py` re
 - `g2serial`: [Bring-up and hardware](#bring-up-and-hardware)
 - `g2shutdown`: [Stop and safety](#stop-and-safety)
 - `g2ssh`: [Most used](#most-used), [Setup](#setup)
+- `g2standcheck`: [Most used](#most-used)
 - `g2standup`: [Most used](#most-used)
 - `g2stepcal`: [Most used](#most-used)
 - `g2stop`: [Most used](#most-used), [Stop and safety](#stop-and-safety)
