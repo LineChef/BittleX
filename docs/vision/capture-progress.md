@@ -1,14 +1,14 @@
 # Multi-class detection model — capture progress + library
 
-First multi-class model: **5 classes — `<you>`, `<spouse>`, `dog`, `cat`,
+First multi-class model: **5 classes — `<person-a>`, `<person-b>`, `dog`, `cat`,
 `ledge`** (`ledge` last, after the camera is mounted on G2). The two
-person-classes are **individual recognition** — box your pictures as one label,
-your spouse's as another, so the model tells you apart. `dog`/`cat` are the
+person-classes are individual recognition: each person's pictures get their own
+label, so the model tells the two apart. `dog`/`cat` are the
 species. `ledge` is your specific desk edge(s).
 
-> Privacy: the two person-class names are family identifiers → they live
+> Privacy: the two person-class names are personal → they live
 > only in the gitignored `.env` (`VISION_LABELS`, `G2_BONDS`) and the
-> Desktop library. This doc uses `<you>` / `<spouse>` as placeholders; the
+> Desktop library. This doc uses `<person-a>` / `<person-b>` as placeholders; the
 > commands take the real names as arguments.
 
 The point of the workflow below is a **persistent library**: every retrain just
@@ -20,7 +20,7 @@ constraint), `capture-session-checklist.md` (per-session routine).
 
 ## ✅ 2026-09-09 — SOLVED: `ultralytics==8.2.8`, exported locally on Apple Silicon
 
-A 3-class (`<you>`/`dog`/`cat`) YOLOv8n now decodes on the device — clean single
+A 3-class (`<person-a>`/`dog`/`cat`) YOLOv8n now decodes on the device — clean single
 boxes, quiet on an empty scene, mAP@50 0.907. The fix was the frozen-firmware
 toolchain match below **plus** running `yolo export format=tflite int8` on
 **arm64 Python 3.9** (Colab's py3.13 can train 8.2.8 but can't export it —
@@ -31,7 +31,7 @@ is now a permanent last step of every build.
 
 Known limitation of this first model: detects only up close, and the box is
 frozen near the training-average position — under-calibrated INT8 (100 calib
-images; recipe wants 300+) and a thin/close-framed `<you>` set. Fix = a `<you>`
+images; recipe wants 300+) and a thin/close-framed `<person-a>` set. Fix = a `<person-a>`
 capture pass for distance + position variety, then re-export.
 
 ### How it got here (the diagnosis)
@@ -61,14 +61,14 @@ of problem; gives centroids not boxes) — not needed.
 Still correct regardless of toolchain: `*_int8_vela.tflite` format, WE2 vela
 config (`ethos-u55-64`, `const_mem_area=Axi1`, `arena/cache=Axi0`), 192×192
 square input ≤240, model ≤2 MB. SenseCraft "Object" list = class-id order
-`0:<you> 1:dog 2:cat`; each chip needs **Add Object → type → Add Object again**.
+`0:<person-a> 1:dog 2:cat`; each chip needs **Add Object → type → Add Object again**.
 SenseCraft "Send" needs a live token — if the console logs
 `[FleetEvents WS] global skip connect: no token`, hard-reload after sign-in.
 Or skip SenseCraft: local serial flash with `python-sscma`
 (`sscma.cli flasher m.tflite 0x400000` + `AT+INFO="<b64 json>"`).
 
 **Data was re-labelled** (`tools/autobox_coco.py` — dog/cat had no boxes,
-training used whole-frame fallback → position-prior overfit): `<you>` 230,
+training used whole-frame fallback → position-prior overfit): `<person-a>` 230,
 `cat` 218, `dog` 127 (dog session motion-blurred, wants a recapture).
 `tools/vision_diag.py <port>` judges a flashed model headless (flags "PLANTED"
 box locations = overfit/garbage).
@@ -80,7 +80,7 @@ SenseCraft **web** training is single-class only — no multi-class web path.
 
 ## Diagnostic logging pass — do this BEFORE the next capture round
 
-The working model detects all 3 classes but: `<you>` up close only, box frozen
+The working model detects all 3 classes but: `<person-a>` up close only, box frozen
 near the training-average position; `cat` lost to `dog` once at a rear/ambiguous
 angle. Rather than just capturing *more*, log structured sessions against known
 ground truth first, so the next capture pass targets the actual gaps.
@@ -89,8 +89,8 @@ How: `python tools/vision_diag.py <port> --secs 60` per session (it parses
 the Device Logger stream headless: score-floor + NMS + top-K, flags "PLANTED"
 box locations). Narrate or script the ground truth; fill the table after.
 
-- `<you>` distance sweep: what to do: walk 3ft → 6ft → 10ft → back, slowly, centre of frame; reading to record: score at each distance; the distance where it drops below ~50 or stops firing
-- `<you>` position sweep: what to do: stand left / centre / right / half-out-of-frame at ~5ft; reading to record: does the box track, or stay frozen? score per position
+- `<person-a>` distance sweep: what to do: walk 3ft → 6ft → 10ft → back, slowly, centre of frame; reading to record: score at each distance; the distance where it drops below ~50 or stops firing
+- `<person-a>` position sweep: what to do: stand left / centre / right / half-out-of-frame at ~5ft; reading to record: does the box track, or stay frozen? score per position
 - `cat` pose sweep: what to do: facing toward / away / curled / low light, mid-distance; reading to record: score; every frame the class flips to `dog` (note the pose)
 - `dog` pose sweep: what to do: same poses; reading to record: score; flips to `cat`; false-negatives (no box on a clearly-visible dog)
 - empty room: what to do: 60s, nobody/no pet in frame; reading to record: any box at all = a false positive → that scene becomes a negative
@@ -98,7 +98,7 @@ box locations). Narrate or script the ground truth; fill the table after.
 
 **Shot list (fill from the readings above):**
 
-- `<you>`: weak condition found: _(e.g. "no detect past 6ft")_; capture target: _(e.g. "40 frames at 6–12ft, walking")_
+- `<person-a>`: weak condition found: _(e.g. "no detect past 6ft")_; capture target: _(e.g. "40 frames at 6–12ft, walking")_
 - `cat`: weak condition found: _(e.g. "rear-view flips to dog")_
 - `dog`: 
 
@@ -119,8 +119,8 @@ any flat folder of jpgs as `<calib_dir>`.
   ...
 
 ~/Desktop/G2Memory/g2_vision_library/         KEEP — only curated, labelled, upload-ready
-  <you>/    <you>_0001.jpg <you>_0001.txt ...
-  <spouse>/ ...
+  <person-a>/    <person-a>_0001.jpg <person-a>_0001.txt ...
+  <person-b>/ ...
   dog/      dog_0001.jpg ...
   cat/      ...
   ledge/    ...
@@ -139,10 +139,10 @@ library is the asset — back it up.
 **2026-09-14 — target raised to 150/class, with a mandatory distance mix.**
 The flat ~120 target below was validated for *general* recognition (see
 "Result: ~120 images per class"), but a distance diagnostic on the deployed
-`<you>` model (`tools/vision_diag.py`) found it detects **only at close range**
+`<person-a>` model (`tools/vision_diag.py`) found it detects **only at close range**
 — every kept detection had a box filling 67–90% of the frame, with 14+ second
 gaps of zero raw detections during the mid/far part of a sweep. Checking the
-actual training labels explained why: of 230 `<you>` images, **0% were "far"
+actual training labels explained why: of 230 `<person-a>` images, **0% were "far"
 and 0.9% were "mid"** — 99% were close/very-close. Raw *count* was never the
 problem (230 already exceeds 120); *composition* was. `dog`/`cat` show the
 same pattern, just less extreme (their natural burst-capture style produced
@@ -168,7 +168,7 @@ python tools/optimize_library.py ~/Desktop/G2Memory/g2_vision_library --report
 # materialize a quality-ranked, deduped, composition-capped 150-image subset
 # per class, ready for combine_for_upload.py -- within each distance bucket
 # it keeps the sharpest/best-exposed survivors after dedup, not just any N
-python tools/optimize_library.py ~/Desktop/G2Memory/g2_vision_library --classes <you>,dog,cat \
+python tools/optimize_library.py ~/Desktop/G2Memory/g2_vision_library --classes <person-a>,dog,cat \
     --target 150 --out ~/Desktop/G2Memory/g2_vision_library/upload_optimized
 ```
 
@@ -183,22 +183,22 @@ near-duplicates of the close-up shots that already dominate):
 
 ```bash
 python tools/check_library_overlap.py <session_dir>/curated --library ~/Desktop/G2Memory/g2_vision_library \
-    --class <you>            # add --remove to drop flagged near-dupes before promoting
+    --class <person-a>            # add --remove to drop flagged near-dupes before promoting
 ```
 
 **Keep class counts roughly in step.** When one class gets a targeted top-up
-(e.g. `<you>` getting a far/mid pass), plan a matching pass for the others in
+(e.g. `<person-a>` getting a far/mid pass), plan a matching pass for the others in
 the same round rather than letting one class's total pull far ahead — a
 severely imbalanced class distribution biases the shared multi-class model.
 This is a process habit, not a retroactive fix: don't prune a class that's
 already ahead, just don't let the gap widen further without a reason.
 
-- 0: class: `<you>`; target: 150 (see mix above); difficulty: fine-grained (individual recognition); pre-label base: Person Detection → auto boxes; notes: close/mid/far, stand/crouch/walk; 2–3 rooms, varied light; different clothes/hair across sessions so it keys on *you*, not an outfit. The **calibration class**. Confirmed (see below)
-- 1: class: `<spouse>`; target: 150 (see mix above); difficulty: fine-grained; pre-label base: Person Detection → auto boxes; notes: same routine, separate sessions. Not started as of 2026-09-14 (0 images) — capture from scratch targeting the mix above from session 1, rather than discovering the same close-up-only gap later.
+- 0: class: `<person-a>`; target: 150 (see mix above); difficulty: fine-grained (individual recognition); pre-label base: Person Detection → auto boxes; notes: close/mid/far, stand/crouch/walk; 2–3 rooms, varied light; different clothes/hair across sessions so it keys on *you*, not an outfit. The **calibration class**. Confirmed (see below)
+- 1: class: `<person-b>`; target: 150 (see mix above); difficulty: fine-grained; pre-label base: Person Detection → auto boxes; notes: same routine, separate sessions. Not started as of 2026-09-14 (0 images) — capture from scratch targeting the mix above from session 1, rather than discovering the same close-up-only gap later.
 - 2: class: `dog`; target: 150 (see mix above); difficulty: coarse, poor cooperation; pre-label base: COCO-80 model → boxes on frames it catches; hand-label rest; notes: burst-capture during normal activity, many short sessions, low yield each. As of 2026-09-14, 123 of 250 library files have no label at all (hand-labeling was never finished) — resolve that before counting toward the target.
 - 3: class: `cat`; target: 150 (see mix above); difficulty: coarse, poor cooperation; pre-label base: COCO-80 model → boxes; hand-label rest; notes: same.
 - 4: class: `ledge`; target: ~200–250; difficulty: fine-grained; pre-label base: none — hand-box every frame (Roboflow faster for bulk); notes: **your specific edges**, every approach angle, 15–40 cm out, lamp on/off, clear vs. cluttered
-- —: class: negatives; target: ~40–50; difficulty: —; pre-label base: —; notes: empty floor, plain walls, non-target edges (rug borders, grout) so `ledge` doesn't fire on any line; other people / portraits / coat racks so `<you>`/`<spouse>` don't fire on strangers.
+- —: class: negatives; target: ~40–50; difficulty: —; pre-label base: —; notes: empty floor, plain walls, non-target edges (rug borders, grout) so `ledge` doesn't fire on any line; other people / portraits / coat racks so `<person-a>`/`<person-b>` don't fire on strangers.
 
 - 0: close/mid/far, stand/crouch/walk; 2–3 rooms, varied light; different clothes/hair across sessions so it keys on *you*, not an outfit. The **calibration class**. Confirmed 2026-09-14: the standard pose set's "far (~5–6 ft)" pose still produced close/vclose-bucket boxes — genuinely far shots need more distance than that pose implies; verify with the bucket math above, not by eye.
 - 4: **Do this after the G2 mount** — most POV-sensitive class. Apply the same distance-mix discipline once capture starts; "approach angle" variety maps to the same far→close spectrum.
@@ -239,10 +239,10 @@ Capture is still manual — everything after it isn't. `g2cam` starts the live
 preview and tells you the exact follow-up when you stop it:
 
 ```bash
-g2cam <you> 1              # capture: live preview at localhost:8080, pose set
+g2cam <person-a> 1              # capture: live preview at localhost:8080, pose set
                             # per capture-checklist.md, "Start capturing" per pose
 g2cam-stop
-g2auto <you>                # curate -> dedup-against-library -> promote ->
+g2auto <person-a>                # curate -> dedup-against-library -> promote ->
                              # rebuild the 150/class optimized upload set
 #   -> ~/Desktop/G2Memory/g2_vision_library/upload_optimized/upload/  -- import into SenseCraft
 ```
@@ -271,7 +271,7 @@ import it into SenseCraft, and train there as before (walkthrough §6).
 
 ```bash
 source pi_pipeline/.venv/bin/activate
-CLASS=<you>; K=1                           # <-- the class name + session number
+CLASS=<person-a>; K=1                           # <-- the class name + session number
 RAW=~/Desktop/G2Memory/g2_capture_raw/$CLASS/session_$K
 LIB=~/Desktop/G2Memory/g2_vision_library
 
@@ -305,15 +305,15 @@ list in a fixed order, that's your class-id order and your `VISION_LABELS`**:
 
 ```bash
 python tools/combine_for_upload.py ~/Desktop/G2Memory/g2_vision_library \
-    --classes <you>,<spouse>,dog,cat,ledge
+    --classes <person-a>,<person-b>,dog,cat,ledge
 #   -> ~/Desktop/G2Memory/g2_vision_library/upload/   — import THIS into a SenseCraft
 #      multi-class Object Detection project (walkthrough §6)
 ```
 
 `.env` on deploy (real names here — this file is gitignored):
 ```
-VISION_LABELS=<you>,<spouse>,dog,cat,ledge      # same order as --classes
-G2_BONDS=<you>:1.0:affectionate, <spouse>:1.0:affectionate, dog:0.7:playful, cat:0.6:curious
+VISION_LABELS=<person-a>,<person-b>,dog,cat,ledge      # same order as --classes
+G2_BONDS=<person-a>:1.0:affectionate, <person-b>:1.0:affectionate, dog:0.7:playful, cat:0.6:curious
 G2_FEATURES="+vision"
 ```
 
@@ -323,12 +323,12 @@ G2_FEATURES="+vision"
 
 Read the counts off `~/Desktop/G2Memory/g2_vision_library/_MANIFEST.md` after each promote.
 
-- 2026-09-09: class: `<you>`; session: 1–3; promoted pos: 238; promoted neg: 10; library total (class): 238; notes: re-curated from the earlier single-class face set
+- 2026-09-09: class: `<person-a>`; session: 1–3; promoted pos: 238; promoted neg: 10; library total (class): 238; notes: re-curated from the earlier single-class face set
 - 2026-09-09: class: `dog`; session: 1; promoted pos: 120; promoted neg: —; library total (class): 120; notes: daylight session, subject-prominence `--limit 120`
 - 2026-09-09: class: `cat`; session: 1; promoted pos: 120; promoted neg: —; library total (class): 120; notes: same
-- 2026-09-09: class: —; session: —; promoted pos: —; promoted neg: —; library total (class): —; notes: Built `custom_data.zip` (`<you>`/dog/cat, YOLO fmt) → trained YOLOv8n in `g2_yolov8_3class.ipynb` (mAP@50 **0.995**) → vela → flashed. **Dead on device** (thought Swift-YOLO required — wrong; see below).
-- 2026-09-09: class: —; session: —; promoted pos: —; promoted neg: —; library total (class): —; notes: Re-labelled dog/cat with `autobox_coco.py` (`<you>` 230, cat 218, dog 127), rebuilt `custom_data_yolo_v3.zip` (nc:3, 224px), retrained YOLOv8n (mAP@50 **0.907**)
-- 2026-09-14: class: `<you>`; session: —; promoted pos: —; promoted neg: —; library total (class): 238 (230 labeled); notes: **Distance diagnostic** (`tools/vision_diag.py`, 60 s sweep): detector fires *only* at close range — every kept box had `sz` (box-side fraction of frame) (see below)
+- 2026-09-09: class: —; session: —; promoted pos: —; promoted neg: —; library total (class): —; notes: Built `custom_data.zip` (`<person-a>`/dog/cat, YOLO fmt) → trained YOLOv8n in `g2_yolov8_3class.ipynb` (mAP@50 **0.995**) → vela → flashed. **Dead on device** (thought Swift-YOLO required — wrong; see below).
+- 2026-09-09: class: —; session: —; promoted pos: —; promoted neg: —; library total (class): —; notes: Re-labelled dog/cat with `autobox_coco.py` (`<person-a>` 230, cat 218, dog 127), rebuilt `custom_data_yolo_v3.zip` (nc:3, 224px), retrained YOLOv8n (mAP@50 **0.907**)
+- 2026-09-14: class: `<person-a>`; session: —; promoted pos: —; promoted neg: —; library total (class): 238 (230 labeled); notes: **Distance diagnostic** (`tools/vision_diag.py`, 60 s sweep): detector fires *only* at close range — every kept box had `sz` (box-side fraction of frame) (see below)
 - 2026-09-14: class: —; session: —; promoted pos: —; promoted neg: —; library total (class): —; notes: **Decisions:** (1) target raised **120 → 150/class**, now with a mandatory distance-bucket mix (far 20% / mid 30% / close 30% / (see below)
 - 2026-09-14: class: —; session: —; promoted pos: —; promoted neg: —; library total (class): —; notes: **New tooling**, both reusing `curate_captures.py`'s tested hash/quality functions rather than reimplementing
 
@@ -337,16 +337,16 @@ Read the counts off `~/Desktop/G2Memory/g2_vision_library/_MANIFEST.md` after ea
 
   First two attempts came back with near-zero detections at any range; root cause was the camera module's physical **orientation**, not the model — re-checked with `python tools/camera_preview.py --info` (confirms port + loaded model without holding the port) and by eye once the module was rotated correctly.
 
-  Checked *why* against the training labels: of 230 `<you>` images, **0% far (sz<0.30), 0.9% mid (0.30–0.50)** — 99% close/very-close. Count was never the issue (230 already exceeds the old 120 target); composition was. `dog`/`cat` show the same skew, less extreme (17–20% mid, but far is still only 0.5–4.7%).
-- 2026-09-14: **Decisions:** (1) target raised **120 → 150/class**, now with a mandatory distance-bucket mix (far 20% / mid 30% / close 30% / vclose 20% — see "Per-class targets" above) instead of a flat count, so this doesn't silently recur for `<spouse>`/`ledge`.
+  Checked *why* against the training labels: of 230 `<person-a>` images, **0% far (sz<0.30), 0.9% mid (0.30–0.50)** — 99% close/very-close. Count was never the issue (230 already exceeds the old 120 target); composition was. `dog`/`cat` show the same skew, less extreme (17–20% mid, but far is still only 0.5–4.7%).
+- 2026-09-14: **Decisions:** (1) target raised **120 → 150/class**, now with a mandatory distance-bucket mix (far 20% / mid 30% / close 30% / vclose 20% — see "Per-class targets" above) instead of a flat count, so this doesn't silently recur for `<person-b>`/`ledge`.
 
   (2) Keep class counts roughly in step going forward — a top-up for one class should be matched for the others in the same round, but nothing gets pruned from a class that's already ahead.
 
-  (3) `<you>` gets an incremental **+40 images (20 far @ 8–12 ft, 20 mid @ 4–6 ft)** as a first step, added to the 230 (not replacing) — re-run the diagnostic after retraining/redeploying to check whether 40 closed the gap before capturing more.
+  (3) `<person-a>` gets an incremental **+40 images (20 far @ 8–12 ft, 20 mid @ 4–6 ft)** as a first step, added to the 230 (not replacing) — re-run the diagnostic after retraining/redeploying to check whether 40 closed the gap before capturing more.
 - 2026-09-14: `tools/optimize_library.py` — analyzes (`--report`) or materializes (`--out`) a quality-ranked (sharpness + exposure), deduped, distance-composition-capped subset per class against the 150 target; rerunnable any time the library grows, never touches the library itself. `tools/check_library_overlap.py` — before promoting a new session, flags (`--remove` to delete) any curated image that's a near-duplicate of one already promoted for that class, across *all* prior sessions, not just the current one.
 
 
-**Calibration checkpoint (`<you>`).** Runs as a **single-class** model (only one
+**Calibration checkpoint (`<person-a>`).** Runs as a **single-class** model (only one
 person captured so far). Subsets pre-built (jpg only — `--images-only`, so
 SenseCraft auto-label isn't cluttered):
 `~/Desktop/G2Memory/g2_vision_library/upload_{40,80,120,160,all}` — N person images +
@@ -381,7 +381,7 @@ up doesn't beat by ≥ 5 pts detection or ≥ 8 pts floor. If even `upload_all`
 
 40 → 0/462, 80 → 1/384, **120 → 461/461**. The curve is a cliff, not a ramp —
 near-nothing until ~100, then it snaps to reliable. Budget **~120 (round to
-120–130 for margin)** per class for `<you>`, `<spouse>`, and as the starting
+120–130 for margin)** per class for `<person-a>`, `<person-b>`, and as the starting
 target for `dog` / `cat`. `ledge` still gets more (~200–250) — it's the
 hardest-to-generalise class.
 Auto-label attrition ran ~10–15% (120 uploaded → ~118 trained), so capture

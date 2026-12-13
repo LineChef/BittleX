@@ -179,10 +179,10 @@ If `g2armskill pickF` still does not play in full after the link's silence fix, 
 - If `plain` plays and the others cut it, the cause is confirmed. If `plain` does not play, the stand-up path or the board is the next place to look.
 - Logged in `~/g2_runs/pick_bisect/` with the body trace and the typed result.
 
-Test plan for the next hardware session
----------------------------------------
+Testing a new arm skill
+-----------------------
 
-Run after the attentive-bout check, one skill per run, with a person's go before each.
+One skill per run, with a person's go before each.
 
 1. Preconditions: the arm fitted, the BiBoard powered on and answering "Bittle X+Arm" (the test refuses and sends nothing when no IMU frames arrive), the claw calibrated, the pack above the 30% gate, G2 on his feet on hardwood, hands near, nothing in the claw, a soft surface in front, a quiet room.
 2. Order, mildest first: `launch`, `toss`, `tossF`, `hunt`, `showOff`, then `tossL` and `tossR` once each to confirm they play the same motion as `toss`.

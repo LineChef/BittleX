@@ -116,13 +116,11 @@ What it means for the project
 - A more robust recovery (IMU flip detection plus a dedicated recovery behavior) remains a possible stretch goal. If it is attempted, test the stock `rc` and `rl` first on the fall types the walking policy produces, and re-author keyframes only if they are unreliable.
 - Never put G2 on his back as a test: the Pi and the BiBoard are exposed ([`../guides/operating-g2.md`](../guides/operating-g2.md)).
 
-History of this page
---------------------
+Background
+----------
 
-- Early research: the stock self-right was believed to be narrow: disabled for fast gaits, and one community project reported it does not self-right from a supine fall.
 - Simulation (Run 6): an RL policy that drives only the 8 walking joints did not learn to right the robot from a full tip-over (0% recovered). That is a simulation result: episodes ended at about 74° of tilt, below the firmware's 85° flip line, so the policy never saw the flipped state, and the scripted keyframes were not available as an action.
 - Correction: a real Bittle X was observed flipping itself back over from its back, so the earlier framing was a simulation gap, not a physical limit.
-- Confirmation on G2: done on the project's own unit, as above.
 - Literature: most learned fall-recovery work is on robots with hip abduction (a roll joint), which Bittle lacks, so the self-righting half does not transfer. What does transfer is treating recovery as a separate skill with a switch, trained against harsh disturbances.
 
 Sources

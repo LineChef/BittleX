@@ -693,7 +693,7 @@ ahead of [B15].
 
 ### B20 — Generic "objects" recognition: a 6th detector class, or a separate Pi-side layer  — PARTIALLY BUILT 2026-09-14 (behind `features.object_gallery`; localizer + embedding model still hardware-gated)
 Design session 2026-09-10. G2 currently only recognizes 5 trained classes
-(household member / spouse / dog / cat / ledge) and isn't expected to grow much
+(two people / dog / cat / ledge) and isn't expected to grow much
 past that for a while — so any behaviour that needs to notice *arbitrary*
 objects (clutter on the desk, an unfamiliar item) needs a different approach
 than "train another named class per object."

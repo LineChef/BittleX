@@ -361,7 +361,7 @@ object**.
 ### The working recipe: `ultralytics==8.2.8`, exported locally on Apple Silicon
 
 **This produced the first model the device actually decodes.**
-3-class (`<you>`, `dog`, `cat`), YOLOv8n @ 192px, mAP@50 0.907 (`<you>` 0.995,
+3-class (`<person-a>`, `dog`, `cat`), YOLOv8n @ 192px, mAP@50 0.907 (`<person-a>` 0.995,
 `dog` 0.867, `cat` 0.859). On device: one box per real object, quiet on an empty
 scene, `postprocess: 1ms`. All three classes detect.
 
@@ -385,11 +385,11 @@ notebook or a scratch dir any more.
 - 2: step: **Curate** — dedup, contact sheet, writes YOLO `.txt` from the capture-time detector.; command: `curate_captures.py … --class-id N` (aliases `g2neg` for empty rooms)
 - 3: step: **Promote** the good frames into the library.; command: `g2promote <class> <session>`
 - 4: step: **Auto-box** any class whose captures had no boxes (pets), using a COCO YOLOv8.; command: `python tools/autobox_coco.py ~/Desktop/G2Memory/g2_vision_library/<class> --coco-class {person,dog,cat} --weights yolov8m.pt --imgsz 800 --overwrite`
-- 5: step: **Combine** the library → one flat folder, class-ids rewritten from `--classes` order.; command: `python tools/combine_for_upload.py ~/Desktop/G2Memory/g2_vision_library --classes <you>,dog,cat --out ~/Desktop/G2Memory/g2_vision_library/upload_vN`
-- 6: step: **Split + resize + zip** → the dataset the notebook eats.; command: `python tools/gv2/split_yolo_dataset.py ~/Desktop/G2Memory/g2_vision_library/upload_vN --classes <you>,dog,cat --imgsz 224 --out ~/Desktop/G2Memory/g2_vision_library/custom_data_yolo_vN.zip`
+- 5: step: **Combine** the library → one flat folder, class-ids rewritten from `--classes` order.; command: `python tools/combine_for_upload.py ~/Desktop/G2Memory/g2_vision_library --classes <person-a>,dog,cat --out ~/Desktop/G2Memory/g2_vision_library/upload_vN`
+- 6: step: **Split + resize + zip** → the dataset the notebook eats.; command: `python tools/gv2/split_yolo_dataset.py ~/Desktop/G2Memory/g2_vision_library/upload_vN --classes <person-a>,dog,cat --imgsz 224 --out ~/Desktop/G2Memory/g2_vision_library/custom_data_yolo_vN.zip`
 - 7: step: **Train** on Colab — `g2_yolov8_828_3class.ipynb`, T4 GPU, upload the zip from step 6, run top-to-bottom, download `best.pt`.; command: notebook: `yolo train detect model=yolov8n.pt data=/content/ds/data.yaml imgsz=192 epochs=100`
 - 8: step: **Build a calibration set** — 300+ varied jpgs. Reuse `upload_vN` or a wider pull; a flat folder of `.jpg` is all the script needs.; command: (a folder path)
-- 9: step: **Export + vela locally** — makes the arm64 venv, patches onnx2tf, exports INT8 tflite, vela → 100% NPU.; command: `tools/gv2/export_yolov8_gv2.sh best.pt <calib_dir> 3 <you>,dog,cat`
+- 9: step: **Export + vela locally** — makes the arm64 venv, patches onnx2tf, exports INT8 tflite, vela → 100% NPU.; command: `tools/gv2/export_yolov8_gv2.sh best.pt <calib_dir> 3 <person-a>,dog,cat`
 - 10: step: **Flash** — SenseCraft → device page → **Upload Model** → pick `gv2_out/best_full_integer_quant_vela.tflite`, add class names as Objects (**Add Object → type → (see below)
 - 11: step: **Verify** on device: quiet on empty scene, one box per object. Headless: `python tools/vision_diag.py <port> --secs 40`.
 - 12: step: **Cleanup** — delete the Colab runtime (wipes the uploaded photos). See the Cleanup section.
@@ -428,7 +428,7 @@ present, 0 CPU ops.
 
 ```
 ds/
-  data.yaml            # path: /content/ds  train: images/train  val: images/val  nc: 3  names: [<you>, dog, cat]
+  data.yaml            # path: /content/ds  train: images/train  val: images/val  nc: 3  names: [<person-a>, dog, cat]
   images/train/*.jpg   images/val/*.jpg
   labels/train/*.txt   labels/val/*.txt     # YOLO: "<cls> cx cy w h" normalised; class ids 0/1/2
 ```
@@ -452,19 +452,19 @@ folder and writes real YOLO `.txt` boxes:
 # venv with ultralytics + numpy<2
 python tools/autobox_coco.py ~/Desktop/G2Memory/g2_vision_library/dog  --coco-class dog    --weights yolov8m.pt --conf 0.10 --imgsz 800 --overwrite
 python tools/autobox_coco.py ~/Desktop/G2Memory/g2_vision_library/cat  --coco-class cat    --weights yolov8m.pt --conf 0.20 --imgsz 800 --max-boxes 2 --overwrite
-python tools/autobox_coco.py ~/Desktop/G2Memory/g2_vision_library/<you> --coco-class person --weights yolov8m.pt --conf 0.25 --imgsz 800 --max-boxes 1 --overwrite
+python tools/autobox_coco.py ~/Desktop/G2Memory/g2_vision_library/<person-a> --coco-class person --weights yolov8m.pt --conf 0.25 --imgsz 800 --max-boxes 1 --overwrite
 ```
 
-Results: `<you>` 230/238, `cat` 218/250, `dog` **127/250** (the rest
+Results: `<person-a>` 230/238, `cat` 218/250, `dog` **127/250** (the rest
 are motion-blurred junk — dog capture session had heavy blur; that class wants a
 recapture with the subject held still). Writes class id `0` as a placeholder;
 `combine_for_upload.py --classes` rewrites it from the class order.
 
 Then combine → split → zip (steps 5–6 above):
 ```bash
-python tools/combine_for_upload.py ~/Desktop/G2Memory/g2_vision_library --classes <you>,dog,cat \
+python tools/combine_for_upload.py ~/Desktop/G2Memory/g2_vision_library --classes <person-a>,dog,cat \
   --out ~/Desktop/G2Memory/g2_vision_library/upload_vN
-python tools/gv2/split_yolo_dataset.py ~/Desktop/G2Memory/g2_vision_library/upload_vN --classes <you>,dog,cat \
+python tools/gv2/split_yolo_dataset.py ~/Desktop/G2Memory/g2_vision_library/upload_vN --classes <person-a>,dog,cat \
   --imgsz 224 --out ~/Desktop/G2Memory/g2_vision_library/custom_data_yolo_vN.zip
 ```
 `split_yolo_dataset.py` resizes (224; train runs at 192, the margin keeps the
@@ -487,7 +487,7 @@ not run on Seeed's SSCMA-Micro firmware**, so the decoder-mismatch failure mode
 can't happen.
 
 - Model: **FOMO** (MobileNetV2 0.35 for the memory budget) → **class + centroid**,
-  not bounding boxes. Fine for "is <you>/dog/cat in view and roughly where".
+  not bounding boxes. Fine for "is <person-a>/dog/cat in view and roughly where".
 - Multi-class: yes. Labelling tool built into EI Studio, or upload pre-labelled.
 - Cost: centroids not boxes; you flash the whole firmware (lose SenseCraft's
   4 model slots + its preview UI). Forum note: pick a real backbone + int8, not
@@ -535,17 +535,17 @@ there's no reason to leave them on a third-party VM once the model is built.
 
 ---
 
-### Adding `<spouse>` later (the 4-class model)
+### Adding `<person-b>` later (the 4-class model)
 
 Run the **Full process** table again, changed only at:
-- step 1–3: capture `<spouse>` (~140 raw, `capture-session-checklist.md`),
-  `g2neg`/curate/`g2promote <spouse>`
-- step 4: `autobox_coco.py <spouse-folder> --coco-class person`
-- steps 5–6: `--classes <you>,<spouse>,dog,cat` (id order is append-only —
+- step 1–3: capture `<person-b>` (~140 raw, `capture-session-checklist.md`),
+  `g2neg`/curate/`g2promote <person-b>`
+- step 4: `autobox_coco.py <person-b-folder> --coco-class person`
+- steps 5–6: `--classes <person-a>,<person-b>,dog,cat` (id order is append-only —
   `combine_for_upload.py` + `split_yolo_dataset.py` rewrite/read every label
-  from that order; the existing `<you>`/`dog`/`cat` frames don't change)
+  from that order; the existing `<person-a>`/`dog`/`cat` frames don't change)
 - step 7: notebook `nc: 4` (the split's `data.yaml` already carries it)
-- step 9: `export_yolov8_gv2.sh best.pt <calib_dir> 4 <you>,<spouse>,dog,cat`
+- step 9: `export_yolov8_gv2.sh best.pt <calib_dir> 4 <person-a>,<person-b>,dog,cat`
 - step 12: Cleanup, as always.
 
 `ledge` still waits for the G2 camera mount.

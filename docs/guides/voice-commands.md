@@ -28,7 +28,7 @@ Answers to G2's question: After G2 asks "Can I go exploring?", a short "yes", "y
 
 - "emergency stop", "freeze", "halt", "stop stop stop", "stop moving", "dont move", "hold still", "abort": Does: **Hard stop, latching.** Cuts all motion now.; Notes: Top priority, always wins. Also available offline via `pi_pipeline.app --halt`.
 - "resume", "you can move", "as you were", "unfreeze", "carry on", "at ease", "you can go", "release": Does: Releases the emergency stop.; Notes: Only does something while halted. Also `pi_pipeline.app --release`.
-- "mic off", "mike off", "microphone off", "turn off your mic", "mute your mic"; add "for 20 minutes", "for half an hour", "for an hour": Does: **The wake word off** for 10 minutes (or the length said, at most 2 hours): "gee two" does not wake him; he says "Mic off for N minutes".; Notes: Only the stop words (row above, said on their own) are still heard
+- "mic off", "mike off", "microphone off", "turn off your mic", "mute your mic"; add "for 20 minutes", "for half an hour", "for an hour": Does: **The wake word off** for 10 minutes (or the length said, at most 2 hours): "gee two" does not wake him; he says "Mic off for N minutes".; Notes: Only the stop words (row above, said on their own) are still heard He turns it back on himself and says "Mic back on". To end it early: `g2mic on` or the review page's **Mic on** button (he cannot hear "mic on" while it is off). Survives a restart (`voice/wake_pause.py`).
 - "you're back up", "you are back up", "you're back on your feet", "I set you back up", "I set you up", "I put you back up", "clear the fall": Does: **Frees him after a fall.** After a fall every move is refused until he has read upright for 5 seconds, a goal session or an exploration starts, or this is said; he says "Thanks. I can move again."; Notes: Say it only once he is back on his feet. While a fall holds him, the first thing said to him gets "I fell, so I'm staying put" with this phrase, once per fall, and a refused move plays the losing horn (at most every 15 s).
 - "mic on", "is your mic on", "mic status": Does: Says the mic is on (or, from `g2mic`, how long is left).; Notes: Only reachable while the wake word is on.
 - "shut down", "shutdown", "power down", "power off", "go dormant", "shut yourself down", "time to shut down": Does: Lies down, then goes dormant.; Notes: Graceful -- not the emergency freeze, not an OS power-off. Wake word brings it back.
@@ -39,26 +39,21 @@ Answers to G2's question: After G2 asks "Can I go exploring?", a short "yes", "y
 - "forget that", "forget it", "forget this", "forget what i just said", "forget what i said", "forget that conversation", "forget this conversation", "scratch that", "delete that", "dont remember that", "do not remember that", "dont save that", "do not save that": Does: Drops everything recorded since the wake word (this session's exchanges + facts).; Notes: Privacy control, not a memory it keeps.
 - "go to sleep": Does: Curls up (`kzz`), camera off, power to headless -- now, overriding a person being present.; Notes: Lighter than "shut down": no lie-flat-first settle, and it wakes back up on the wake word or a new interaction rather than staying dormant until told.
 - "dismissed", "dismiss", "false alarm", "false trigger": Does: Said after G2 woke to a wake word nobody said: the listening window closes **at once, in silence** (only the short closing (see below); Notes: "sleep" could not be used because "go to sleep" already curls him up. Strict: "dismiss the class" is a normal (see below)
-- "you're in the kitchen", "we are in the living room", "this room is the hallway": Does: Tells G2 which room he is in (a short list of room names, plus rooms he already knows)
-- "enable gir mode", "gir level 4", "disable gir", "gir mode off", ...: Does: Toggles the `gir` character trait (a stylised "chaotic little robot" personality overlay), on a **1-5 level** (`DEFAULT_LEVEL` 2 if "on" is said with no number).; Notes: G2 speaks the level back with what it does, e.g
+- "you're in the kitchen", "we are in the living room", "this room is the hallway": Does: Tells G2 which room he is in (a short list of room names, plus rooms he already knows) Explorations, goal sessions and pictures are filed under it for 6 hours; he answers "Okay, the kitchen." with no Claude call. See `G2_CURRENT_PLACE`.
+- "enable gir mode", "gir level 4", "disable gir", "gir mode off", ...: Does: Toggles the `gir` character trait (a stylised "chaotic little robot" personality overlay), on a **1-5 level** (`DEFAULT_LEVEL` 2 if "on" is said with no number).; Notes: G2 speaks the level back with what it does, e.g *"Okay, gir mode on, level 4 of 5: clearly a character but still useful."* Old-style "to 70%" / "to full" phrasing still works too, mapped onto the nearest 1-5 level for the echo-back.
 - "narration level 4", "verbosity level 1", "set narration to level 5": Does: Sets how much G2 narrates its own actions/reasoning, on a **1-5 level** (3 = default/normal).; Notes: G2 speaks the level back with what it does, e.g. *"Okay, narration level 4: detailed -- explain actions and reasoning as you go."* Session-only, like the mood hint -- resets on restart.
 - "turn on your chirps", "enable chirps", "chirps on", "start chirping": Does: Re-enables chirps, live -- no restart.
 - "turn off your chirps", "disable chirps", "chirps off", "stop chirping": Does: Disables chirps, live -- no restart.; Notes: The "heard you" ack chirp still fires either way; it's deliberately exempt so a misheard command is never silent.
-- "the floor is tile", "we're on hardwood", "this is a tile floor", "set the floor to carpet" (tile, hardwood, carpet, laminate, linoleum, concrete, rug, mat): Does: Sets the floor label that every run log records (`g2floor`), with no API call; Notes: G2 says *"Okay, the floor is tile."* Works in normal voice mode and in exploration sessions.
+- "the floor is tile", "we're on hardwood", "this is a tile floor", "set the floor to carpet" (tile, hardwood, carpet, laminate, linoleum, concrete, rug, mat): Does: Sets the floor label that every run log records (`g2floor`), with no API call; Notes: G2 says *"Okay, the floor is tile."* Works in normal voice mode and in exploration sessions. **"This is a ..." only counts as a floor when the word *floor* ends it** (otherwise it is the naming command and takes a picture). Say it at the start of a session and when G2 moves to another floor.
 - "what is your power level", "how much battery do you have left", "how much battery do you have", "what is your battery": Does: Reports G2's battery as a **percent** (the G2 pack read at rest, converted from its voltage) and the Pi's estimated percent and time left (from the measured 3.28 h runtime and the time since boot).; Notes: While he is walking he says he cannot read it. If you told him he is plugged in, the Pi part is skipped. Never volts.
 - "what floor are you on", "which floor": Does: Asks which floor label is set.; Notes: G2 reads it back, or says he does not know.
 - "punt", "punt it", "punt the ball", "go punt", "do a punt", "punt test": Does: One ball-punt attempt (arm fitted): stand, find the ball, walk up, punch once, rest.; Notes: The voice service steps aside for it and comes back. [`punt.md`](punt.md)
 - "lob", "lob it", "do a lob", "do the lob", "lob test", "pick it up and lob it", "pick up and lob": Does: One lob (arm fitted): stand up from rest, pick the object up from the floor in front of the claw, lob it forward, rest.; Notes: The voice service steps aside for it and comes back. G2 says "Lobbing." first. [`arm-skills.md`](../hardware/arm-skills.md)
 - "practise", "practice", "let's practise", "practise walls", "practise the punt": Does: He picks a goal to practise (the stored priority order, how much he needs it, what he can do now), says which and why, and starts it: the punt's goal session or a 5-minute exploration roam for walls.; Notes: Local, no API call. [`goals.md`](goals.md) section 8
 - "ball goal", "punt goal", "start the ball goal", "goal attempt", "start a goal attempt": Does: A goal session: up to 10 punt attempts, each one judged on the Pi and the next one changed from it.; Notes: The voice service steps aside and comes back; then he says any new suggestion: answer "confirm", "cancel" or "review" (silence = review). Without the arm fitted he says "I need the arm for that goal." [`goals.md`](goals.md)
-
-- "mic off", "mike off", "microphone off", "turn off your mic", "mute your mic"; add "for 20 minutes", "for half an hour", "for an hour": He turns it back on himself and says "Mic back on". To end it early: `g2mic on` or the review page's **Mic on** button (he cannot hear "mic on" while it is off). Survives a restart (`voice/wake_pause.py`).
-- "dismissed", "dismiss", "false alarm", "false trigger": Said after G2 woke to a wake word nobody said: the listening window closes **at once, in silence** (only the short closing tone), nothing goes to Claude, and the wake log counts that trigger as a false one (`wake_log` then uses it when it suggests `G2_WAKE_MIN_CONF`).
-- "dismissed", "dismiss", "false alarm", "false trigger": "sleep" could not be used because "go to sleep" already curls him up. Strict: "dismiss the class" is a normal sentence and goes to Claude. Works at the first window after the wake word and in a follow-up window.
-- "you're in the kitchen", "we are in the living room", "this room is the hallway": Explorations, goal sessions and pictures are filed under it for 6 hours; he answers "Okay, the kitchen." with no Claude call. See `G2_CURRENT_PLACE`.
-- "enable gir mode", "gir level 4", "disable gir", "gir mode off", ...: *"Okay, gir mode on, level 4 of 5: clearly a character but still useful."* Old-style "to 70%" / "to full" phrasing still works too, mapped onto the nearest 1-5 level for the echo-back.
-- "the floor is tile", "we're on hardwood", "this is a tile floor", "set the floor to carpet" (tile, hardwood, carpet, laminate, linoleum, concrete, rug, mat): **"This is a ..." only counts as a floor when the word *floor* ends it** (otherwise it is the naming command and takes a picture). Say it at the start of a session and when G2 moves to another floor.
-
+- "basket goal", "start the basket goal", "basket shot": Does: A basket goal session: pick up the puck, line up on the tub, throw, confirm, find the puck after a miss and throw again (3 throws or 15 minutes; a make ends it).; Notes: Runs inside the voice service. See [The basket](../goals/basket.md).
+- "pick up drill", "pickup drill", "start the pick up drill": Does: The pick-up drill: up to 8 pick-ups and drops of the puck with nobody touching it.
+- "find new objects", "object goal", "identify new objects": Does: Three short roams taking survey pictures of unknown things for naming on the review page.
 
 A few short reproachful phrases ("leave me alone", "stop it", "be quiet", "shut
 up", "go away", "settle down", "calm down", "stop bothering me", ...) aren't
@@ -76,16 +71,16 @@ Conversational skills (ask naturally, Claude picks the move)
 - sit / sit down: sit
 - stand / stand up: stand in the neutral pose
 - rest / lie down / relax: lie down and relax the servos
-- balance: settle into a low, stable stand (same pose as "stand"; used after a get-up -- not the hind-leg-rearing trick, see `docs/hardware/petoi-skills-survey.md`)
+- balance: settle into a low, stable stand (same pose as "stand"; not the hind-leg-rearing trick)
 - stretch: stretch
-- wave / say hi: wave hello with a front leg
 - do push-ups: push-ups
-- scratch: scratch with a hind leg
 - nod: nod — yes, agreement, understanding (`knd`)
 - shake head: shake the head — no, disagreement, confusion (`kwh`)
 - look around / check your surroundings: check-around head scan (`kck`; also Claude's "thinking" reaction)
 - a beckoning / "come here" gesture mid-conversation: the `come_here` gesture (a wave-over, not a walk -- see note below)
 - go to the zero position: move all joints to zero
+
+Wave, scratch, shake paw, high five and hop are refused with the wrong-answer sound: they tip G2 over on his payload ([Disabled moves](../hardware/disabled-moves.md)).
 
 Note: the *local* "come here" phrase above (walking to the speaker) and this
 `come_here` *skill* (a beckoning gesture, no walking) are different moves
@@ -115,14 +110,7 @@ every tool call. So the practical shape is: a question gets an acknowledgement (
 check"), and the real answer lands at the next thing said to G2 -- not
 instantly in the same reply. This is a known tradeoff, not a bug.
 
-Coverage gap, as of 2026-09: `last_failure` covers most of the failure
-taxonomy (`loop.stall`, `link.lost`, `servo.thermal_cooldown`, `battery.sag`,
-`jam.detected`, etc.) but not falls specifically yet -- `RecoveryFSM`
-(`pi_pipeline/link/recovery.py`), which classifies a fall, isn't wired into
-the live runtime yet, only tested standalone. "Why did you fall" is answered
-from whatever *else* is in the log around that time, not the fall itself,
-until that integration lands (real fall-recovery testing needs real hardware
-anyway).
+Falls are answered from the log around the fall (the fall record, the guards' lines), not from a fall classifier.
 
 The BiBoard's own voice module (heard by the board, not the Pi)
 ------------------------------------------------------------
@@ -151,7 +139,6 @@ head, reacting to something new in view) and idle fidgets/mood-driven chirps
 run on their own, no wake word needed. See
 [`../capabilities.md`](../capabilities.md) for the full behaviour inventory.
 
-
 The three sounds of an exchange
 -------------------------------
 
@@ -161,7 +148,6 @@ The three sounds of an exchange
 
 On the speaker (`voice/prompt_tones.py`) and, without a speaker, as buzzer beeps (`voice/cues.py`, `LOW_CUES`). `G2_CUE_STAGES` picks which are on (default `awake,captured,closed`). The two falling notes play when the follow-up window closes: the mic stays open `G2_FOLLOW_UP_S` seconds after a reply (default 5; 0 = no window, so no closing notes), and 8 s (`G2_QUESTION_WINDOW_S`) after a reply that ends in a question.
 
-
 G2's character sounds
 ---------------------
 
@@ -170,10 +156,7 @@ G2's character sounds
 - *(not built)* a recognition miss, "what is this?" with no match: Plays when: the instance recognizer is not connected to the spoken "what is this?" yet (that goes to Claude's vision); add the horn when it is
 - sigh / yawn: Plays when: going to sleep after 5 min at rest / waking; Turn off: `G2_SLEEP_AFTER_S=0`
 - turning away (two soft falling notes, about 0.35 s, 70% of the usual level): Plays when: an exploring G2 turns away from a near wall, so the reason for the turn is audible (prototype); Turn off: `G2_WALL_SOUND=0` (and `G2_WALL_STEER=0` stops the steering itself)
-- oof: Plays when: built; will play when G2 hits a wall, once wall recognition and wall-distance calibration are trained (a bump cannot be told from walking in the 5 Hz IMU); Turn off: n/a
-
-- losing horn (about 3.7 s, four short brass notes then a long sagging one; a measured approximation of the game-show clip): he refuses a request (today: a gait he cannot switch to), and when he tips over at any time, walking or standing (the stand guard watches the IMU for a tilt past 60 deg for 0.3 s; `G2_FALL_HORN=0` for the fall)
-
+- oof: Plays when: G2 hits a wall while exploring (the hit sequence); Turn off: n/a
 
 Audition any of them on a dev machine: `G2_SPEAKER_SOUNDS=1 python -m pi_pipeline.voice.prompt_tones grunt|refuse|oof|sigh|yawn` (G2's level is a very small fraction of full scale; never pass a large `peak`).
 
@@ -191,11 +174,8 @@ The robot's name is spoken as "gee two" (soft g, like the wake word). A hard-g s
 Switching gait
 --------------
 
-- "hi step" / "high step" / "highstep" / "switch to high step" / "switch to hi step" / "switch to highstep" / "step mode": switches to the hi-step gait. With today's V4 this is the scripted hsF gait without a learned correction (G2 says so: slow, experimental); a policy trained for the mode would use its learned correction. With the arm fitted it plays the arm's trained ARMW walking policy (no scripted base), on any floor, until "walk normally".
-- "carpet mode" / "switch to carpet mode" / "carpet walk" / "carpet gait": switches to carpet mode
+- "hi step" / "high step" / "highstep" / "switch to high step" / "switch to hi step" / "switch to highstep" / "step mode": switches to the hi-step gait. With the arm fitted it plays the arm's trained ARMW walking policy (no scripted base), on any floor, until "walk normally".
+- "carpet mode" / "switch to carpet mode" / "carpet walk" / "carpet gait": switches to carpet mode **walks play Petoi's own firmware carpet gait (`kcarpetF`)**, with no learned policy, in place of the normal walk. Answering "carpet" to "What surface will I be walking on?" (or "the floor is carpet") switches to it too, and naming another floor switches back. A bare "carpet" is a floor answer, never a gait switch. Turning and the other skills stay the firmware tokens. The carpet-only learned policy file (`Release_CandidateCarpet_ppo.onnx`) is not what carpet mode plays.
 - "switch to default gait" / "default gait" / "walk normally" / "switch to normal" / "switch to walk mode" / "walk mode" / "normal mode" / "normal walk" / "carpet mode off": back to the normal walk (the deployed policy).
-
-- "carpet mode" / "switch to carpet mode" / "carpet walk" / "carpet gait": **walks play Petoi's own firmware carpet gait (`kcarpetF`)**, with no learned policy, in place of the normal walk. Answering "carpet" to "What surface will I be walking on?" (or "the floor is carpet") switches to it too, and naming another floor switches back. A bare "carpet" is a floor answer, never a gait switch. Turning and the other skills stay the firmware tokens. The carpet-only learned policy file (`Release_CandidateCarpet_ppo.onnx`) is not what carpet mode plays.
-
 
 Works in the voice loop and during an exploration session (one shared state, `gait/gait_mode.py`); a short double beep plays when the gait really switches. The switch takes effect at the next walk or exploration leg.
