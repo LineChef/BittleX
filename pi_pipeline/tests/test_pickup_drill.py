@@ -73,7 +73,7 @@ def test_the_first_trial_asks_for_the_puck_then_each_pickup_ends_with_a_drop_a_b
     calls = []
     outcomes = iter(["retrieved", "retrieved", "puck_not_found", "retrieved"])
 
-    def fake_retrieve(env, say=print, on_step=None, first=None, announce=None):
+    def fake_retrieve(env, say=print, on_step=None, first=None, announce=None, circle_on_lost=True):
         calls.append("retrieve")
         return {"outcome": next(outcomes), "steps": []}
     monkeypatch.setattr(br, "retrieve", fake_retrieve)

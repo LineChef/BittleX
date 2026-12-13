@@ -120,7 +120,7 @@ class PickupDrill(BasketGoal):
             try:
                 def on_step(log, rec=rec):
                     rec["retrieval"] = {"outcome": "running", "steps": list(log)}
-                r = br.retrieve(self.env, say=ctx.say, on_step=on_step, announce=ctx.announce)
+                r = br.retrieve(self.env, say=ctx.say, on_step=on_step, announce=ctx.announce, circle_on_lost=False)
                 why = r["outcome"]
                 rec["retrieval"] = r
                 if r.get("overshoots") is not None:

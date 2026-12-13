@@ -341,6 +341,9 @@ class BasketGoal:
             after["retrieval"] = {"outcome": "running", "steps": list(log)}
         r = br.retrieve(self.env, say=ctx.say, on_step=on_step, announce=ctx.announce)             # the search in place, unchanged (the owner's look-first start does not apply after a righted fall)
         after["retrieval"] = r
+        if r.get("outcome") == br.LOST_PUCK:                                                       # lost: the tub and the circle search, never a scan in place (owner, 2026-12-13)
+            why = br.look_and_fetch(self.env, rec, after, ctx.say, announce=ctx.announce, looked=True)
+            r = {"outcome": "retrieved" if why is None else why}
         if r.get("outcome") != "retrieved":
             after["ended"] = r.get("outcome")
             return False

@@ -256,7 +256,7 @@ def next_action(reading, st: LineupState, target_in: float | None = None, dist_t
         side = "" if st.search_sign > 0 else " (to his left, where the tub was last seen)"
         if arc_phase:
             st.scanned_deg += ARC_SCAN_DEG
-            return Action("arc", ARC_SCAN_DEG * st.search_sign, "basket not in view: arc scan" + side)
+            return Action("arc", ARC_SCAN_DEG, "basket not in view: arc scan")                 # the arc search is always clockwise (owner, 2026-12-13), whichever side the tub was last seen on
         st.scanned_deg += SCAN_STEP_DEG
         return Action("scan", SCAN_STEP_DEG * st.search_sign, "basket not in view: pivot scan" + side)
     st.scanned_deg, st.scan_steps = 0.0, 0

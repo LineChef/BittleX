@@ -105,6 +105,10 @@ def test_retrieve_walks_toward_a_far_lost_puck():
 
         def look(self):
             return next(looks)
-    r = br.retrieve(Env(), say=lambda s: None, first=(None, P(21.0, 25.0)))
+    r = br.retrieve(Env(), say=lambda s: None, first=(None, P(21.0, 25.0)), circle_on_lost=False)      # the pick-up drill's search (no tub)
     assert [s["action"] for s in r["steps"]] == ["pivot", "forward", "scan"] and r["outcome"] == "fell"
     assert [m[0] for m in moves] == ["pivot", "forward", "scan"]
+    moves.clear()
+    looks = iter([(None, None), (None, None)])
+    r = br.retrieve(Env(), say=lambda s: None, first=(None, P(21.0, 25.0)))                            # owner 2026-12-13: the basket goal never scans in place, the tub and the circle come next
+    assert r["outcome"] == br.LOST_PUCK and [m[0] for m in moves] == ["pivot", "forward"]

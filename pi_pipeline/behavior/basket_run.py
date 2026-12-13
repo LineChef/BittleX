@@ -1161,11 +1161,12 @@ def pick_test(env, placed_in, side_in, say=print) -> dict:
     return {**pre, "outcome": outcome, "jaw": None if reading is None else {"base_row": reading.base_row, "centre_col": reading.centre_col, "width_px": reading.width_px}}
 
 
-def retrieve(env, say=print, on_step=None, first=None, announce=None, tub=None, search_after: tuple = (), unsure_stop: bool = False) -> dict:
+def retrieve(env, say=print, on_step=None, first=None, announce=None, tub=None, search_after: tuple = (), unsure_stop: bool = False, circle_on_lost: bool = True) -> dict:
     """Search for the puck, walk to it and pick it up. Returns {"outcome": "retrieved" | a give-up reason | "fell", "steps": [...]}. `tub`: where the tub is at the start (inches, bearing) when `first` has no reading
     of it (the circle's estimate, `circle_tub_estimate`), carried like a reading.
     `search_after`: hold-check verdicts of the retrieval's FIRST pick-up that end it at once with the outcome NOT_IN_CLAW (no second pick in place) for the caller to run the search (`find_and_fetch`);
     a round's first pick-up passes `SEARCH_AFTER_PICK` (owner, 2026-12-11). Empty (the default): every pick-up is tried again up to PICK_TRIES as before.
+    `circle_on_lost` (owner, 2026-12-13): a puck that is not in view after the back-up and re-look ends it with the outcome LOST_PUCK (no pivot scan in place, no look beside the tub) for the caller to walk to the tub and circle it (`look_and_fetch`); False only for the pick-up drill, which has no tub.
     `unsure_stop`: a hold check that comes back "unsure" ends it at once with the outcome UNSURE_HELD instead of going on as held, for `look_and_fetch` to open the claw, back off with the arm raised and look again (owner, 2026-12-11; `unsure_drop_on`)."""
     st = RState()
     lost = False                                   # he was scanning for the puck: when it comes back into view he says so
@@ -1219,6 +1220,12 @@ def retrieve(env, say=print, on_step=None, first=None, announce=None, tub=None, 
             act = RAction("pivot", bl._pivot_for(side.bearing_deg), f"the puck is beside the claw at the {'right' if side.side == 'R' else 'left'} edge ({side.px} px of it in view): pivot toward it")
         else:
             act = next_retrieval_action(puck, basket, st)
+        if act.kind == "scan" and circle_on_lost:
+            st.log.append({"action": "lost_puck", "value": 0.0, "why": "puck not in view: no scan in place, the tub and the circle search next", "puck": None})
+            say("retrieve: puck not in view: going to the tub and circling it")
+            if on_step is not None:
+                on_step(st.log)
+            return {"outcome": LOST_PUCK, "steps": st.log, "overshoots": dict(st.over), "overshoot_events": st.over_events}
         if act.kind == "scan":
             if not lost:
                 _say_searching(announce, "searching for the puck")
@@ -1694,6 +1701,9 @@ def _attempt_once(env, rec: dict, holding: bool, say=print, persist=lambda state
     return why, True if why is None else holding
 
 
+LOST_CIRCLES_MAX = 3                 # circle searches after a puck seen and lost, per fetch, before the round ends as puck_not_found
+
+
 def find_and_fetch(env, rec: dict, where: dict, basket=None, puck=None, say=print, persist=lambda state="running": None, announce=None, search_after: tuple = (), unsure_stop: bool = False) -> str | None:
     """Fetch the puck: the one search-and-pick-up after a missed throw (`_attempt_once`) and after a round's first pick-up that left the puck on the floor (`start_round`, and `chained_start` after its drop; owner 2026-12-11). Shared so they never drift.
     `puck` seen (with `basket`, the same picture): the retrieval starts from that reading. No puck in view: the circle search round the tub first (`circle_search`: it faces the tub, walks up to the circle start window,
@@ -1721,10 +1731,20 @@ def find_and_fetch(env, rec: dict, where: dict, basket=None, puck=None, say=prin
     r = retrieve(env, say=say, on_step=on_step, first=(basket, puck), announce=announce, tub=tub_est, search_after=search_after, unsure_stop=unsure_stop)
     where["retrieval"] = r
     persist()
+    if r["outcome"] == LOST_PUCK:                                                 # seen and then lost (owner, 2026-12-13): the same circle search as a first look without a puck, never a scan in place
+        if where.get("lost_circles", 0) >= LOST_CIRCLES_MAX:
+            _rest(env, rec)
+            where["retrieval"] = {"outcome": "puck_not_found", "steps": r["steps"]}
+            persist()
+            return "puck_not_found"
+        where["lost_circles"] = where.get("lost_circles", 0) + 1
+        say("the puck is lost: going to the tub and circling it for the puck")
+        return find_and_fetch(env, rec, where, None, None, say, persist, announce, search_after=search_after, unsure_stop=unsure_stop)
     return None if r["outcome"] == "retrieved" else r["outcome"]
 
 
 SEARCH_AFTER_PICK = ("not_held",)   # the hold-check verdicts after a round's first pick-up (the normal round start's, and the chained start's after the drop) that send him to the tub and round it for the puck (`look_and_fetch`, owner 2026-12-11). "unsure" is not here: it opens the claw and backs off first (`unsure_drop_on`)
+LOST_PUCK = "lost_puck"             # `retrieve`'s outcome when the puck is not in view (after the back-up and re-look): the caller walks to the tub and circles it, never scans in place (owner, 2026-12-13)
 NOT_IN_CLAW = "not_in_claw"         # `retrieve(search_after=...)`'s outcome when the first pick-up's hold check says the puck is not in the claw: the caller searches, it never ends a round
 UNSURE_HELD = "unsure_held"         # `retrieve(unsure_stop=True)`'s outcome when a hold check says "unsure": the caller opens the claw, backs off with the arm raised and looks again (`look_and_fetch`)
 
@@ -1942,7 +1962,11 @@ def lineup_phase(env, rec: dict, say=print, persist=lambda state="running": None
             r = retrieve(env, say=say, on_step=on_step, first=None if e.puck is None else (None, e.puck), announce=announce, unsure_stop=unsure_drop_on())
             where["retrieval"] = r
             persist()
-            if r["outcome"] == UNSURE_HELD:                                           # unsure whether he holds it: the claw opened, backed off with the arm raised, looked for again (`look_and_fetch`, once)
+            if r["outcome"] == LOST_PUCK:                                             # lost again: the tub and the circle (owner, 2026-12-13)
+                why = look_and_fetch(env, rec, where, say, persist, announce, looked=True)
+                if why is not None:
+                    return why
+            elif r["outcome"] == UNSURE_HELD:                                           # unsure whether he holds it: the claw opened, backed off with the arm raised, looked for again (`look_and_fetch`, once)
                 why = look_and_fetch(env, rec, where, say, persist, announce, drop_first=True, unsure_drop=False)
                 if why is not None:
                     return why

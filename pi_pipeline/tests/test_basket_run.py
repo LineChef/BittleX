@@ -730,7 +730,7 @@ def test_he_says_target_acquired_when_he_finds_the_puck_and_only_then():
     looks = iter([(None, None), (None, P(10.0, 0.0))])
     env = Env([ok()], puck_after=[(14.0, 0.0)])
     env.look = lambda: next(looks, (None, P(10.0, 0.0)))
-    br.retrieve(env, say=lambda s: None, announce=said2.append)
+    br.retrieve(env, say=lambda s: None, announce=said2.append, circle_on_lost=False)
     assert said2 == ["searching for the puck", "target acquired"]
 
 
@@ -2392,3 +2392,19 @@ def test_the_line_up_logs_the_carried_tub_against_its_first_reading(monkeypatch)
     from pathlib import Path
     src = Path(br.__file__).read_text()
     assert '"hint_d": None if hint is None or hint_d is None' in src
+
+
+def test_a_puck_seen_and_then_lost_goes_to_the_tub_and_the_circle_search_never_a_scan_in_place(monkeypatch):
+    """Owner 2026-12-13: the puck is only fetched from where it is in view at the start; lost, he walks up to the tub, pivots and arcs round it (circle_search), with no pivot scans or looks beside the tub."""
+    calls = []
+    results = iter([{"outcome": br.LOST_PUCK, "steps": []}, {"outcome": "retrieved", "steps": []}])
+    monkeypatch.setattr(br, "retrieve", lambda *a, **k: (calls.append("retrieve"), next(results))[1])
+    monkeypatch.setattr(br, "circle_search", lambda *a, **k: (calls.append("circle"), {"outcome": "found", "puck": P(12.0, 0.0), "basket": None, "steps": []})[1])
+    where = {}
+    why = br.find_and_fetch(object(), {}, where, None, P(14.0, 0.0), say=lambda s: None)
+    assert why is None and calls == ["retrieve", "circle", "retrieve"]
+    results = iter([{"outcome": br.LOST_PUCK, "steps": []}] * 10)
+    monkeypatch.setattr(br, "_rest", lambda *a, **k: None)
+    calls.clear()
+    why = br.find_and_fetch(object(), {}, {}, None, P(14.0, 0.0), say=lambda s: None)
+    assert why == "puck_not_found" and calls.count("circle") == br.LOST_CIRCLES_MAX             # bounded: three circles, then the round ends
