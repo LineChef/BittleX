@@ -111,7 +111,7 @@ On a Bittle X V2 the back touch sensor is a flexible circuit glued inside the co
 Open items
 ----------
 
-- [ ] The front/rear weight split with the pod and the AI head, and a weighing of the whole robot with both (the sim says about 51% on the front paws and 480 g; the AI head's size, position and mass inside the sim are estimates, and its mass is added in full although the stock head it replaces is part of the 254 g base).
+- [ ] A weighing of the whole robot with the pod and the claw arm, and its front/rear split (the only figures are the sim's for the pod and AI head build: about 51% on the front paws, 480 g).
 - [ ] The camera's real field of view from its new position and height. Its orientation is unchanged from the old mount.
 - [ ] Mic gain and speaker loudness in the new positions (the mic moved to the wall, the speaker faces a rear grille).
 

@@ -104,9 +104,8 @@ the changes that measurably helped were kept.
   noise, and a perturbed start pose. Command latency and a joint zero-point
   offset are wired in and inert, ready for a transfer-hardening pass.
 
-**Approaches tried and dropped** — self-righting after a fall (impossible on this
-hardware — no roll-axis joint, even with boosted torque; replaced by the
-always-on catch); a stride-length reward (gamed by fast foot-flicks, shortened
+**Approaches tried and dropped** — self-righting after a fall (the simulation
+could not learn it with the 8 walking joints, even with boosted torque; on the real robot it is a separate scripted move, [Self-righting](../hardware/self-righting.md)); a stride-length reward (gamed by fast foot-flicks, shortened
 the real stride); slowing the phase clock under tilt (destabilised the gait three
 separate times); fading the imitation reward mid-wobble (PPO diverged on the
 discontinuity); a scripted mid-walk brace reflex (net wash); folding curbs /
@@ -119,14 +118,11 @@ it hasn't touched. Folding "see it → step over it" into the trained gait itsel
 was evaluated and rejected (Phase D, the `smoke_vfix3` retry) — it just plows through
 or stalls; the accepted fix is a *discrete* reaction layered outside the walk
 policy (vision picks a scripted response, not a learned one), built and
-sim-validated but waiting on a real forward sensor. It also does not self-right
-or jump (a jump is planned as a separate on-command skill), and does not climb —
-though unlike the others, climbing a single ledge is now a **confirmed,
-scheduled** goal (B13) once the body arrives, not a maybe: Phase F's sim
-attempt hit a contact-physics wall, not proof the real robot can't do it.
+sim-validated but waiting on a real forward sensor. It also does not self-right,
+jump or climb a ledge: the simulation attempt at a ledge climb hit a contact-physics wall, which says nothing yet about the real robot.
 
 
-V4
----
+Later policies
+--------------
 
-The newest policy, trained with a hazard curriculum that advances, long hazard episodes, a doubled mirror-symmetry loss, a lower learning rate and a low-rate cool-down. It is a learned residual on the scripted walk like the others, with the same 278 inputs; a training-only critic saw extra true-state values. Against V3 it is about even overall, smoother and faster on flat ground and better on ledges and shoves, and a little weaker on the 10 deg cross-slope and small rubble.
+V4 to V6 keep the same structure (a learned residual on the scripted walk, the same 278 inputs) with a ±30 degree residual, training under the real control path. V4 added a hazard curriculum that advances, long hazard episodes, a doubled mirror-symmetry loss, a lower learning rate and a cool-down, and a training-only critic that sees true-state values: against V3 it is smoother and faster on flat ground and better on ledges and shoves, a little weaker on a 10 degree cross-slope and small rubble. V6 trained staged skills before its 20M run. The policy the Pi plays is `DEFAULT_POLICY` in `pi_pipeline/gait/residual_policy.py`; the chains are in [Training pipeline](training-pipeline.md).
