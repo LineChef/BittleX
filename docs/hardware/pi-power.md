@@ -1,218 +1,44 @@
 # Powering the Raspberry Pi and managing power
 
-Status at a glance
-------------------
+How the Pi is powered, why, and what keeps G2 running longer. The package itself: [`pi_pipeline/power/README.md`](../../pi_pipeline/power/README.md); the operator's view (alarms, shutdown): [Operating G2](../guides/operating-g2.md).
 
-The decision: the Pi has its own battery (a PiSugar S 1200 mAh), and the BiBoard link is data only (TX, RX and GND). Drawing the Pi from G2's shared pack caused reduced motion and brownout risk. The first half of this page is the research that led there.
+The decision
+------------
 
-- Disable unused peripherals, Wi-Fi power-save when headless, CPU governor `ondemand` (`pi_pipeline.power`): **Built and in use**
-- Idle rest posture and sleep mode (`behavior/idle_posture.py`, `sleep_mode.py`, plus the power-saving sleep in `power/sleep_watch.py`): **Built and in use** (sleep after 5 minutes at rest)
-- Battery watch for G2's pack; Pi runtime measurement and warning; power log: **Built and in use**
-- Pi shutdown from a voice command: Built; the PiSugar S keeps powering the halted Pi, so its switch is flipped by hand
-- On-demand vision (scale the camera to activity): **Not built**: only on or off exists, tied to sleep
-- A hardware battery readout for the Pi: Not available on the PiSugar S; the warning counts uptime against a measured runtime
+The Pi has its own battery, a PiSugar S 1200 mAh, and the BiBoard link is data only (TX, RX and GND).
 
-Package overview: [`../../pi_pipeline/power/README.md`](../../pi_pipeline/power/README.md). Operator view: [`../guides/operating-g2.md`](../guides/operating-g2.md).
+- Why not share G2's pack: the BiBoard can power a Pi through its 2×5 socket (Petoi's stock setup), but a shared battery dips under servo current spikes, which can weaken movement or brown out the Pi, and walking and training keep the servos busy. Petoi's "reduced motion, use a stronger battery" note is about Nybble's two 14500 cells, not Bittle's 2S LiPo, so the risk is general, not a known Bittle fault; a separate battery removes it.
+- Why the PiSugar S: 5 V at 2.5 A continuous, made for the Pi Zero (the PiSugar S Plus is not), and its pogo pins touch pads under the Pi, leaving the GPIO header free. Phone-style power banks were too bulky and made for steady phone charging.
+- Two 5 V sources on the Pi's one 5 V rail would be safe at the same voltage, but data-only wiring avoids the question: BiBoard V1's Pi connector is five separate pads (TX2, RX2, GND, +5V, +5V), and both +5V pads stay unconnected ([Wiring](../../blueprints/wiring.md)).
 
-The problem
+Two budgets
 -----------
 
-Bittle X's BiBoard can power a mounted Raspberry Pi through the same 2×5 GPIO
-socket used for serial communication — Petoi's own FAQ confirms this is the
-stock, default way to run a Pi on Bittle: *"All of the robots run on
-NyBoard/BiBoard which can power the Pi and communicate with the Pi through the
-serial port in the 2x5 socket."*
+- G2's 2S pack (7.4 V, 1000 mAh, 2 A typical, 5 A peak): the leg servos and the BiBoard. It caps walking time (about 45 to 60 minutes of activity). Relaxed servos draw almost nothing; any held pose draws continuously, rest (`d`) < sit < stand. Its alarms are in [Power and battery](../specification/power.md).
+- The PiSugar S: the Pi, camera and audio, whether G2 moves or not; it caps awake time. It has no battery readout, so the Pi's warning counts uptime against a measured runtime: 3.28 hours, the mean of three confirmed full-to-empty runs (11,376, 11,776 and 12,245 s).
+- A halted Pi stays powered by the PiSugar S, so after the shutdown its switch is turned off by hand once the green light stops blinking.
 
-Note: the remark *"Reduced motion capability may happen when connected to Pi! A stronger battery is needed"* is not general Petoi guidance. Re-traced to its source
-(`guide.petoi.com`'s Raspberry-Pi-serial-port page): that warning is on the
-**NyBoard/Nybble** section, about Nybble's stock **two 14500 batteries in
-series**, and Petoi's own fix for it is to upgrade to *"high drain 7.4 Lipo
-batteries, or 2S-18650."* The parallel **BiBoard/Bittle** section of the same
-page has **no equivalent warning**. Bittle X's stock battery is already a
-7.4 V 2S LiPo (1000 mAh, 2 A typ / 5 A peak, see below) — i.e. already the
-"high-drain 7.4 V LiPo" class Petoi tells Nybble owners to upgrade *to*. So
-the specific failure mode Petoi documented (weak 14500 cells starving under
-Pi + servo load) doesn't obviously carry over to Bittle's stock setup.
+What is built
+-------------
 
-What still holds, independent of that misattributed quote: a shared battery's
-voltage dips under servo current spikes, which can starve a co-powered
-microcontroller (weaker movement, or in more severe cases, Pi brownouts /
-crashes) — a board-agnostic pattern confirmed across generic Raspberry Pi
-forum threads, not specific to Petoi's hardware. That risk isn't eliminated by
-Bittle's bigger battery, just less clear-cut than "Petoi warns against it" —
-it's untested on this specific hardware, applied to a workload (RL
-training/testing — near-constant servo movement) that's exactly the stress
-case where it would show up if it does.
+- Unused peripherals off (onboard LEDs at runtime; audio and the camera LED through `config.txt` lines at setup), `pi_pipeline.power`.
+- Wi-Fi power-save when headless (`python -m pi_pipeline.power headless|interactive`): adds 100 to 300 ms per network round-trip, small next to a 1 to 3 s Claude reply, but breaks SSH and streaming, so it is off while someone is connected.
+- CPU governor `ondemand` (never `powersave`, whose slow ramp can make an 80 Hz control tick late).
+- Idle descent (`behavior/idle_posture.py`): active, then sit, then rest after time with no command; exploring holds active, a conversation holds sit.
+- Sleep (`behavior/sleep_mode.py`, `power/sleep_watch.py`): after 5 minutes at rest, servos relaxed, camera off, governor down and Wi-Fi power-save on; a tap, a loud sound or the wake word wakes him.
+- Power log: `~/.local/share/g2/power_log.jsonl` (`G2_POWER_LOG`), one fsynced line per start, stop, sleep, wake and a once-a-minute heartbeat, so after the Pi goes quiet the last line says whether he was asleep or awake. `python -m pi_pipeline.power log [N]` reads it, `stats` summarises the sleeps.
+- Runtime estimate: a boot with no `stop` line is a candidate run; it counts only once confirmed as a full charge run to empty (`python -m pi_pipeline.power runtime list`, `runtime count <index>`, or `runtime add <seconds> full`). Asked "what is your power level", G2 gives the pack percent and the Pi's estimated percent and time left.
 
-Conclusion: power the Pi independently as the cautious choice for this
-project's workload, not because there's a confirmed Bittle-specific problem —
-sharing BiBoard's battery is a real, commonly-used, simpler option (and avoids
-the PiSugar stack-height case-fit question, since a bare Pi already fits
-Petoi's stock `Bittle_Cover_with_hole_for_Pi.stl` back cover). PiSugar removes
-the open question entirely rather than fixing a confirmed one.
-
-Choosing a Pi power source
---------------------------
-
-**Considered and ruled out:**
-
-- Standard phone-style USB power banks (Vida IT 5000 mAh, VIYISI, FLEXTAIL) —
-  electrically fine (5V / 2A+, micro-USB or USB-A output) but physically
-  bulky / heavy relative to Bittle X's small frame, and optimized for steady
-  phone-charging current rather than the "peaky" current draw a moving robot
-  creates.
-- PiSugar S Plus: looked promising but is explicitly **not** compatible with
-  Pi Zero models ("designed for Raspberry Pi 4B, 3B, 3B+ and 2B. Not for Pi
-  5 / Zero / Orange Pi" — confirmed on the Amazon listing). Easy to mix up with
-  the correctly-matched **PiSugar S** (no "Plus").
-
-**Selected: PiSugar S, 1200 mAh**, correctly matched to Pi Zero W / WH / 2W.
-
-- 5V / 2.5A continuous output
-- Connects via spring-loaded pogo pins to bottom copper pads on the Pi's board —
-  a different physical contact point than the top-side 40-pin GPIO header,
-  confirmed across PiSugar's own docs / GitHub wiki and multiple listings to
-  leave the GPIO header itself unoccupied
-- Built specifically for robotics / portable-device power delivery (vs. general
-  phone charging), with UPS auto-boot / safe-shutdown — useful for recovering
-  cleanly from unattended runs
-
-The GPIO / mounting conflict — resolved
----------------------------------------
-
-Initial concern: since Bittle X also connects to the Pi via the GPIO header,
-would PiSugar and Bittle X's connections physically conflict?
-
-**Resolved: no physical conflict.** PiSugar contacts the Pi's board from the
-underside (bottom copper pads), while Bittle X connects via the top-side 40-pin
-header pins. They contact opposite faces of the board, so both can be connected
-simultaneously.
-
-The power-sourcing conflict — resolved
---------------------------------------
-
-Remaining concern: if both PiSugar and Bittle X's board can supply 5V to the Pi at
-the same time, does that create an electrical conflict?
-
-Resolved, with a practical mitigation: a Pi's 5V GPIO pins are internally one
-shared rail, not independent inputs — connecting two same-voltage 5V sources to
-that rail doesn't create damage or "backfeed" the way mismatched voltages would
-(confirmed via Raspberry Pi community electronics discussion). However, rather
-than depending on that being safe for this specific board, the simplest approach
-is to **wire Bittle X to the Pi's serial / data pins only (RX / TX / GND) — not
-the 5V power pin** — letting PiSugar be the sole power source. This removes the
-shared-power question entirely.
-
-Resolved — data-only wiring confirmed
--------------------------------------
-
-BiBoard V1's Pi connector is a discrete 5-pin header (TX2,
-RX2, GND, +5V, +5V), each pin its own solder pad — not a rigid block that
-forces power and data together. Data-only wiring (3 jumpers: TX2/RX2/GND,
-both +5V pins left unconnected) is straightforward. Full pinout, confirmed
-from Petoi's own official board diagram, see
-[wiring guide](../../blueprints/wiring.md); annotated photos are in
-`pi-biboard-build-notes.md`.
-
----
-
-# Power-management measures — maximizing runtime
-
-Two independent budgets:
-
-- Robot 2S pack (7.4 V, 1000 mAh, 2 A typ / 5 A peak) — leg servos + BiBoard.
-  Caps *walking time* (~45–60 min active). Relaxed servos draw ≈ 0; any held
-  pose draws continuous holding current.
-- PiSugar S (1200 mAh): Pi Zero 2 W + camera + audio. Runs whether or not
-  the robot moves; caps *awake time*. No battery telemetry on the S.
-
-Guiding principle: **these are IDLE-STATE optimizations.** Active autonomous
-operation (exploring, navigating, reacting) is a *working* state — you can't
-save power there by gating what autonomy depends on. During active autonomy the
-only levers are the clean set (efficient gait, disabled peripherals).
-
-Rest pose (servo pack)
-----------------------
-
-Power, lowest → highest: **REST (`d`) < sit (`ksit`) < stand (`kup`)**.
-- REST: legs folded, body on the frame, servos de-energized, ≈ 0 draw.
-- sit: partial; some servos still hold. Middle option if it must stay
-  "ready".
-- stand: all 8 leg servos fighting gravity at a poor mechanical angle;
-  highest continuous draw.
-
-Resume cost: REST → walking is ~1–2 s + a rebalance; stand → walking is instant.
-So **fold to REST only when idle > a few seconds**, not for a 1 s gap.
-
-Power log and measured runtime
-------------------------------
-The voice service keeps a power diary at `~/.local/share/g2/power_log.jsonl` (`G2_POWER_LOG`), one fsynced line per event: `start` / `stop` (with whether the OS was shutting down), `sleep` / `wake` (with the reason), a heartbeat `alive` every minute (awake or asleep), and `runtime` at the next start.
-
-After the Pi goes quiet, the last line says whether G2 was asleep or awake and when he was last alive. Read it with `python -m pi_pipeline.power log [N]`; `python -m pi_pipeline.power stats` summarises the sleeps (how many, how long, what woke him, the share of the time asleep).
-
-By voice: "what is your power level" / "how much battery do you have left" gives the pack percent and the Pi's estimated percent and time left. A boot that ends with no `stop` line (power lost) is recorded as an UNCOUNTED candidate run (source `log`): the Pi cannot know it was booted on a full charge, and a run cut short would drag the estimate down.
-
-It enters the estimate only when you confirm it was a full charge run to empty (`python -m pi_pipeline.power runtime count <index>`; `runtime list` shows the indexes). A clean OS shutdown is discarded. The Pi-battery warning uses timed tests and confirmed log runs, and ignores manual entries.
-
-`runtime add <seconds> full` records a run you vouch for as full-to-empty (source `confirmed`, also used by the warning). The estimate is the mean of those; the confirmed runs were 11,376 s, 11,776 s and 12,245 s (3 h 24 min: booted about 9:00:49 AM, last seen 12:24:54 PM, unreachable from 12:25:39 PM), so 11,799 s (3.28 h).
-
-Code: `pi_pipeline/power/power_log.py`, `runtime_tracker.py`.
-
-Measures
---------
-
-- Disable unused peripherals (onboard LEDs runtime; audio + camera-LED via boot config): Buildable now?: **BUILT** — `pi_pipeline.power` (`disable_onboard_leds()`, `BOOT_CONFIG_LINES`); Autonomy impact: none; Rule: boot lines go in `config.txt` at Pi setup (pi-set-up.md)
-- Wi-Fi power-save when headless (`iw dev wlan0 set power_save on`): Buildable now?: **BUILT** — `pi_pipeline.power.set_wifi_power_save()` / `apply_headless_profile()`; Autonomy impact: +100–300 ms per network round-trip. Claude API is already 1–3 s/turn → ~10 % bump, imperceptible in speech. Wake-word is local, unaffected. **Breaks streaming (SSH, live video).**; Rule: on in autonomous mode; off when a human is actively connected
-- idle-REST timeout: send `d` after N s of no command: Buildable now?: **BUILT** — `behavior/idle_posture.py`'s `IdlePosture` (ACTIVE→SIT→RESTING staged descent, mood-scaled timeouts, person-present multiplier, "stay" override, `safe_to_rest` gating, wired into `BehaviorDriver.tick()`, 109 lines of tests); Autonomy impact: Was already behaviour-aware from the start — exploring holds ACTIVE with no descent (`exploring=True` short-circuits it), a conversation holds SIT and never lies down; Rule: done; see `docs/guides/voice-commands.md` / `capabilities.md`
-- On-demand vision: gate the Grove Vision AI V2: Buildable now?: **Not built — only a binary on/off exists**, tied to sleep-mode entry/exit (`EffectKind.CAPTURE`). The rate-scaling ambition below has zero implementation, not even stubbed — just an unused `kind` param on the `CAPTURE` effect anticipating it; Autonomy impact: **Cannot mean "off during exploration"** — that's how it sees where to go / avoids cliffs. CliffGuard reflex needs a feed whenever it *could* move; Rule: "scale to activity": full rate navigating, low rate stationary-monitoring, off only in sleep. **This is the one remaining open design question.**
-- Sleep / idle mode: servos REST, vision off, governor down, Wi-Fi power-save on: Buildable now?: **BUILT** — `behavior/sleep_mode.py`'s `SleepMode` (AWAKE→DOZING→ASLEEP→ROUSING, auto-sleep after prolonged RESTING, "go to sleep"/"shut down" commands, real wake signals: IMU tap, loud sound, wake (see below); Autonomy impact: Wake triggers already cover the risk noted here — IMU tap / loud sound / wake word all wake it; Rule: done
-- CPU governor → `ondemand`: Buildable now?: **BUILT** — `pi_pipeline.power.set_cpu_governor()` (refuses `powersave`); Autonomy impact: Ramp latency could cause one late 80 Hz control tick after idle; Rule: use `ondemand` (fast ramp), **not** `powersave`; verify with `benchmark_pi.py` loop-jitter
-- Camera resolution / fps down: Buildable now?: with hardware; Autonomy impact: detection may degrade; Rule: drop only if detection still passes
-- PiSugar low-power mode: Buildable now?: with hardware; Autonomy impact: —; Rule: check if it exists and whether the Pi can trigger it
-
-- Sleep / idle mode — servos REST, vision off, governor down, Wi-Fi power-save on: **BUILT** — `behavior/sleep_mode.py`'s `SleepMode` (AWAKE→DOZING→ASLEEP→ROUSING, auto-sleep after prolonged RESTING, "go to sleep"/"shut down" commands, real wake signals: IMU tap, loud sound, wake word, anti-thrash min-sleep hold), wired into `BehaviorDriver.tick()` with real effect dispatch (power-profile switch + camera off in `bindings.py`), 146 lines of tests
-
-
-NOT "no performance impact" — real tradeoffs (flagged, not recommended as free)
-------------------------------------------------------------
-
-- Weighting `FAC_POWER` harder in training — trades agility/speed for current.
-- Lower control rate (80 → 50 Hz) — robustness risk.
-- Slower cruise — cost-of-transport curve means *very* slow can be less
-  efficient per metre; `TARGET_SPEED` 0.10 m/s is already near the efficient
-  point.
-- Battery-aware slowdown at low voltage — deliberately sacrifices performance
-  to extend runtime.
-
-Next
+Open
 ----
 
-- DONE: disable-unused (`pi_pipeline.power`), Wi-Fi power-save toggle,
-  CPU-governor helper — `python -m pi_pipeline.power status|headless|interactive`
-  — **and** idle-REST staged descent (`IdlePosture`) and the sleep-mode state
-  machine (`SleepMode`), both fully built + wired + tested.
-- Focused-session TODO on-demand vision rate-scaling only — the camera
-  currently just goes on/off with sleep mode, not scaled to activity level.
-- Hardware-gated: a real power budget from an inline current meter (the
-  PiSugar S has no telemetry) — active walking, idle-stand, sit, REST, Pi under
-  vision load, Pi asleep. Feeds the sleep-mode timeout tuning.
-- **Forward-looking caution, from Petoi's community forum archive:** if a *real* OS-level power-off is ever added (not needed
-  today — G2's "shut down" voice command is deliberately not an OS power-off,
-  see `archive/plan-detail/phase10-integration.md` "Graceful shutdown"), a community member
-  ([petoi.camp, "Next Steps: Pogo Pins..." thread](https://www.petoi.camp/))
-  reported `sudo shutdown -h now` **just reboots** the Raspberry Pi when
-  attached to a Petoi board via the 2×5 socket, rather than powering off —
-  no resolution found in the thread. Worth a real test before ever wiring a
-  voice command to an actual `shutdown`, not something to assume works.
-
----
+- The camera is only on or off (off in sleep). Scaling its rate to the activity is not built; it cannot be off while G2 might move, because the wall steering needs it.
+- A real power budget needs an inline current meter (walking, standing, sitting, rest, the Pi with and without vision, asleep) to tune the sleep timeouts.
+- Trade-offs not taken, because they cost performance: a heavier power term in training, a lower control rate, a slower walk (0.10 m/s is already near the efficient point), slowing down at low voltage.
 
 Sources
 -------
 
-- [Petoi FAQ](https://www.petoi.com/pages/faq) — confirms BiBoard can power + communicate with Pi via the 2×5 socket, recommends Pi 3A+/Zero
-- Petoi BiBoard V0 Guide — power circuit details
-- [guide.petoi.com — "Raspberry Pi serial port as an interface"](https://guide.petoi.com/apis/raspberry-pi-serial-port-as-an-interface) — the "reduced motion" / stronger-battery note is on the **NyBoard/Nybble** section (two 14500 cells); the parallel **BiBoard/Bittle** section has no equivalent warning
-- Petoi Camp forum — BiBoard power tap thread
-- PiSugar official docs / GitHub wiki — GPIO occupation details
-- Raspberry Pi Forums — servo/Pi shared-battery brownout threads; GPIO 5V-rail-sharing thread
+- [Petoi FAQ](https://www.petoi.com/pages/faq): the BiBoard powers and talks to a Pi through the 2×5 socket.
+- [Raspberry Pi serial port as an interface](https://guide.petoi.com/apis/raspberry-pi-serial-port-as-an-interface): the stronger-battery note sits in the NyBoard/Nybble section; the BiBoard/Bittle section has none.
+- PiSugar's docs and wiki (GPIO use); Raspberry Pi forum threads on shared-battery brownouts and the shared 5 V rail.

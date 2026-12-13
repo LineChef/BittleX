@@ -28,14 +28,9 @@ BiBoard V1 (the controller in Bittle X V2)
 - → **Flash is 4 MB, SRAM 520 KB.** Older Petoi pages that say "16 MB QSPI flash /
   ESP32-WROOM-32D" describe BiBoard **V0**, not V1. This is a tight budget for the
   "run the gait policy on the MCU instead of the Pi" backlog idea.
-- → **Onboard offline voice recognition + speaker already exist.** The Phase 7
-  plan routes wake→STT→Claude→TTS through the Pi; the board's own wake-word/command
-  recognition is a candidate for the wake trigger or an offline command fallback,
-  offloading the Pi.
-- → **Only 4 Grove sockets, and they're typed.** The AI Vision module takes one.
-  Plan any additional Grove sensors around G1=UART2 / G2=I²C / G3-4=analog.
-- → **Servo position feedback: CONFIRMED to exist, but slow — not a control-rate
-  signal.** Full write-up below under "Servo position feedback".
+- → **The onboard voice module listens all the time.** It is not part of G2's voice loop (the Pi does wake word, speech and replies), and a phrase or a TV can trigger its moves; the Pi logs those as `not_from_pi` ([firmware reference](petoi-firmware-reference.md#onboard-voice-module)).
+- → **Only 4 Grove sockets, and they're typed** (G1 = UART2, G2 = I²C, G3/G4 = analog). G2's camera is on the Pi's USB, not a Grove socket.
+- → **Servo position feedback exists but is slow**, and unsafe to read over the Pi's UART while standing (below).
 
 P1S alloy servos (×9: 8 legs + 1 neck)
 --------------------------------------
@@ -57,70 +52,13 @@ P1S alloy servos (×9: 8 legs + 1 neck)
 Servo position feedback
 -----------------------
 
-**Confirmed it exists on the hardware.** Petoi added position feedback to servos
-manufactured after **March 2024** (all with a label/laser-mark after May 2024,
-possibly earlier). It works **only on ESP32 BiBoards** (the BiBoard V1 qualifies),
-not NyBoards. Current **Bittle X V2 ships with feedback servos as standard** —
-Amazon/eBay/Petoi listings all say "alloy feedback servos" for the V2 alloy
-model, which is what was ordered. Petoi *does* also sell a servo set "without
-feedback control", so it's not universal across all their SKUs — but the V2 kit
-has them. **Still do the 30-second check on arrival:** flash latest firmware,
-send serial `f`; if it prints a row of changing numbers as you move the joints by
-hand, they're feedback servos (one column per feedback joint).
+The Bittle X V2 alloy servos report their angle, on ESP32 BiBoards only (`f` prints one row; Petoi also sells servos without it).
 
-**How it works** (`OpenCatEsp32/src/espServo.h`, `readFeedback()` /
-`readAllFeedbackFast()`): the servo reports its angle back **on the same PWM
-signal wire**. The firmware, per joint: re-attaches the pin, writes a special
-~3500 µs pulse (wider than the 500–2500 µs command range) to request a reply,
-**detaches the pin and sets it to INPUT**, then measures the width of the pulse
-the servo sends back and converts it to an angle. It takes 3 samples/joint and
-discards the first; `delay(15)` ms per joint (or a shared `delay(3)` in the "fast"
-all-joints path); 10 ms timeout per pulse.
-
-**This is NOT a control-rate signal.** Reading is blocking, time-multiplexed, and
-**momentarily interrupts the PWM command** on each pin while it reads. A full
-9-joint read is on the order of tens of ms → realistically **~5–20 Hz**, versus
-the 80 Hz sim control loop (or the real BiBoard's ~48–50 Hz). You cannot command
-and read feedback on the same wire at the same rate.
-
-**Serial interface** (over the same link `pi_pipeline` already uses):
-`f` = print one feedback row · `fF` = "movement following" (drag a leg, others
-mirror) · `fl` / `fr` = record / replay a hand-puppeted skill · `c16` = auto
-joint calibration. The higher-level modes need **all** joints to be feedback
-servos.
-
-**Confirmed on real hardware** — this is exactly the "30-second
-check on arrival" above, just run later than day-1. `check_serial send f`
-returned a real 9-value row; querying again after moving one leg by hand
-(no move command sent) changed exactly that leg's two joints by ~150° and
-~98°, every other value moving less than 1° (noise) — real per-servo
-position sensing, not an echo of the last commanded angle. Latency
-measured clean (single connection, drained + spaced 0.15s apart, 19/20
-good reads): **mean 112 ms, min 51.6 ms, max 248 ms** (~4-19 Hz depending
-on the read) — squarely inside the ~5-20 Hz predicted above, and the
-periodic slow reads (~230-250ms, roughly every 3rd query) aren't yet
-explained. Confirms the "not a control-rate signal" conclusion below is
-correct in practice, not just in research. Tooling:
-`pi_pipeline.link.check_serial feedback` (one-connection before/after
-test, avoids the reboot-per-invocation confound of testing this with two
-separate CLI calls).
-
-**Over the Pi's UART (firmware B10_260527, G2 standing on a desk, pod and AI head on):** `f` still returns only its echo on Serial 2 (0 of 5 reads, `check_serial posecheck`; a raw 2 s capture held the echo and IMU frames only). Sending it is not harmless: in the raw capture roll went from -1.5 to -21 deg within 1.5 s of one request (the next request stayed level), and the check logged tilt changes of 15-77 deg during four of five reads. The firmware apparently still releases the servos to read them and prints the result only to USB. So the eased-transition stage 2 (read the pose when it is unknown) stays off; servo reads are not safe while G2 stands.
-
-**Implications for the work:**
-- → **The RL policy must not depend on fast measured joint angles.** Good news:
-  in **residual mode** (the whole resid + survive line) `opencat_gym_env.py`
-  already builds its joint-angle observation history from the **commanded**
-  target (`ref + action·scale`, `step()` ~line 224), not from `getJointStates`.
-  The Pi knows those without any feedback read → no sim-to-real gap here. This
-  only becomes a problem if residual mode is turned off, or a term that reads
-  *measured* angles is added.
-- → The IMU (quaternion + angular velocity) is the only true real-time body
-  signal — feedback servos don't change that.
-- → Where feedback IS useful for the project: one-time **auto-calibration** on
-  assembly, a **"puppet a skill" authoring flow** (backlog: "teach me a trick"),
-  quasi-static **stalled/blocked-joint detection**, and sim-to-real calibration
-  spot-checks — all things that tolerate a slow, blocking read.
+- How: per joint the firmware sends a 3500 µs request pulse on the signal wire, switches the pin to input and times the pulse the servo sends back (`espServo.h`, `readFeedback()`), interrupting the joint's PWM command while it reads. It is a blocking, slow read, not a control-rate signal.
+- Over USB: real per-servo sensing (one leg moved by hand changed only its two joints), mean 112 ms per read (52 to 248 ms), `python -m pi_pipeline.link.check_serial feedback`.
+- Over the Pi's UART: `f` returns only its echo, and the read releases the servos: the body rolled by up to 21 degrees within 1.5 s of a request while standing. So the Pi never reads servo positions while G2 stands, and the eased transitions start from the pose the link knows.
+- Consequence for the walking policy: its joint observations are the commanded targets (`ref + action·scale`), not measured angles, so no feedback is needed. The IMU is the only real-time body signal.
+- Where feedback helps: calibration on assembly, puppeting a skill by hand (`fl` / `fr` record and replay, `fF` mirrors a dragged leg), and slow stalled-joint checks.
 
 Bittle X body + battery
 -----------------------

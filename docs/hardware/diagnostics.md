@@ -9,30 +9,14 @@ pre-hardware.
 Status at a glance
 ------------------
 
-- Structured session log, black-box ring buffer, session manifest, failure taxonomy, decision events (`diag/core.py`): **Built and in use**
-- Watchdog and heartbeat for the control loop (`diag/watchdog.py`), post-hoc tooling (`python -m pi_pipeline.diag`): **Built and in use**
+- Structured session log, black-box ring buffer, session manifest, failure taxonomy, decision events (`diag/core.py`): built and in use
+- Watchdog and heartbeat for the control loop (`diag/watchdog.py`), post-hoc tooling (`python -m pi_pipeline.diag`): built and in use
 - System sampling for battery and Pi thermal (`diag/sysmon.py`): Built; the Pi-specific reads degrade to nothing off the Pi
-- Crash forensics for the voice service and exploration (`diag/crashwatch.py`): **Built and in use**
-- Disk-space warning (`util/disk.py`): **Built and in use**
-- Live Wi-Fi stream to a laptop, longer-term trend storage: **Designed, not built** (Phase 3, only if needed)
+- Crash forensics for the voice service and exploration (`diag/crashwatch.py`): built and in use
+- Disk-space warning (`util/disk.py`): built and in use
+- Live Wi-Fi stream to a laptop, longer-term trend storage: not built, only if needed
 
 Package overview: [`../../pi_pipeline/diag/README.md`](../../pi_pipeline/diag/README.md).
-
-What exists today
------------------
-
-- Per-module `logging`: `logging.getLogger("g2.link")`, `"g2.link.recovery"`,
-  etc. Goes to stderr/console. Not captured, not correlated, no session index.
-- `run_gait --log`: per-tick CSV (t, rpy, gyro, 8 joint deg, and now
-  `guard_state / hottest_j / hottest_frac / duty_s`). Gait loop only.
-- `benchmark_pi.py`: one-shot timing/thermal/RAM harness, not a run logger.
-- `sysid_collect.py`: logs commanded joint angles for offline sysid.
-
-Gaps: nothing unified across subsystems, no session manifest, no severity
-taxonomy, no pre-incident telemetry, no way to line up a vision event against a
-gait event against a link event, no crash context.
-
----
 
 Design — four pieces
 --------------------
@@ -130,7 +114,7 @@ Debugging behaviour needs the *reason*, not just the action. Convention:
   each exposes a `last_reason: str` explaining its most recent `update()`.
   Implemented: `behavior/idle_posture.py` (`IdlePosture`),
   `behavior/mode_controller.py` (`ModeController`), `behavior/explore.py`
-  (`Explorer`). To add: `RecoveryFSM`, vision `avoidance`.
+  (`Explorer`).
 - `BehaviorDriver`: composes those and emits the transition markers itself
   (as `DIAG` effects); the runtime's bindings log each one through `behavior/bindings.py`
   `_default_diag`, with the level and event name from `behavior/diag_bridge.py`'s map
@@ -184,53 +168,11 @@ Storage / transport
 
 ---
 
-Phasing
--------
+Still open
+----------
 
-- Phase 1 — DONE, pre-hardware:
-  `pi_pipeline/diag/` built (`f18230c`) — `Diag` JSONL logger + `DiagLogHandler`
-  / `bridge_stdlib_logging` + `RingBuffer` + manifest writer (git SHA/dirty,
-  config snapshot, policy hash, argv/host) + `python -m pi_pipeline.diag
-  list/summarize/tail/replay/sync`. Auto-flush the ring on ERROR+/named events.
-  6 tests. Retrofit status:
-  - `run_gait.py` — emits `imu.stale`, `skill.mode`, `cliff.frozen`, the
-    `servo.thermal_*` family, `loop.exception`. **done.**
-  - `thermal_guard` / `recovery` — stay pure; their driving loop (`run_gait`)
-    logs from the guard snapshot / `last_reason`. **done via the loop.**
-  - `serial_link` — emits `link.lost` / `link.reconnect` with a `gap_s`
-. **done.**
-  - `BehaviorDriver` — emits `DIAG` *effect* markers on every transition;
-    `behavior/diag_bridge.py` `emit_tick(tick)` turns them into
-    `mode.transition` / `posture.transition` / `enroll.*` / `cliff.reflex`
-    events. 3 tests. **done.**
-  - Folding `run_gait --log` CSV in as a ring-buffer source: still open (minor).
-- Phase 2 — non-hardware parts DONE:
-  - `pi_pipeline/diag/watchdog.py` — `WatchdogCore` (pure timing logic:
-    heartbeat Hz + stall latch, fake-clock tested) + `Watchdog` thread. Control
-    loop calls `wd.beat()` each tick; the thread logs `sys/INFO/heartbeat`
-    every 1 s and, on a stall past `stall_after_s`, logs `sys/ERROR/loop.stall`
-    (auto-flushes the black box) and calls `on_stall` (wired to send `d` in
-    `run_gait.py`).
-  - `diag.incident(sub, name, **kv)` — the explicit dump-on-incident entry
-    point; `_FLUSH_NAMES` expanded to the whole failure taxonomy so any of
-    those names flushes the ring even at INFO.
-  - `diag.install_excepthook()` — unhandled exception → `sys/FATAL/unhandled.exception`
-    + black-box flush + manifest finalized `clean_exit=false`, then the normal
-    handler. Wired in `run_gait.py`.
-  - `diag.close()` now **finalizes the manifest** (duration, per-level event
-    counts, incident count, clean/crash).
-  - `pi_pipeline/diag/sysmon.py` — `Sysmon.sample(emit)` (watchdog calls it
-    each heartbeat): `read_soc_temp_c` works on any Linux; `read_pi_throttled`
-    (`vcgencmd`) and `read_battery_v` are `# HARDWARE` stubs returning `None`,
-    so it's a no-op on a dev machine. Emits `battery.sag` / `pi.thermal_throttle`
-    (rate-limited) once real readings exist.
-  - Unit-tested. **Still hardware-gated:** validating the black box captures a real
-    fall / link drop; the battery ADC source.
-- Phase 3 — as needed: live Wi-Fi stream + laptop listener, longer-term
-  trend rollups across sessions.
-
-Phase 1 is not hardware-gated and pairs naturally with the ONNX-export /
-Pi-bring-up work already queued.
+- Validating on a real fall or link drop that the black box captured what led up to it.
+- A battery ADC source for `diag/sysmon.py` (its battery read returns nothing), folding the `run_gait --log` CSV into the ring buffer, and a live Wi-Fi stream to a laptop if ever needed.
 
 Disk-space warning
 ------------------
@@ -239,7 +181,7 @@ Disk-space warning
 logs a WARNING (journal) and writes a `disk.full` event to the diagnostics log, and repeats at most every 6 hours while it stays above; dropping
 back below re-arms it. `python -m pi_pipeline.doctor` shows the same figure. The systemd journal is separately capped at 50 MB
 (`/etc/systemd/journald.conf.d/persistent.conf` on the Pi). The unbounded folders are `~/g2_logs` (one small folder per service start, ~20 KB each),
-`~/g2_runs` and `~/g2_cap`; there is no automatic cleanup of them yet.
+`~/g2_runs` and `~/g2_cap`; at each voice-service start `util/tidy.py` deletes old session folders and walk logs (`G2_TIDY_DAYS`, `0` turns it off).
 
 
 Crash forensics for the voice service and exploration sessions
