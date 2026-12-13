@@ -48,12 +48,15 @@ def _med(xs):
     return round(S.median(xs), 1) if xs else None
 
 
+NOT_MOVES = ("doubt", "estimate_check")
+
+
 def summary(attempts: list) -> dict:
     swings, turned, backs, steps, n_backs, n_scans, ends, secs, made = [], 0, 0, [], [], [], Counter(), [], 0
     kind_s: dict = {}
     timed_total = []
     for _t, a, lu in attempts:
-        s = lu["steps"]
+        s = [x for x in lu["steps"] if x.get("action") not in NOT_MOVES]          # the doubt and estimate-check entries are notes, not moves
         steps.append(len(s))
         n_backs.append(sum(x.get("action") == "back" for x in s))
         n_scans.append(sum(x.get("action") in ("scan", "arc") for x in s))

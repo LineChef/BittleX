@@ -466,6 +466,8 @@ def lineup(look, mover, max_steps: int = 120, say=print, target_in: float | None
         st.hint_d = None if hint_d is None else float(hint_d)                       # its carried distance: the closer look after the turn backs up when it is near (HINT_NEAR_IN)
         st.hint_b, st.hint_why, st.hint_carried = float(hint_b), "where the tub should be after the retrieval", True      # `hint_b`: the tub's bearing carried through the retrieval's moves (`carry`): not in the first picture, he turns toward it once before any scan
     pred = None                                                                          # where the last move should have put the tub (predict)
+    est = (float(hint_d), float(hint_b)) if hint_b is not None and hint_d is not None else None   # the tub carried through the retrieval, carried on through his moves here until the first reading: logged against it as an "estimate_check" (how good the carried tub is)
+    est_moves: list = []
     sights: list = []                                                                    # the far first sightings and whether a second picture confirmed each (returned as "first_sights")
     unseen = first is None                                                               # the last decision had no tub (or this is the start with no reading in hand): the next far reading is a first sighting
     searching = False                                                                    # "searching for the basket" aloud once when a search for the tub begins (owner, 2026-11-25)
@@ -501,6 +503,11 @@ def lineup(look, mover, max_steps: int = 120, say=print, target_in: float | None
             if not agreed:
                 st.hint_b, st.hint_why, st.hint_carried = float(reading.bearing_deg), "the unconfirmed sighting", False
             reading = again if agreed else None
+        if est is not None and reading is not None:
+            st.log.append({"action": "estimate_check", "value": 0.0, "why": "the carried tub against the first reading of it", "carried": [round(est[0], 1), round(est[1], 1)],
+                           "handed": [round(float(hint_d), 1), round(float(hint_b), 1)], "read": [round(float(reading.claw_in), 1), round(float(reading.bearing_deg), 1)],
+                           "edge": bool(getattr(reading, "touches_edge", False)), "moves": est_moves, "t_s": round(clock() - t0, 1)})
+            est = None
         st.untrusted = untrusted or ("no prediction to check it against" if pred is None else "")      # no prediction: the first reading, or the first after a picture with no tub (or a look)
         was_forwards = st.doubt_forwards
         act = next_action(reading, st, target_in, dist_tol, align_tol, close_tol, near_in)
@@ -546,4 +553,7 @@ def lineup(look, mover, max_steps: int = 120, say=print, target_in: float | None
             st.log[-1]["heading"] = heading                                                  # the board's yaw before and after this move (data for the turn bias)
         if went_over:                                                                      # the line-up ends there, the caller lays him down
             return {"outcome": "fell", "steps": st.log, "last": reading, "first_sights": sights}
+        if est is not None:
+            est = carry(est, act.kind, act.value)                                          # None after a move it cannot follow (an arc): no check for this line-up
+            est_moves.append([act.kind, round(act.value, 1)])
     return {"outcome": "too_many_steps", "steps": st.log, "last": reading, "first_sights": sights}

@@ -1948,7 +1948,8 @@ def lineup_phase(env, rec: dict, say=print, persist=lambda state="running": None
                     return why
             elif r["outcome"] != "retrieved":
                 return r["outcome"]
-    where["lineup"] = {"outcome": lu["outcome"], "steps": lu["steps"], "attempts": lu.get("attempts"), "resets": lu.get("resets"), "forced": lu.get("forced"), "hint_b": None if hint is None else round(hint, 1)}
+    where["lineup"] = {"outcome": lu["outcome"], "steps": lu["steps"], "attempts": lu.get("attempts"), "resets": lu.get("resets"), "forced": lu.get("forced"), "hint_b": None if hint is None else round(hint, 1),
+                       "hint_d": None if hint is None or hint_d is None else round(float(hint_d), 1)}         # the carried tub's distance too (the near back-up's input; the "estimate_check" step logs it against the first reading)
     persist()
     return None if lu["outcome"] in LINEUP_GO else lu["outcome"]
 

@@ -107,3 +107,16 @@ def test_the_regress_negatives_leave_out_tub_pictures_and_repeats(tmp_path):
     neg, pos = fr.split_negatives(str(tmp_path))
     assert [os.path.relpath(f, tmp_path) for f in neg] == ["wall/shot_075.jpg", "wall_calibration/puck-floor/y.jpg"]
     assert [os.path.basename(f) for f in pos] == ["shot_107.jpg"]
+
+
+def test_the_report_lists_each_tub_estimate_check_and_sums_up_the_errors():
+    """The carried tub against the first reading of it (the line-up's "estimate_check" steps), per attempt and summed over the sessions shown."""
+    rr = load("g2_goal_run_report")
+    chk = {"action": "estimate_check", "carried": [14.0, 33.0], "handed": [14.0, 153.0], "read": [8.0, 30.0], "edge": True, "moves": [["scan", 54.0], ["scan", 54.0]]}
+    at = {"lineup": {"steps": [chk, {"action": "back", "value": 6.0}]}, "start": {"lineup": {"steps": [dict(chk, carried=[10.0, 0.0], read=[12.0, 4.0], edge=False)]}}}
+    xs = rr.estimate_checks(at)
+    assert len(xs) == 2 and rr.estimate_checks({}) == []
+    line = rr.estimate_line(xs[0])
+    assert "carried 14.0 in +33 deg" in line and "read 8.0 in" in line and "error -6.0 in -3 deg" in line and "cut off" in line and "scan 54" in line
+    s = rr.estimate_summary(xs)
+    assert "checks: 2" in s and "median -2.0 in" in s and "1 first reading" in s

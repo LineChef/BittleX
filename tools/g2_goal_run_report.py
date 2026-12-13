@@ -101,6 +101,38 @@ def gaps(times: list[float], limit: float = GAP_S) -> list[tuple]:
     return [(a, b, round(b - a, 1)) for a, b in zip(times, times[1:]) if b - a > limit]
 
 
+def estimate_checks(at: dict) -> list[dict]:
+    """The basket line-up's "estimate_check" steps of an attempt (the tub carried through the retrieval against the first reading of it), from the attempt's own line-up and the round start's."""
+    out = []
+    for where in (at, at.get("start") or {}):
+        lu = where.get("lineup") if isinstance(where, dict) else None
+        for x in (lu or {}).get("steps") or []:
+            if x.get("action") == "estimate_check" and x.get("carried") and x.get("read"):
+                out.append(x)
+    return out
+
+
+def estimate_line(x: dict) -> str:
+    """One estimate check in words: carried against read, the error (read minus carried; a negative distance error means the carried tub was too far)."""
+    c, r = x["carried"], x["read"]
+    dd, db = float(r[0]) - float(c[0]), (float(r[1]) - float(c[1]) + 180.0) % 360.0 - 180.0
+    moves = ", ".join(f"{k} {v:g}" for k, v in x.get("moves") or []) or "none"
+    return (f"tub estimate: carried {c[0]:.1f} in {c[1]:+.0f} deg (handed over {x['handed'][0]:.1f} in {x['handed'][1]:+.0f}), read {r[0]:.1f} in {r[1]:+.0f} deg"
+            + (" (cut off at the edge)" if x.get("edge") else "") + f": error {dd:+.1f} in {db:+.0f} deg after moves: {moves}")
+
+
+def estimate_summary(checks: list[dict]) -> str:
+    """The carried tub's errors over the sessions shown: count, median distance and bearing error (read minus carried), and how many first readings were cut off at the edge."""
+    dd = sorted(float(x["read"][0]) - float(x["carried"][0]) for x in checks)
+    db = sorted((float(x["read"][1]) - float(x["carried"][1]) + 180.0) % 360.0 - 180.0 for x in checks)
+    mid = len(dd) // 2
+    med_d = dd[mid] if len(dd) % 2 else (dd[mid - 1] + dd[mid]) / 2
+    med_b = db[mid] if len(db) % 2 else (db[mid - 1] + db[mid]) / 2
+    edge = sum(bool(x.get("edge")) for x in checks)
+    return (f"=== tub estimate checks: {len(checks)}, distance error median {med_d:+.1f} in (range {dd[0]:+.1f} to {dd[-1]:+.1f}), bearing error median {med_b:+.0f} deg"
+            f" (range {db[0]:+.0f} to {db[-1]:+.0f}); {edge} first reading(s) cut off at the edge (an edge-cut distance reads long)")
+
+
 def fmt(sec: float) -> str:
     sec = int(sec)
     return f"{sec // 3600:02d}:{sec // 60 % 60:02d}:{sec % 60:02d}"
@@ -160,6 +192,7 @@ def main(argv: list | None = None) -> None:
     if not sess:
         print("no finished session found")
         return
+    checks: list = []
     for s in sess:
         t0, t1 = _t(s["start"]), _t(s["end"])
         print(f"=== session {s['session']} ({s['goal']}) {s['start']} to {s['end']}: {s['why']}, {len(s['attempts'])} attempt(s)")
@@ -174,6 +207,9 @@ def main(argv: list | None = None) -> None:
                 if (at.get("numbers") or {}).get("punt_at_in") is not None:
                     bits.append(f"punted from {at['numbers']['punt_at_in']} in at {at['numbers'].get('punt_bearing_deg')} deg")
                 print("      " + "; ".join(bits))
+            for x in estimate_checks(at):
+                checks.append(x)
+                print("      " + estimate_line(x))
         since, until = t0.strftime("%Y-%m-%d %H:%M:%S"), t1.strftime("%Y-%m-%d %H:%M:%S")
         text = ""
         for boot in ("", "-b -1"):
@@ -242,6 +278,8 @@ def main(argv: list | None = None) -> None:
             if not a.keep:
                 shutil.rmtree(tmp, ignore_errors=True)
                 print("(the copied pictures were deleted)")
+    if checks:
+        print(estimate_summary(checks))
 
 
 if __name__ == "__main__":

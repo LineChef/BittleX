@@ -2380,3 +2380,26 @@ def test_every_acting_look_in_basket_run_rechecks_a_weak_read_and_check_modes_r1
     (pkg / "body.py").write_text((root / "pi_pipeline" / "body.py").read_text())
     monkeypatch.setattr(cm, "PKG", pkg)
     assert sorted((v["file"], v["line"]) for v in cm.violations() if v["rule"] == "R17") == [("behavior/mine.py", 2), ("goals/mine.py", 2)]
+
+
+def test_the_line_up_logs_the_carried_tub_against_its_first_reading(monkeypatch):
+    """The tub handed over from the retrieval (hint_b, hint_d) is carried through the line-up's moves until the first reading and logged against it once ("estimate_check"); the attempt's line-up record keeps hint_d."""
+    monkeypatch.setenv("G2_LINEUP_DOUBT_FORWARD", "0")
+
+    class M:
+        def __getattr__(self, kind):
+            if kind == "set_distance":
+                raise AttributeError(kind)
+            return lambda v: "ok"
+    looks = iter([None, B(10.0, 5.0)])
+    lu = bl.lineup(lambda: next(looks, B(16.5, 0.0)), M(), say=lambda s: None, hint_b=90.0, hint_d=12.0)
+    checks = [x for x in lu["steps"] if x["action"] == "estimate_check"]
+    assert len(checks) == 1
+    c = checks[0]
+    assert c["handed"] == [12.0, 90.0] and c["read"] == [10.0, 5.0] and c["moves"] and c["moves"][0][0] == "scan"
+    assert abs(c["carried"][1] - (90.0 - bl.TURN_REAL_RATIO * sum(v for _k, v in c["moves"]))) < 0.2       # carried through the turn toward it
+    lu = bl.lineup(lambda: B(16.5, 0.0), M(), say=lambda s: None, hint_b=90.0)                             # no distance handed over: no check
+    assert not [x for x in lu["steps"] if x["action"] == "estimate_check"]
+    from pathlib import Path
+    src = Path(br.__file__).read_text()
+    assert '"hint_d": None if hint is None or hint_d is None' in src
