@@ -5,13 +5,7 @@ kind: overview
 
 # What G2 can do
 
-This page lists G2's abilities in plain terms, grouped by what a person would notice. Each entry says whether the ability works today or is only partly proven. For how each part works, see [How it works](how-it-works.md).
-
-**Labels used below**
-
-- Working: Runs today on G2 or in simulation.
-- Built, not yet proven: The code is finished and tested against stand-ins, but it has not yet been exercised on the real robot.
-- Parked: Investigated, with the outcome recorded, and not being worked on now.
+G2's abilities in plain terms, each marked working, built but not yet proven on the robot, or parked (investigated and set aside). How each part works: [How it works](how-it-works.md).
 
 Moving
 ------
@@ -21,6 +15,8 @@ Moving
 - Built-in tricks: State: Working, with exceptions; Notes: About twenty Petoi skills have friendly names (bow, nod, stretch and more). Wave, scratch, shake paw, high five and hop are refused because they tip G2 over. See [Disabled moves](hardware/disabled-moves.md).
 - Carpet mode: State: Built, not yet proven; Notes: "Carpet mode" switches to Petoi's own carpet gait. No learned gait walks well on carpet.
 - Stepping over ledges: State: Parked; Notes: No trained policy crosses steps above about 0.3 in.
+- Picking up and throwing: State: Working; Notes: The claw picks a puck up from the floor in front of him and the scripted lob throws it about 25 inches. See [Arm skills](hardware/arm-skills.md) and [Throw results](hardware/throw-results.md).
+- Self-righting: State: Working by hand, few tries in service; Notes: After a fall onto his side, a claw flip rolls him back onto his belly. See [Self-righting](hardware/self-righting.md).
 
 Talking and listening
 ---------------------
@@ -53,7 +49,7 @@ Acting on its own
 
 - Looking around while still: State: Working; Notes: G2 turns toward sounds and follows a person with its gaze. It does not walk in this mode.
 - Exploring a room: State: Working in a small room; Notes: After a spoken go-ahead, G2 walks, turns away from walls, reacts to bumps, takes pictures and narrates. See [Exploration mode](guides/exploration-mode.md).
-- Goals: State: Working, mixed results; Notes: G2 is given a goal such as punting a ball, makes up to ten attempts and adjusts its approach between them. See [Goals](guides/goals.md) and [Punt](guides/punt.md).
+- Goals: State: Working, mixed results; Notes: G2 practises a task (punting a ball, throwing a puck into a basket, turning away from walls, photographing new objects), scores each attempt and adjusts one setting at a time. See [Goals](goals/README.md).
 - Resting and sleeping: State: Working; Notes: After a quiet stretch G2 sits, lies down and then sleeps. Sleep lowers the Pi's power use and turns the camera off.
 - Personality: State: Working; Notes: Traits such as curiosity and playfulness, and a mood that follows recent interaction, shape both the replies and the behaviour.
 
@@ -76,6 +72,6 @@ Tools for people running G2
 ---------------------------
 
 - Shell helpers for the common tasks, listed in the [Cheat sheet](guides/cheatsheet.md) and [Shell helpers](guides/shell-helpers.md).
-- A guided hardware bring-up and a readiness checklist. See Bring-up sequence.
+- A guided hardware bring-up and a readiness checklist. See [Pi bring-up](guides/pi-bring-up.md).
 - A review page for naming the pictures G2 takes while exploring.
 - Reports on each session: walks, speech delay, wake-word triggers, API use and problems.

@@ -57,17 +57,14 @@ Each is an independent module; they reach each other only through small, deliber
 
 - Voice (`voice/`): Job: Wake word, speech to text, Claude call, text to speech; local commands that never call the API (stop, floor, sleep, walk for N seconds); Seam to the rest: `Memory.recall` before a Claude call, `Memory.record` after; `perform_skill` tool to the link; Detail: [`guides/voice-commands.md`](guides/voice-commands.md)
 - Memory (`memory/`): Job: Persistent exchange log (BM25 search) plus short facts G2 saves itself with the `remember` tool; sleep-time consolidation; Seam to the rest: one function pair on the voice loop; Detail: [`how-it-works.md`](how-it-works.md)
-- Behavior (`behavior/`): Job: Autonomous behavior. `BehaviorDriver.tick()` reads inputs and returns an ordered list of `Effect`s; it never touches I/O. `bindings.py` maps effects to real sinks. (see below); Seam to the rest: `Effect` list out; sensors and detections in; Detail: [`guides/exploration-mode.md`](guides/exploration-mode.md)
-- Goals (`goals/`): Job: Goal sessions started on request: each attempt is scored from G2's own sensors and judged on the Pi (no API call) to change the next; journal, spoken suggestions, report. The first approach is the ball chase; Seam to the rest: runs as its own unit (the voice service steps aside, like exploration); lessons into memory as facts; suggestions said by the voice service when it starts; Detail: [`guides/goals.md`](guides/goals.md)
+- Behavior (`behavior/`): Job: Autonomous behavior. `BehaviorDriver.tick()` reads inputs and returns an ordered list of `Effect`s and never touches I/O; `bindings.py` maps effects to real sinks. It composes the mode controller, exploration (a stationary "attentive" tier and a voice-armed "roam" tier), idle posture, sleep, the thermal governor and emergency stop; the basket and punt sequences, the claw look and the body guards live here and in `gait/`; Seam to the rest: `Effect` list out; sensors and detections in; Detail: [`guides/exploration-mode.md`](guides/exploration-mode.md)
+- Goals (`goals/`): Job: Goal sessions (ball punt, basket, walls, new objects): each attempt is scored from G2's own sensors and judged on the Pi (no API call) to change the next; journal, spoken suggestions, report; Seam to the rest: runs inside the voice service, borrowing its link, camera and IMU stream; lessons into memory as facts; Detail: [`goals/README.md`](goals/README.md), [`guides/goals.md`](guides/goals.md)
 - Personality (`personality/`): Job: Composable traits (curiosity, mood, bonds …) that add to the Claude system prompt and to the behavior parameters; Seam to the rest: `Personality.system_prompt()`, `behavior_params()`, `cues()`; Detail: `personality/` code
 - Vision (`vision/`): Job: Camera feed, detections, pictures, wall-distance reading, recognition by instance (`object_gallery`); Seam to the rest: detections to the behavior layer; scene text to the voice layer; Detail: [`vision/README.md`](vision/README.md)
 - Gait (`gait/`): Job: The 80 Hz loop (`run_gait.py`), used when the learned walk is selected (the default walk with the claw arm is Petoi's scripted `wkArmF`, played by the firmware): a learned residual on the scripted `wkF` walk, exported to ONNX, plus heading hold, stand-up ramp, thermal and jam guards, carpet detection, fall guard; Seam to the rest: commands through the link; IMU in; Detail: [`guides/gait-deployment.md`](guides/gait-deployment.md), [`rl/walking-policy.md`](rl/walking-policy.md)
 - Link (`link/`): Job: The one shared serial link: reconnects, builds command strings, refuses dangerous commands, traces to a JSONL file; Seam to the rest: everyone sends through it; Detail: `link/` code, [`hardware/petoi-firmware-reference.md`](hardware/petoi-firmware-reference.md)
 - Diagnostics, power, supervision (`diag/`, `power/`, `util/`): Job: Per-session event log plus black-box ring buffer, control-loop watchdog, worker supervisor, Pi power levers; Seam to the rest: used by all; Detail: [`hardware/diagnostics.md`](hardware/diagnostics.md), [`hardware/pi-power.md`](hardware/pi-power.md)
 - Telemetry (`telemetry/`): Job: Writes every walk to an automatic log with a sidecar (floor, policy, hardware epoch); feeds the real-data pipeline; Seam to the rest: files on disk; Detail: [`rl/real-data-pipeline.md`](rl/real-data-pipeline.md)
-
-- Behavior (behavior/): Autonomous behavior. `BehaviorDriver.tick()` reads inputs and returns an ordered list of `Effect`s; it never touches I/O. `bindings.py` maps effects to real sinks. Composes the mode controller, exploration (a stationary "attentive" tier and a voice-armed "roam" tier), idle posture, sleep, enrollment, thermal governor, chirps, emergency stop
-
 
 Feature flags (`features.py`, set by `G2_FEATURES`) gate every major subsystem so bring-up can enable one thing at a time: [`guides/feature-flags.md`](guides/feature-flags.md). Environment switches: [`guides/settings-switches.md`](guides/settings-switches.md).
 
@@ -78,7 +75,7 @@ How a walk happens
 2. When the learned walk is selected, the gait loop builds an observation from the IMU stream and the last joint commands, runs the ONNX policy, and adds its residual (bounded to ±30°) to the scripted `wkF` joint targets.
 3. A closed-loop front-left foot trim holds the starting heading when enabled.
 4. Guards run on every tick: stand/fall, thermal (I²t servo heat estimate), jam, battery under load. A critical reading rests the legs.
-5. Joint commands go out through the link to the BiBoard. The stand-up that starts any walk uses an eased 0.8 s ramp.
+5. Joint commands go out through the link to the BiBoard. The stand-up before any walk is the eased stand-up played by the board.
 
 How training reaches the robot
 ------------------------------
@@ -91,12 +88,12 @@ What is deliberately not here
 - No learned vision inside the walking policy (tried and closed); vision picks a scripted skill or slows the speed command from above the frozen gait.
 - No fork of the OpenCat firmware.
 - Claude API calls are used sparingly; anything that can be a local rule, table or small model on the Pi is.
-- The Petoi AI Head and the robot-arm module are not part of the running build.
+- The Petoi AI Head is not part of the running build (the claw arm replaced it).
 
 Code map
 --------
 
-Where each part of the code is documented. Each package has its own README next to the code; the docs pages explain how to use and operate the part. How the pieces fit: [`architecture.md`](architecture.md).
+Where each part of the code is documented. Each package has its own README next to the code; the docs pages explain how to use and operate the part.
 
 ### `pi_pipeline/`: runs on the Pi
 
@@ -104,7 +101,7 @@ Where each part of the code is documented. Each package has its own README next 
 - `personality/`: Does: Traits that shape the prompt, behavior and cues; Code README: [`personality/README.md`](../pi_pipeline/personality/README.md); Docs: [`how-it-works.md`](how-it-works.md)
 - `memory/`: Does: Exchange log, facts, consolidation, review UI; Code README: [`memory/README.md`](../pi_pipeline/memory/README.md); Docs: [`how-it-works.md`](how-it-works.md)
 - `reflection/`: Does: Session recaps and reflection notes; Code README: [`reflection/README.md`](../pi_pipeline/reflection/README.md)
-- `goals/`: Does: Goal sessions: attempts judged on the Pi to change the next, journal, spoken suggestions, report; Code README: [`goals/README.md`](../pi_pipeline/goals/README.md); Docs: [`guides/goals.md`](guides/goals.md)
+- `goals/`: Does: Goal sessions: attempts judged on the Pi to change the next, journal, spoken suggestions, report; Code README: [`goals/README.md`](../pi_pipeline/goals/README.md); Docs: [`goals/README.md`](goals/README.md), [`guides/goals.md`](guides/goals.md)
 - `behavior/`: Does: The driver, exploration, idle, sleep, wall avoidance; Code README: [`behavior/README.md`](../pi_pipeline/behavior/README.md); Docs: [`guides/exploration-mode.md`](guides/exploration-mode.md)
 - `vision/`: Does: Camera, detections, pictures, wall distance, recognition; Code README: [`vision/README.md`](../pi_pipeline/vision/README.md); Docs: [`vision/README.md`](vision/README.md), [`vision/picture-library.md`](vision/picture-library.md)
 - `gait/`: Does: The 80 Hz loop, steering, stand-up, guards, tools; Code README: [`gait/README.md`](../pi_pipeline/gait/README.md); Docs: [`guides/gait-deployment.md`](guides/gait-deployment.md), [`rl/walking-policy.md`](rl/walking-policy.md)

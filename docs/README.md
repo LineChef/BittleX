@@ -5,16 +5,14 @@ kind: overview
 
 # G2 documentation
 
-G2 is a Petoi Bittle X robot dog that walks with a learned gait, sees through an onboard camera, talks through the Claude API and remembers past conversations. These pages explain how G2 works, how to build and run it, and how the software is organised.
+G2 is a Petoi Bittle X robot dog with a Raspberry Pi on his back: he walks with a learned gait, sees through a camera on his claw, talks through the Claude API, remembers past conversations and practises goals on his own. These pages explain how G2 works, how to build and run him, and how the software is organised.
 
 New here
 --------
 
-Read these three pages in order.
-
-1. [How it works](how-it-works.md) is a plain-language tour of walking, voice, memory, vision and behaviour.
-2. [What G2 can do](capabilities.md) lists the abilities and how well each one works today.
-3. [Architecture](architecture.md) shows how the hardware and software pieces fit together.
+1. [How it works](how-it-works.md): a plain-language tour of walking, voice, memory, vision, behaviour and goals.
+2. [What G2 can do](capabilities.md): the abilities and how well each works.
+3. [Architecture](architecture.md): how the hardware and software pieces fit together.
 
 Build and operate G2
 --------------------
@@ -25,7 +23,6 @@ Build and operate G2
 - Look up a command: [Cheat sheet](guides/cheatsheet.md)
 - See every spoken command: [Voice commands](guides/voice-commands.md)
 - Set up the Raspberry Pi: [Pi bring-up](guides/pi-bring-up.md)
-- Bring the hardware up step by step: Bring-up sequence
 - Change settings and switches: [Settings and switches](guides/settings-switches.md)
 - Understand what G2 is made of: [As built](hardware/as-built.md)
 - Follow the wiring, mounting and calibration record: [Blueprints](../blueprints/README.md)

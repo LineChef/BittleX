@@ -30,7 +30,9 @@ Phases
 - Voice and Claude: Working on the robot. Wake word, spoken commands and conversation run on the Pi.
 - Perception: The camera detects objects on its own hardware. "What do you see", ball finding and exploration pictures work. Vision-based navigation is switched off for now.
 - Memory: Working. Facts and past conversations persist on the Pi.
-- Integration: In progress. Exploration and the ball goal run on G2. A long run of the full application is still to do.
+- Goals: In progress. G2 practises tasks on his own, judged on the Pi: the ball punt, the basket (pick up, line up, throw, find the puck after a miss) and the standing wall goal run on G2. See [Goals](goals/README.md).
+- Self-righting: In progress. A claw flip rolls him from his side onto his belly. See [Self-righting](hardware/self-righting.md).
+- Integration: In progress. Exploration and goals run inside the voice service on G2. A long run of the full application is still to do.
 
 Decisions that shape the project
 --------------------------------
@@ -45,8 +47,8 @@ Decisions that shape the project
 What comes next
 ---------------
 
-1. Prove that G2 stays upright at pose and turn changes. Falls there are the main open problem.
-2. Run the ball goal inside the voice service and compare it with the earlier standalone runs.
+1. Remove the reasons someone must be in the room: falls at transitions, self-righting in service, and basket sessions that run back to back unattended.
+2. A full basket round from the circle search to the shot, reliably.
 3. Explore a larger room to test the camera and speech timing.
 4. Recalibrate the wall-distance estimate for the claw camera.
 5. Find a gait that walks on carpet, and a higher-stepping gait that crosses small ledges.

@@ -5,7 +5,7 @@ kind: concept
 
 # How It Works
 
-A plain-language tour of G2's parts: **walking, voice, memory, vision, behavior and the link**. Enough to understand the shape of each without reading the code. How the modules fit together technically: [`architecture.md`](architecture.md). What works today: [Capabilities](capabilities.md).
+A plain-language tour of G2's parts: walking, voice, memory, vision, behavior, goals and the link. Enough to understand the shape of each without reading the code. How the modules fit together technically: [`architecture.md`](architecture.md). What works today: [Capabilities](capabilities.md).
 
 The guiding design choice: these are **independent systems**, not one "brain." Voice, memory, vision, behavior and the robot link are separate modules that reach each other only through small, deliberate seams. Walking is a separate effort again, trained in simulation. That keeps each piece testable and replaceable on its own.
 
@@ -24,7 +24,7 @@ The goal: a four-legged robot that walks without every joint movement being hand
 
 **On the real robot, extra layers sit around it:**
 
-- a closed-loop trim of the front-left foot that holds the starting heading (the front feet steer G2);
+- a fixed trim of the front-left foot per policy that keeps the walk straight on hardwood (the front feet steer G2);
 - an eased stand-up ramp before any walk, and an eased move into every firmware skill;
 - guards for servo heat, jams, falls and battery under load;
 - carpet detection from the IMU, since carpet changes how he slips.
@@ -47,7 +47,7 @@ The goal: talk to G2 and have him talk back, powered by Claude, with the robot a
 3. Local commands first: A set of spoken commands never reach Claude: stop and emergency stop, sleep and shut down, "the floor is tile", "walk for ten seconds", and more. They are fast, free and work offline. [`guides/voice-commands.md`](guides/voice-commands.md)
 4. Think: Anything else goes to Claude through the API, together with relevant memory. Claude replies with words and may call a tool to move.
 5. Speak: The reply is turned into speech on the Pi (Piper), run through a robot-voice effect, and played on the speaker. The next sentence is synthesised while the previous one plays.
-6. Act: If Claude called `perform_skill` (sit, wave, walk), the command goes out over the link.
+6. Act: If Claude called `perform_skill` (sit, walk, a trick), the command goes out over the link; moves that tip G2 over on his payload are refused there.
 
 Only step 4 uses the cloud, and API calls are used sparingly. G2 also plays short sounds (a chime at the wake word, cues when the gait switches or a picture is taken) so it is clear what he is doing without looking.
 
@@ -102,6 +102,15 @@ Composed into that one tick:
 - emergency stop, which outranks everything.
 
 **Personality** is a set of composable traits (curiosity, mood, bonds and others) that each shape both the prompt Claude sees and the behavior parameters. Guide to exploration: [`guides/exploration-mode.md`](guides/exploration-mode.md).
+
+---
+
+Goals
+-----
+
+The goal: G2 practises a task on his own and gets better at it without anyone tuning numbers.
+
+A goal session ("G2, basket goal") runs inside the voice service and borrows its serial link, camera and IMU. Each attempt uses the same behaviour code as the rest of G2; the goal only chooses the numbers (how far to throw from, how exact the line-up must be). The camera and IMU score each attempt, and a judge on the Pi records the result against the settings used and changes one setting by at most one step for the next attempt (Thompson sampling over per-setting records). No Claude call is made anywhere in a goal. Details and results: [Goals](goals/README.md).
 
 ---
 
