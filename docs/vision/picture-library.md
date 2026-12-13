@@ -47,7 +47,7 @@ Voice naming can mishear (a name like "been fine" or "not what I said I said" ca
 Grooming and cleanup
 --------------------
 
-The galleries are kept from growing without end by one routine, `g2groom`, which runs at the start of every hardware session and can be run anytime (`g2groom`, or the cleanup skill). It does these things in order:
+The galleries are kept from growing without end by one routine, `g2groom`, which runs with the review page's "Sync from the Pi" button and can be run anytime. It does these things in order:
 
 1. Syncs what is due from the Pi (`tools/g2_sync.sh run`), which also sends the edits queued from the review page.
 2. Caps each auto-saved class under the named pictures (the chase's green ball pictures) at 250: the best pictures stay by quality, near-duplicates collapse, and the rest are spread over distance and bearing.
@@ -59,10 +59,7 @@ What it never touches:
 
 - Recognition sets: `~/Desktop/G2Memory/g2_pictures/recognition_sets/<set>/` on the Mac only (the cylinder and the old pale orange cup's pictures for the finders are the first, `cylinder_basket`; the clear tub with red tape on its rim is the second, `tub`: its distance series, bearing checks and the puck cases at 16 and 8 inches, the pictures the tub finder was fitted on): a copy of the pictures with their labels, hash-checked against a pinned manifest and made read-only like the wall calibration sets (`python3 tools/g2_cal_verify.py --root ~/Desktop/G2Memory/g2_pictures/recognition_sets`; the sync and the session preflight run it).
   - The Pi keeps its own originals. The clean-up refuses any folder with "recog" in its name.
-- The Calibration tab of the review page (`g2pics`): every picture set that exists to calibrate or recognise something, in two dropdowns, read-only (no delete, no relabel).
-  - The first dropdown is the object: Cylinder, Basket, Tub, Ball, Wall or Claw (the Tub has its own sections: the 16 inch series and the 8 inch series, each with the puck inside, outside and out of view, and the empty tub).
-  - The second is the set for that object: for the cylinder its distance series, other faces, on its side, bearing checks, throw setup and held in the claw (good and bad grip); for the basket its distance series and bearing checks; for the ball the hand-taken calibration sessions and the no-ball examples; for the wall the wall shot sets and the wall calibration sets; for the claw its sessions.
-  - Ordinary look pictures, the auto-saved ball chase pictures and everything else stay out. The hand-taken `session_*` pictures are never groomed. The lift, step and localizer calibration folders are to be added.
+- The Calibration tab of the review page (`g2pics`): every picture set that exists to calibrate or recognise something (cylinder, basket, tub, ball, wall and claw sets), read-only. The hand-taken `session_*` pictures are never groomed.
 - Calibration and recognition pictures: the wall shots and the wall ring, the lift, step and claw calibration, `wall_new1`, the localizer check, and anything beside a labels file. The groom works from an allowlist of folders, so a new folder is never groomed until it is added on purpose.
 - People pictures (the vision library, the person captures) and hand-named or promoted pictures.
 
@@ -76,6 +73,8 @@ Other cleanup tools, each a dry run by default:
 - The Pictures tab of the review page shows the gallery's size against its budget.
 
 A sync from the Pi does not undo the grooming: the pull copies without deleting, and a groomed picture is no longer in the Pi's pictures folder (it is in the Pi's trash), so it is not copied back. The behaviour folders on the Mac (`bout`, `watch`, `stream` and the others) are one-time copies that the sync never refreshes, and the wall pictures it does refresh are calibration pictures that the grooming never touches. The order matters when the Pi was off during a groom: the queued removals are sent at the start of the next sync, before it pulls.
+
+Separately, `g2datagroom` (`tools/g2_data_groom.py`, run at each session's wrap-up) removes stale data rather than pictures: basket-run pictures older than 45 days or from before the blue tub, diagnostic logs over 30 days, old reports and the Pi's old walk logs; the Pi side deletes only what the Mac already holds.
 
 To undo a removal: move the picture back from `~/Desktop/G2Memory/_pruned/` on the Mac, and on the Pi restore it from its trash (`python -m pi_pipeline.vision.exploration_pictures restore PATH`, or `pi_pipeline.vision.claw_pictures` for the behaviour pictures).
 
