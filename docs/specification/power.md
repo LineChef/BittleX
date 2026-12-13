@@ -27,7 +27,7 @@ Interfaces
 Constraints
 -----------
 
-- Sessions start with both packs full, and a block of testing ends when G2's pack passes about 30% at rest or the Pi's low alarm sounds.
+- Sessions start with both packs full. The pack drains fast below about 50%: the alarms sound at about 50% (low) and 40% (critical), and test tools only warn below 30% (`G2_PACK_GATE`).
 - The CPU governor stays `ondemand`, because `powersave` would starve the wake-word listener.
 - Hardware sessions with the voice service stopped have no battery watch, so the pack percent is read before each test.
 

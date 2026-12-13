@@ -30,7 +30,7 @@ In this order: `G2_ATTACHMENT` in the environment (or `.env`), else the state fi
 
 With the claw arm, the default walk is Petoi's scripted arm walk (`wkArmF`); the arm's learned policy (ARMW) plays only on a tile floor and for the spoken "high step".
 
-**While nothing is saved for `none`, it is exactly the behaviour G2 had before attachments existed**: the policy is `DEFAULT_POLICY` in `pi_pipeline/gait/residual_policy.py` and the trim comes from `DEFAULT_TRIMS`. Tests pin this (`pi_pipeline/tests/test_attachments.py`).
+While nothing is saved for `none`, it is exactly the behaviour G2 had before attachments existed: the policy is `DEFAULT_POLICY` in `pi_pipeline/gait/residual_policy.py` and the trim comes from `DEFAULT_TRIMS`. Tests pin this (`pi_pipeline/tests/test_attachments.py`).
 
 Saved gaits
 -----------
@@ -52,7 +52,7 @@ Saving a gait:
 - Claw carrying height while walking (arm): `python -m pi_pipeline.attachments walk-lift 10` sets the lift servo's angle (joint 1, degrees, -30 to 60) that every walk holds; `walk-lift off` returns to the firmware's own (about 0-2 after `kbalance`, which resets it at every stand). One `i1 N` is sent after the stand-up and before the first stride, in `run_gait.py` and `walk_tools.py` (`standup.apply_walk_lift`); nothing is sent unless it is set. Commit `gait_profiles.json` and deploy with the Pi idle; the first walk with a value is run with a hand near. Which direction raises the claw, and by how much, is not measured yet (open details in `docs/plan-detail/arm2-policy-plan.md`).
 - Exports: a new export records its payload with `export_onnx.py --sidecar-extra '{"payload_profile": "pod"}'`.
 
-`tools/g2_deploy_when_online.sh` sends every policy a saved gait names, as well as `DEFAULT_POLICY`, so a swap never needs a new deploy.
+The deploy sends every policy a saved gait names, as well as `DEFAULT_POLICY`, so a swap never needs a new deploy.
 
 Firmware
 --------
@@ -72,7 +72,7 @@ Behaviour switches
 
 A profile in `gait_profiles.json` can switch Pi behaviour off while its attachment is fitted. A missing key means on, so `none` and `head` behave as before, except `fall_recovery`, which is off unless a profile sets it to true (see below).
 
-- `easing`: Off means: smoothing a skill's own motion and the stock stand-up ramp stay off (`G2_STAND_RAMP_S` is ignored; the arm stands up with the plain firmware `kbalance`, `poses.stand_via`); Arm: off
+- `easing`: Off means: smoothing a skill's own motion and the stock stand-up ramp stay off (`G2_STAND_RAMP_S` is ignored; the arm's only stand-up is the eased K-skill stand-up played by the board, `link/kskill.py`); Arm: off
 - `blending`: Off means: pose to pose (this is not easing): the link steps the legs from the pose it knows to the next skill's first (see below); Arm: on
 - `gyro_balance`: Off means: the firmware gyro balance stays off: every `gB` the Pi sends goes out as `gb`, poses no longer turn it on, and start-up sends `gb`; Arm: on in the profile, but it only takes effect while `fall_recovery` is on (it is off), so the balance stays off
 - `gait_switching`: Off means: the gait is held at normal; "hi step" or "carpet mode" is answered "Not with the arm fitted" and not obeyed; a carpet floor label does not switch it; Arm: off The profile's `gaits` list overrides this switch per attachment: the arm lists `normal` and `hi_step` only, so "hi step" works with the arm fitted and carpet mode stays refused. The arm's profile also names its learned policies: `hi_step_policy` (the spoken high step) and `floor_policies` (a floor label to a policy; tile maps to ARMW, the arm's own policy).
@@ -82,10 +82,10 @@ A profile in `gait_profiles.json` can switch Pi behaviour off while its attachme
 
 - blending: pose to pose (this is not easing): the link steps the legs from the pose it knows to the next skill's first frame before sending it (`link/transitions.py`; for the arm it blends into the ARM variant of a gait, `wkArmF`, and the arm's own shifted rest and balance poses), and a policy walk ends with a blend to balance (`G2_TRANSITION_RAMP_S` caps it). Off: the firmware jumps the legs there at full servo speed
 - gyro_balance: the balance may come on only while fall recovery is on, because with it on the firmware's own self-right (`rc`) runs after a fall; one rule in `link/opencat.py` (`gyro_balance_allowed`) decides every `gB` the Pi writes, and with fall recovery off each one goes out as `gb`
-- fall_recovery: off for every attachment unless switched on by name. G2 cannot right himself with the pod on his back, and the legs swinging through a self-right attempt can damage him. The scripted self-right, roll-over and drop-recover moves (`krc`, `krl`, `kdropRec`, `klifted`, `kdropped`) are refused by the serial link, like the disabled tricks. The firmware's own auto self-right (`rc`, repeated until he is upright) runs only while its gyro balance is on, so the balance is kept off: every `gB` goes out as `gb`, the stand-up never turns it on, and the link sends `gb` right after every skill and after connecting (a skill or a board restart can turn it on)
+- fall_recovery: off for every attachment unless switched on by name. The firmware's self-right cannot right G2 with the pod on his back, and the legs swinging through it can damage him (his own claw flip is a separate move: [Self-righting](../hardware/self-righting.md)). The scripted self-right, roll-over and drop-recover moves (`krc`, `krl`, `kdropRec`, `klifted`, `kdropped`) are refused by the serial link, like the disabled tricks. The firmware's own auto self-right (`rc`, repeated until he is upright) runs only while its gyro balance is on, so the balance is kept off: every `gB` goes out as `gb`, the stand-up never turns it on, and the link sends `gb` right after every skill and after connecting (a skill or a board restart can turn it on)
 
 
-The arm's `poses` entry holds the arm firmware's rest and balance poses (measured on G2), the lift servo's rest 59 and walking 0, and `stand_via`: `kbalance` (the default: the firmware's own `kbalance`, which from rest also sets the lift to 0) or `sequenced` (`gait/standup.py` `stand_sequenced`: rear legs, then front legs, the lift servo easing from 60 to 0; kept in the code but not used: easing is off).
+The arm's `poses` entry holds the arm firmware's rest and balance poses (measured on G2) and the lift servo's rest 59 and walking 0. With arm poses present the eased K-skill stand-up is always used; `stand_via` (`kbalance` or `sequenced`) applies only to a robot without them.
 
 The Pi never sets the lift servo itself, so a stand-up has to come through one of these. The link sends `gb` after every posture skill and after connecting (fall recovery is off: the firmware's own self-right runs while its gyro assist is on) and never next to a gait (a `gb` before or behind `kwkF` stopped the walk).
 

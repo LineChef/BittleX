@@ -5,11 +5,10 @@ This page lists the operating constraints and standing practice that follow from
 Deploying and stopping
 ----------------------
 
-- Deploy only when idle: New code is not deployed to the Pi, and `g2-voice` is not restarted, during an exploration, a walk or a test. The deploy script refuses during an exploration or a walk. `bash tools/g2_explore.sh status` shows the state, and a dry run (`rsync -an --itemize-changes ... pi_pipeline/ $G2_PI:bittleX/pi_pipeline/`) shows whether the Pi matches the repository.
-- Stop controlling services safely: `bash tools/g2_safe_stop.sh voice|explore` rests or stands G2 first. A plain service stop mid-stride is not supported.
-- Moving with no process in control: `python -m pi_pipeline.link.check_serial send d` on the Pi sends rest at once.
-- After a fall: The session halts and `EmergencyStop` re-sends rest. Ending the session (`bash tools/g2_explore.sh stop`) stops any twitching. `SerialLink.send` never waits, because the link is shared and a wait starves the walk loop.
-- Deploying when the Pi comes online: `tools/g2_deploy_when_online.sh --max-hours 24` waits for the Pi and deploys once, `--once` deploys now, and `--cancel` disarms the wait.
+The rules (deploy only when idle, stop services with `g2_safe_stop.sh`, rest with `check_serial send d`, what happens after a fall) are on [Operating G2](operating-g2.md). Two details that follow from them:
+
+- `SerialLink.send` never waits, because the link is shared and a wait starves the walk loop.
+- `bash tools/g2_deploy_when_online.sh` waits up to 24 hours for the Pi and deploys once (`--cancel` disarms it).
 
 Voice service and microphone
 ----------------------------
@@ -19,7 +18,7 @@ Voice service and microphone
 - Self-hearing: The wake detector and the command window ignore audio while `tts.SPEAKING` is set and for 0.8 s afterwards, so G2 does not hear himself.
 - Board ticks: Every `P` (Pi battery read) or `gb` (stand guard) makes the BiBoard tick. The battery is therefore read on demand (at start and before a walk) with a 30 minute backstop (`G2_BATTERY_POLL_S`), and the stand state is re-asserted every 10 minutes (`G2_STAND_REASSERT_S`). Rapid ticking during runner-started walks is unexplained. Every command that makes the board sound is logged to `~/.local/share/g2/noise.jsonl` (`python -m pi_pipeline.link.noise_log [N]`).
 - Restart policy: The systemd unit restarts the service 1 s after a failure (up to 10 times in 60 s) with faulthandler enabled. `python -m pi_pipeline.diag.crashwatch` reports crashes ([Diagnostics](../hardware/diagnostics.md)).
-- Alarm thresholds: They live in the Pi `.env`. G2's pack warns at 7.75 V (about 35% left) and is critical at 7.4 V. The Pi battery warns at 65% of its measured runtime (`G2_PI_WARN_FRACTION`).
+- Alarm thresholds: the pack and Pi battery alarms are settings ([Settings and switches](settings-switches.md)); the Pi `.env` may override them.
 - Spoken name: The name is spoken as "gee two". Piper reads "G2" with a soft g, and a hard-g spelling is misheard by the recognizer.
 - IMU line health: The firmware IMU line must still parse after the BiBoard has been on for hours. An overflowing yaw field makes every IMU line unparseable.
 - Sound levels: A sound's `peak` is a fraction of full scale (0.0225), so a large value clips at full volume. Speaker sounds play only on the Pi (`G2_SPEAKER_SOUNDS`), and tests set it to 0.
@@ -27,9 +26,9 @@ Voice service and microphone
 Hardware session practice
 -------------------------
 
-- Floor label: The floor G2 stands on is set first (`g2floor <label>`). The ingest gates accept a label up to 72 h old.
-- Test start: Every test starts with G2 on his feet and a hand within reach. Each run starts on an explicit go, and distances are measured with a tape in inches.
-- Abort criteria: A block of testing ends when G2's pack passes 30% at rest or the Pi's low alarm sounds. The Pi lasts about 3.3 h on a full charge, with the low alarm at 2.29 h and critical at 2.62 h. The runtime record is `~/.local/share/g2/pi_runtime.json` (`python -m pi_pipeline.power runtime list`).
+- Floor label: set first (`g2floor <label>`); the ingest gates accept a label up to 72 h old.
+- Each run starts on an explicit go, with G2 on his feet and a hand near (see [Operating G2](operating-g2.md)); distances are measured with a tape in inches.
+- The Pi lasts about 3.3 h on a full charge. The runtime record is `~/.local/share/g2/pi_runtime.json` (`python -m pi_pipeline.power runtime list`).
 - System-identification captures: They run with `--foot-hold off`, because the front-left hold changes the legs' motion. Stall and collision runs are labelled `collision` and excluded, so they never feed a calibration fit.
 - Adding a detector: A new detector is built only if its runs separate from normal runs by a margin that holds on every repeat. The IMU contact signal qualified: heading jitter was 10 to 13 deg per update against 1.4 to 1.6 for normal walking.
 
@@ -46,5 +45,4 @@ Defaults
 
 - Camera roll: No camera roll correction is applied, because a fixed correction could throw other readings off. Left and right turning can be slightly off until the pace is measured.
 - Sleep: Sleep mode is on by default, after 5 minutes at rest. The mic stays open 3 s after a reply (`G2_FOLLOW_UP_S`) and 3 s after a question (`G2_QUESTION_WINDOW_S`).
-- Units: Measurements are shown in inches and the battery as a percent.
-- Random turns: Most random turns are meant to be switched off, with G2 bouncing around like a robot vacuum, once wall avoidance is reliable on several wall types (Wall check plan).
+- Random turns: Most random turns are meant to be switched off, with G2 bouncing around like a robot vacuum, once wall avoidance is reliable on several wall types.

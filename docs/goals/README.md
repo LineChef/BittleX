@@ -45,7 +45,7 @@ How he learns
 Reading the charts
 ------------------
 
-Each goal page shows all-time charts drawn from the goal journal (copied to the Mac by the review page's sync button, which also redraws them). An owner's verdict replaces the scorer's call of its attempt.
+Each goal page shows all-time charts drawn from the goal journal (copied to the Mac by the review page's sync button, which also redraws them). An operator's verdict (`g2verdict`) replaces the scorer's call of its attempt.
 
 - All-time numbers: days tested, sessions, attempts, successes, success rate and falls.
 - Attempts per test day, by outcome: succeeded, missed (a scored try that failed), fell, or stopped (ended before a scored try: not found, given up, stopped by hand).

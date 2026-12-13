@@ -10,7 +10,7 @@ This page is the single ordered path for building G2 and bringing up its softwar
 1\. Parts
 --------
 
-- Inputs: The parts list in [As built](../hardware/as-built.md): a Petoi Bittle X V2 with its BiBoard, a Raspberry Pi Zero 2 W with a PiSugar S battery, a Grove Vision AI V2 camera, an I2S microphone and amplifier with a speaker, the Pi add-on pod, and optionally the claw arm.
+- Inputs: The parts list in [As built](../hardware/as-built.md): a Petoi Bittle X V2 with its BiBoard, a Raspberry Pi Zero 2 W with a PiSugar S battery, a Grove Vision AI V2 camera, an I2S microphone and amplifier with a speaker, the Pi add-on pod and the claw arm with the wide shoulder parts ([Paws and wide shoulders](../../blueprints/paws-and-wide-shoulders.md)).
 - Check: Every part in the "Parts" list is on hand, and the Pi, the camera and the BiBoard each power up on their own.
 
 2\. Hardware assembly
@@ -39,8 +39,8 @@ This page is the single ordered path for building G2 and bringing up its softwar
 5\. Deploying the software
 -------------------------
 
-- Steps: Commit the change, then run `tools/g2_deploy_when_online.sh --once` with G2 idle. The deploy is an `rsync` of `pi_pipeline/` and the one exported policy named by `DEFAULT_POLICY`, with its `.onnx.json` sidecar. It is never a `git clone`.
-- Check: The deploy script prints "imports ok" and restarts `g2-voice`.
+- Steps: Commit the change, then run `bash tools/g2_deploy_safe.sh` (it refuses while anything moves G2). The deploy is an `rsync` of `pi_pipeline/` and the one exported policy named by `DEFAULT_POLICY`, with its `.onnx.json` sidecar. It is never a `git clone`.
+- Check: The deploy script verifies that the Pi's `.deployed_commit` is HEAD and restarts `g2-voice`.
 
 6\. Link and first movement
 --------------------------

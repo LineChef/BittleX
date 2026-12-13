@@ -10,11 +10,11 @@ Everything needed to dial in the punt is on this page.
 1\. Before every attempt
 -----------------------
 
-1. The Pi is on and has the current code (`g2deploy --once` from the Mac after a commit; see the end of this page).
+1. The Pi is on and has the current code (`bash tools/g2_deploy_safe.sh` from the Mac after a commit).
 2. G2 is lying in **rest** on the surface being tested, with a clear patch in front of him. On a desk, keep the nearest edge well away: he walks toward the ball and will not see an edge.
 3. The ball is **straight ahead of him**, about 12 to 24 in away, on the same surface. A first attempt from about 12 in is a good start.
 4. The surface label matches (`g2floor desk`, or `g2floor hardwood`).
-5. The pack is charged (the run stops by itself under 30%; a dead pack drops the board).
+5. The pack is charged (a low pack stops the run; a dead pack drops the board).
 6. A hand near G2. Stop any time with section 3.
 
 2\. Run one attempt
@@ -65,7 +65,7 @@ went and whether the claw hit it first. Every punch is a row in `~/g2_punt_tests
 - From the Mac: `g2puntstop`.
 - By voice: "G2, emergency stop" (the voice service may be stopped during a run; if so use the Mac command).
 - On the Pi: `touch ~/.local/share/g2/ball_chase_stop` (he finishes the step he is on and rests), or Ctrl-C if it was started in a terminal.
-- He also stops by himself on a fall, a pack under 30%, or after `max_seconds`.
+- He also stops by himself on a fall, a low pack, or after `max_seconds`.
 
 What is heard: **"target acquired"** when he sees the ball (again), **"searching"** when he starts looking for it, **"punting"** right before the lunge.
 
@@ -184,19 +184,6 @@ Measured so far: a ball 2.6 in from the camera threw 18 in straight ahead (claw 
 - "G2, punt" does nothing: the speech recognizer may not have heard the word; run `g2punt` from the Mac instead. The voice service's log: `ssh "$G2_PI" journalctl -u g2-voice -n 40`.
 - After a run the voice service is not back: `ssh "$G2_PI" sudo systemctl start g2-voice` (or `g2reset`).
 - Pictures: every picture with the ball found is saved with its box for the future ball detector (`g2pics`, Named: greenball).
-
-8\. Deploying a code change to the Pi
-------------------------------------
-
-From the repo root on the Mac, after committing (it ships the last commit):
-
-```bash
-g2deploy --once            # deploy now if the Pi answers
-g2deploy                   # wait up to 24 h for the Pi, then deploy
-bash tools/g2_deploy_when_online.sh --once        # the same, without the alias
-```
-
-A deploy restarts the voice service, so it never changes the settings file, and it refuses to run during a walk. The settings file is the only thing to change to dial in the punt.
 
 Step calibration
 ----------------
