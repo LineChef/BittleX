@@ -118,10 +118,10 @@ The BiBoard's own voice module (heard by the board, not the Pi)
 G2's BiBoard has a separate offline voice module with **no wake word**: it listens all the time and acts on its fixed phrases (40 in two languages, plus up to 10 recorded in learning mode). It
 does not go through the Pi's voice loop, so a phrase meant for the Pi can also trigger it. Details and the incident history: [`../hardware/petoi-firmware-reference.md`](../hardware/petoi-firmware-reference.md).
 
-- "bing bing": What it does: Switches the module to **English** (use it when the module has fallen back to Chinese and G2 ignores English commands); Serial equivalent: `XAa`
-- "play sound": What it does: Liveness test (replies with a Do-Re-Mi tone, works in either language) and turns the module's basic commands back on after "be quiet"; Serial equivalent: --
-- "be quiet": What it does: Mutes the module: it ignores basic commands such as "rest" until "play sound"; Serial equivalent: -- (do NOT use `Xa` / `XAd`, they silently break the module)
-- "rest": What it does: One of the module's fixed commands (G2 lies down). "stop" is not one; Serial equivalent: --
+- "bing bing": Switches the module to **English** (use it when the module has fallen back to Chinese and G2 ignores English commands); Serial equivalent: `XAa`
+- "play sound": Liveness test (replies with a Do-Re-Mi tone, works in either language) and turns the module's basic commands back on after "be quiet"
+- "be quiet": Mutes the module: it ignores basic commands such as "rest" until "play sound" (never `Xa` or `XAd`: they silently break the module)
+- "rest": One of the module's fixed commands (G2 lies down). "stop" is not one
 
 Pi-side command, for when the module has fallen back to Korean or Chinese: say "gee two, switch to English" (also "fix your language", "reset your language", "set your language to English"). The Pi answers
 "Okay, setting my voice module to English." and sends `XAc`, `XAb`, `XAa` about 1.2 s apart (the documented recovery, never `Xa` / `XAd`). It works while the module is in the wrong language because the Pi hears the speaker, not the module. It needs the voice

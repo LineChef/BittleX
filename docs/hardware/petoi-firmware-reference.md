@@ -112,7 +112,7 @@ step after any future full reflash, not a fault to re-diagnose.
 
 - `k<skill>`: name: `T_SKILL`; meaning: run a named skill — `kwkF`, `ksit`, `kbalance`, `kcrF`, `ktrF`
 - `m<idx> <deg> …`: name: `T_INDEXED_SIMULTANEOUS_ASC`; meaning: move joint(s), chainable — `m0 30 8 -35`
-- `b<note> <dur> …`: name: `T_BEEP`; meaning: buzzer melody: pairs of (note, duration)
+- `b<note> <dur> …`: name: `T_BEEP`; meaning: buzzer melody: pairs of (note, duration). Note = semitone number, C3 = 14, C4 = 26, **1-35 is the usable range (loudest at the low end)**, 0 or -1 = rest. Duration = a divisor of one second (`b14 4` = note 14 for 1/4 s, **not milliseconds**), so a longer note is a smaller number. Chain as many pairs as fit; keep a token short (~60 chars). `b<1-10>` on its own sets the volume per Petoi's serial-protocol page (unconfirmed on this board, see the research note); a bare `b` toggles mute -- never send it
 - `d`: name: `T_REST`; meaning: rest posture, servos off (ends a looping gait)
 - `P`: name: `T_POWER`; meaning: **print battery voltage** — confirmed against the real BiBoard (`check_serial send P` → `Voltage: 8.02 V`, healthy for the 7.4 V 2S pack)
 - `j` / `j <idx>`: name: `T_JOINTS`; meaning: **return all joint angles / one joint**
@@ -126,9 +126,6 @@ step after any future full reflash, not a fault to re-diagnose.
 - `p`: name: `T_PAUSE`; meaning: pause
 - `t`: name: `T_TILT`; meaning: tilt command
 - `c` / `cd`: name: calibration / factory; meaning: **never send from the pipeline**
-
-- b<note> <dur> …: Note = semitone number, C3 = 14, C4 = 26, **1-35 is the usable range (loudest at the low end)**, 0 or -1 = rest. Duration = a divisor of one second (`b14 4` = note 14 for 1/4 s, **not milliseconds**), so a longer note is a smaller number. Chain as many pairs as fit; keep a token short (~60 chars). `b<1-10>` on its own sets the volume per Petoi's serial-protocol page (unconfirmed on this board, see the research note); a bare `b` toggles mute -- never send it
-
 
 Confirmed: `v`/`V` is not a real token (no match anywhere in the command parser of the current `main` source). The board silently ignores it and streams *zero* IMU data, so `pi_pipeline/gait/run_gait.py` and `sysid_collect.py` start the IMU print with `gP` and stop it with `gp`, matching the `T_GYRO`+`C_PRINT` mechanism traced above.
 
@@ -377,7 +374,6 @@ hand-tuned "high-step" `PAW_Z_TARGET` — it's a real firmware trajectory with t
 largest limb-coordination difference from wkF, so it's the clearest yes/no on
 "can a frozen base + adapter acquire a new skill." `tr` (trot) is the natural
 second skill for the 2-skill control run. See `docs/planned/adapter-skill-probe-spec.md`.
-
 
 Pi UART (Serial-2) link — bring-up findings
 -------------------------------------------

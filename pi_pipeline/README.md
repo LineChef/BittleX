@@ -11,67 +11,65 @@ Every hardware-specific dependency sits behind a small interface with a **mock o
 - `TTS`: Dev machine: `MacTTS` (`say`) / `PiperTTS`; On the robot: `PiperTTS` to the Pi speaker
 - `STT`: Dev machine: `TextSTT` (typed) / `VoskSTT`; On the robot: `VoskSTT` on the Pi mic
 - `WakeWord`: Dev machine: `AlwaysAwake` / `VoskWakeWord`; On the robot: `VoskWakeWord`
-- `Cue`: Dev machine: `LogCue`; On the robot: `LogCue` (buzzer or posture cues later)
+- `Cue`: `LogCue` on both
 
 `app/` is the only place with real I/O wiring. Every major subsystem is gated by a feature flag (`features.py`, set with `G2_FEATURES`): [`../docs/guides/feature-flags.md`](../docs/guides/feature-flags.md).
 
 Packages
 --------
 
-
 ### Conversation
 
-- [`voice/`](voice/README.md): What it does: Wake word, speech to text, Claude, text to speech; `perform_skill` and `remember` tools; local spoken commands; sounds; README: yes
-- [`memory/`](memory/README.md): What it does: SQLite exchange log (BM25 search) and facts G2 saves himself; consolidation; review UI; README: yes
-- [`personality/`](personality/README.md): What it does: Composable traits that shape the Claude prompt, the behavior knobs and the cues; README: yes
-- [`reflection/`](reflection/README.md): What it does: Session recaps and the local answers about what he did and learned; README: yes
+- [`voice/`](voice/README.md): Wake word, speech to text, Claude, text to speech; `perform_skill` and `remember` tools; local spoken commands; sounds
+- [`memory/`](memory/README.md): SQLite exchange log (BM25 search) and facts G2 saves himself; consolidation; review UI
+- [`personality/`](personality/README.md): Composable traits that shape the Claude prompt, the behavior knobs and the cues
+- [`reflection/`](reflection/README.md): Session recaps and the local answers about what he did and learned
 
 ### Autonomy
 
-- [`behavior/`](behavior/README.md): What it does: `BehaviorDriver.tick()` returns ordered effects: modes, exploration, idle, sleep, wall avoidance, chirps, emergency stop; README: yes
-- [`goals/`](goals/README.md): What it does: Goals that are set for G2: sessions of attempts, each scored and judged on the Pi to change the next (no API call), the journal, spoken suggestions, the report; README: yes
-- [`vision/`](vision/README.md): What it does: Camera feed, detections, pictures, wall distance, recognition by instance; README: yes
-- [`gait/`](gait/README.md): What it does: The 80 Hz policy loop, steering trim, stand-up ramp, guards, IMU speed and stall, bench and logging tools; README: yes
-- [`link/`](link/README.md): What it does: The shared serial link to the BiBoard, command tracing, `check_serial`; README: yes
+- [`behavior/`](behavior/README.md): `BehaviorDriver.tick()` returns ordered effects: modes, exploration, idle, sleep, wall avoidance, chirps, emergency stop
+- [`goals/`](goals/README.md): Goals that are set for G2: sessions of attempts, each scored and judged on the Pi to change the next (no API call), the journal, spoken suggestions, the report
+- [`vision/`](vision/README.md): Camera feed, detections, pictures, wall distance, recognition by instance
+- [`gait/`](gait/README.md): The 80 Hz policy loop, steering trim, stand-up ramp, guards, IMU speed and stall, bench and logging tools
+- [`link/`](link/README.md): The shared serial link to the BiBoard, command tracing, `check_serial`
 
 ### Runtime
 
-- [`app/`](app/README.md): What it does: The whole robot as one program: voice loop and behavior runtime over one link; README: yes
-- [`diag/`](diag/README.md): What it does: Per-session event log with a black-box ring buffer, control-loop watchdog, crash reports; README: yes
-- [`power/`](power/README.md): What it does: Pi power levers, battery watch, runtime estimate, sleep, power log; README: yes
-- [`telemetry/`](telemetry/README.md): What it does: Automatic walk logs, floor labels, hardware epochs, data-type labels; README: yes
-- [`util/`](util/README.md): What it does: Disk-space warning, old-log tidy, a worker supervisor; README: yes
-- [`head/`](head/README.md): What it does: An MCP tool server for the Petoi AI Head (not part of the running build); README: yes
-- [`attachments/`](attachments/__init__.py): What it does: Which attachment is on the neck (`G2_ATTACHMENT` / `g2attach`), the gait policy saved for each, the firmware check; `none` keeps the legacy path ([guide](../docs/guides/attachments.md)); README: yes
+- [`app/`](app/README.md): The whole robot as one program: voice loop and behavior runtime over one link
+- [`diag/`](diag/README.md): Per-session event log with a black-box ring buffer, control-loop watchdog, crash reports
+- [`power/`](power/README.md): Pi power levers, battery watch, runtime estimate, sleep, power log
+- [`telemetry/`](telemetry/README.md): Automatic walk logs, floor labels, hardware epochs, data-type labels
+- [`util/`](util/README.md): Disk-space warning, old-log tidy, a worker supervisor
+- [`head/`](head/README.md): An MCP tool server for the Petoi AI Head (not part of the running build)
+- [`attachments/`](attachments/__init__.py): Which attachment is on the neck (`G2_ATTACHMENT` / `g2attach`), the gait policy saved for each, the firmware check; `none` keeps the legacy path ([guide](../docs/guides/attachments.md)); no README
 
 ### Tests
 
-- `tests/`: What it does: The suite: no network, audio or API key; run it before committing
+- `tests/`: the suite: no network, audio or API key; run it before committing
 
 Top-level modules: `config.py` (settings, read once from the environment and `.env`), `features.py`, `sound_levels.py` (all sound levels as percent of the maximum), `doctor.py` (bring-up readiness checklist), `bringup.py` (guided, resumable bring-up), `benchmark_pi.py` (voice pipeline benchmark), `explore_session.py` and `explore_launch.py` (the supervised exploration session and its voice hand-over), `punt_launch.py` and `goal_launch.py` (the voice hand-overs for one punt and a goal session), and the Pi scripts `setup_pi.sh`, `fetch_models.sh` and `install_voice_service.sh`.
 
+### The ball chase and its tools
+
+The punt and basket goals drive these; the calibration tools run from their `g2*` helpers.
+
+- `behavior/ball_chase.py` (with `vision/ball_finder.py`): the stop, look, step chase of the ball and the punch with the claw held shut (`--use-pick` for the pick); search moves are claw looks, turns and back-ups (no blind walking unless `--search-walk`); walks are timed from his measured pace (`behavior/chase_pace.py`); punt distance and nudges are settings (`--punt-max`, `--nudge-max`, `--nudges`). Standalone: `python -m pi_pipeline.behavior.ball_chase [--dry-run] [--punts 1]` with the voice service stopped.
+- `behavior/active_look.py` (with `track_filter.py`, `ball_tracker.py`, `vision/motion_detector.py`): the shared active look: the arm at 120 degrees, the claw following a target on the camera stream.
+- `behavior/ball_color_store.py`: the ball's own colour remembered between sessions, so the colour pass finds a far pale ball.
+- `vision/picture_score.py`: scores a picture (sharpness, contrast, exposure), collapses near-duplicates and keeps the best under a cap; used by the chase's picture saver and the grooming tools.
+- `vision/miss_log.py`: notes every missed ball look and keeps at most six missed-ball pictures a session in `~/g2_claw_pics/misses_*`.
+- `vision/claw_pictures.py`: the Pi's behaviour pictures and the one edit the Mac may queue for them (`trash`, `restore`, `purge-trash`); refuses calibration pictures.
+- `behavior/turn_cal.py` (`g2turncal`): the chase's small gyro-stopped turns, measured with no ball and no camera (`--ball` for each turn's forward travel, `--token` for other turn skills).
+- `behavior/follow_cal.py` (`g2followcal`): the claw's delay and pan speed, the numbers the active look's gain, lead and coast come from.
+- `behavior/punt_test.py`: one punch at each ball distance, results in a CSV.
+
 ### Built and tested, but not wired in
 
-These modules have unit tests and a design, but no runtime module imports them yet. Each says what would wire it.
+These modules have unit tests and a design, but no runtime module imports them yet.
 
-- `gait/jam_guard.py`: What it is: Vision-free jam reflex: front-leg strain as a bump sensor; Would be wired by: the feedback-only jam reflex; needs real strain traces
-- `behavior/thermal_governor.py`: What it is: Servo-thermal Layer 2: throttle on AMBER, cooldown pose on RED, from the gait-side `ThermalGuard`; Would be wired by: planned
-- `behavior/active_look.py` (with `behavior/track_filter.py`, `behavior/ball_tracker.py`, `vision/motion_detector.py`): What it is: The shared active look. It raises the arm to 120 degrees and follows a target with the claw on the camera's stream, using a tracking method passed in.
-- `behavior/ball_color_store.py`: What it is: the ball's own colour (the median of the latest close samples) remembered between sessions in a small file, switched on only by the real entry points; Why: the colour pass finds a far pale ball only when it has the colour
-- `behavior/turn_cal.py`: What it is: `g2turncal`, the chase's small gyro-stopped turns right and left with no ball and no camera (or with `--ball`, the forward travel of each turn), with `--token` to try other turn skills
-- `vision/picture_score.py`: What it is: scores a training picture (sharpness, contrast, exposure; accepts a picture cut short by a few bytes), collapses near-duplicates and chooses the best under a cap; used by the chase's picture saver, the grooming and the curation tools
-- `vision/claw_pictures.py`: What it is: the Pi's behaviour pictures and the one edit the Mac may queue for them (`trash`, `restore`, `purge-trash`): an allowlist that refuses calibration pictures
-- `vision/miss_log.py`: What it is: notes every missed ball look as numbers and keeps at most six missed-ball pictures a session in `~/g2_claw_pics/misses_*`
-- `behavior/follow_cal.py`: What it is: `g2followcal`, the claw's delay and pan speed from pan steps with a fixed ball in view; the numbers the active look's gain, lead and coast are tuned from.
-- `behavior/ball_chase.py` (with `vision/ball_finder.py`): What it is: Chase the green treat ball and PUNCH it (the lunge of Petoi's pick with the claw held shut; `--use-pick` for the pick (see below); Would be wired by: its own entry point: `python -m pi_pipeline.behavior.ball_chase [--dry-run]` on the Pi with the voice service stopped; not driven by the behavior layer yet
-- `link/recovery.py`: What it is: `RecoveryFSM`: choose between the learned catch, `rc` and `rl` after a fall; Would be wired by: the recovery items in `../docs/project-plan.md`; retest with the Pi in the loop first
-
-- behavior/ball_chase.py (with vision/ball_finder.py): Chase the green treat ball and PUNCH it (the lunge of Petoi's pick with the claw held shut;
-  `--use-pick` for the pick skill) until stopped or after one punch (`--punts 1`): stop, look, step; colour finder, search moves (claw looks with the arm, turns, back-ups;;
-  no blind walking unless `--search-walk`), small turns to line the claw up, walks follow the default gait, timed from his own measured pace (`behavior/chase_pace.py`), the claw look check (`behavior/claw_look.py`), voice cues (searching / target acquired / punting), saves pictures with the ball found for the future ball class;;
-  punt distance and nudges are settings (`--punt-max`, `--nudge-max`, `--nudges`); tested on synthetic pictures and a fake robot, live attempts on G2, including one punch through the chase on a desk.
-
-  `behavior/punt_test.py`: one punch at each ball distance with the results in a CSV, for dialing the distance in by hand
+- `gait/jam_guard.py`: front-leg strain as a bump sensor; needs real strain traces first.
+- `behavior/thermal_governor.py`: throttle on AMBER, a cooldown pose on RED, from the gait-side `ThermalGuard`.
+- `link/recovery.py`: `RecoveryFSM`, a choice between catch, `rc` and `rl` after a fall; fall recovery is off, and self-righting (`behavior/self_right.py`) is the path in use.
 
 
 Setup

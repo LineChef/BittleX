@@ -7,7 +7,7 @@ Paths here are stable: the `g2*` shell helpers ([`g2_aliases.sh`](g2_aliases.sh)
 Documentation
 -------------
 
-- [`g2_precommit_checks.sh`](g2_precommit_checks.sh): What it does: The commit checks in one run: the full suite alone, ruff, mode parity, docs, and the staged diff's privacy and attribution counts (`--push-scan` adds the outgoing range). One PASS or FAIL line each.
+- [`g2_precommit_checks.sh`](g2_precommit_checks.sh): The commit checks in one run: the full suite alone, ruff, mode parity, docs, and the staged diff's privacy and attribution counts (`--push-scan` adds the outgoing range). One PASS or FAIL line each.
 - [`check_docs.py`](check_docs.py): Doc checks: broken links, facts in the wrong page, orphan pages, stale generated pages. The pre-commit hook runs it.
 - [`gen_backlog.py`](gen_backlog.py): Regenerates `docs/backlog.md` from the item headings.
 - [`build_docs_bundle.py`](build_docs_bundle.py): Builds the docs bundle for the website (pages, navigation manifest, search index, assets) from git-tracked files; CI publishes it to GitHub Pages. [`docs-bundle.md`](../docs/guides/docs-bundle.md)
@@ -17,26 +17,26 @@ Documentation
 Running G2 from the Mac
 -----------------------
 
-- [`g2_aliases.sh`](g2_aliases.sh): What it does: The `g2*` shell helpers (`g2`, `g2rl`, `g2pics`, `g2wifi`, …). `g2help` lists them.; Guide: [`shell-helpers.md`](../docs/guides/shell-helpers.md)
-- [`g2_deploy_when_online.sh`](g2_deploy_when_online.sh): What it does: Waits for the Pi to answer, then `rsync`s `pi_pipeline/` and the deployed policy and restarts the voice service. Refuses during an exploration or a walk.; Guide: [`pi-bring-up.md`](../docs/guides/pi-bring-up.md)
-- [`g2_preflight.sh`](g2_preflight.sh): What it does: Read-only check before a hardware session, one compact screen: whether the Pi answers (checked once, about 5 s when it is off), what runs on it, whether a deploy is needed (robot code changed) or not (docs, tests or tools only), the Pi's clock, the last pack reading, the floor label, the focus lock, and only the problems from the data sync and the calibration sets. Moves nothing.
-- [`pi_read.sh`](pi_read.sh): What it does: Fixed read-only questions to the Pi (`status`, `battery`, `journal`, `falls`, `goal-log`, `goal-running`); nothing else can be run through it.
-- [`g2_run_summary.py`](g2_run_summary.py): What it does: Summarizes the goal runs from the Pi's journal: sessions, attempts, pack percent, the active look's numbers and per-picture log, and the newest fall with its tilt trace. Read-only.
-- [`g2_wait_goal_end.sh`](g2_wait_goal_end.sh): What it does: Waits until no goal session runs on the Pi (the `goal_running` file gone for two checks); says "could not verify" when the Pi does not answer.
-- [`g2_deploy_safe.sh`](g2_deploy_safe.sh): What it does: Deploys the last commit only when the Pi is idle (or waits with `--wait`), then verifies that the Pi's commit is HEAD.
-- [`g2_security_check.sh`](g2_security_check.sh): What it does: Read-only security check of the Pi: listening sockets, SSH settings, firewall, updates, accounts and sudo, radios, file permissions, and the `.env` key names (never values).
-- [`g2_session_end_check.sh`](g2_session_end_check.sh): What it does: Read-only end-of-session checks: services, clock, board clues, waiting deploy watcher, guardrail integrity, git against deployed, cleanup dry run.
-- [`g2_promote_policy.sh`](g2_promote_policy.sh): What it does: Promotes a trained policy to the default and queues its deploy.; Guide: [`gait-deployment.md`](../docs/guides/gait-deployment.md)
-- [`g2_explore.sh`](g2_explore.sh): What it does: Starts, stops and inspects a supervised exploration session on the Pi (the voice service always comes back).; Guide: [`exploration-mode.md`](../docs/guides/exploration-mode.md)
-- [`g2_safe_stop.sh`](g2_safe_stop.sh): What it does: Rests G2, then stops whatever controls him. Never stop a controller any other way.; Guide: [`operating-g2.md`](../docs/guides/operating-g2.md)
-- [`g2_baseline.sh`](g2_baseline.sh), [`g2_turns.sh`](g2_turns.sh): What it does: Logged baseline walks and firmware turn runs on the Pi.
-- [`g2_memory_backup.sh`](g2_memory_backup.sh): What it does: Copies the Pi's memory database to this machine.
-- [`g2_wifi.sh`](g2_wifi.sh): What it does: Manages the Wi-Fi networks the Pi joins.; Guide: [`pi-bring-up.md`](../docs/guides/pi-bring-up.md)
-- [`walk_log_summary.py`](walk_log_summary.py): What it does: Summarizes walk logs from `run_gait.py` and the firmware-skill logger.; Guide: [`cheatsheet.md`](../docs/guides/cheatsheet.md)
-- [`servo_static_test.py`](servo_static_test.py), [`servo_response_test.py`](servo_response_test.py), [`servo_step_test.py`](servo_step_test.py): What it does: Bench servo tests over the BiBoard's USB serial, using the firmware's position feedback.; Guide: [`servo-thermal.md`](../docs/hardware/servo-thermal.md)
-- [`g2_flip.py`](g2_flip.py): What it does: `g2flip`: runs one claw-flip try on the Pi from the Mac (refuses while the voice service or a goal runs), shows the tally of every try with its notes, adds a note to the newest try, and copies the IMU traces to `~/g2_data/self_righting/claw_flip/`.; Guide: [`docs/hardware/self-righting.md`](../docs/hardware/self-righting.md)
-- [`video_tool/`](video_tool): What it does: `g2video`: contact sheets and loud moments of a clip on the Mac with macOS's own video framework; `flip` lines a claw-flip clip up with its IMU trace.
-- [`g2_cleanup.py`](g2_cleanup.py): What it does: Lists (and with `--apply` deletes) the scratch files that pile up on the Mac and the Pi.; Guide: [`docs/README.md`](../docs/README.md)
+- [`g2_aliases.sh`](g2_aliases.sh): The `g2*` shell helpers (`g2`, `g2rl`, `g2pics`, `g2wifi`, …). `g2help` lists them.; Guide: [`shell-helpers.md`](../docs/guides/shell-helpers.md)
+- [`g2_deploy_when_online.sh`](g2_deploy_when_online.sh): Waits for the Pi to answer, then `rsync`s `pi_pipeline/` and the deployed policy and restarts the voice service. Refuses during an exploration or a walk.; Guide: [`pi-bring-up.md`](../docs/guides/pi-bring-up.md)
+- [`g2_preflight.sh`](g2_preflight.sh): Read-only check before a hardware session, one compact screen: whether the Pi answers (checked once, about 5 s when it is off), what runs on it, whether a deploy is needed (robot code changed) or not (docs, tests or tools only), the Pi's clock, the last pack reading, the floor label, the focus lock, and only the problems from the data sync and the calibration sets. Moves nothing.
+- [`pi_read.sh`](pi_read.sh): Fixed read-only questions to the Pi (`status`, `battery`, `journal`, `falls`, `goal-log`, `goal-running`); nothing else can be run through it.
+- [`g2_run_summary.py`](g2_run_summary.py): Summarizes the goal runs from the Pi's journal: sessions, attempts, pack percent, the active look's numbers and per-picture log, and the newest fall with its tilt trace. Read-only.
+- [`g2_wait_goal_end.sh`](g2_wait_goal_end.sh): Waits until no goal session runs on the Pi (the `goal_running` file gone for two checks); says "could not verify" when the Pi does not answer.
+- [`g2_deploy_safe.sh`](g2_deploy_safe.sh): Deploys the last commit only when the Pi is idle (or waits with `--wait`), then verifies that the Pi's commit is HEAD.
+- [`g2_security_check.sh`](g2_security_check.sh): Read-only security check of the Pi: listening sockets, SSH settings, firewall, updates, accounts and sudo, radios, file permissions, and the `.env` key names (never values).
+- [`g2_session_end_check.sh`](g2_session_end_check.sh): Read-only end-of-session checks: services, clock, board clues, waiting deploy watcher, guardrail integrity, git against deployed, cleanup dry run.
+- [`g2_promote_policy.sh`](g2_promote_policy.sh): Promotes a trained policy to the default and queues its deploy.; Guide: [`gait-deployment.md`](../docs/guides/gait-deployment.md)
+- [`g2_explore.sh`](g2_explore.sh): Starts, stops and inspects a supervised exploration session on the Pi (the voice service always comes back).; Guide: [`exploration-mode.md`](../docs/guides/exploration-mode.md)
+- [`g2_safe_stop.sh`](g2_safe_stop.sh): Rests G2, then stops whatever controls him. Never stop a controller any other way.; Guide: [`operating-g2.md`](../docs/guides/operating-g2.md)
+- [`g2_baseline.sh`](g2_baseline.sh), [`g2_turns.sh`](g2_turns.sh): Logged baseline walks and firmware turn runs on the Pi.
+- [`g2_memory_backup.sh`](g2_memory_backup.sh): Copies the Pi's memory database to this machine.
+- [`g2_wifi.sh`](g2_wifi.sh): Manages the Wi-Fi networks the Pi joins.; Guide: [`pi-bring-up.md`](../docs/guides/pi-bring-up.md)
+- [`walk_log_summary.py`](walk_log_summary.py): Summarizes walk logs from `run_gait.py` and the firmware-skill logger.; Guide: [`cheatsheet.md`](../docs/guides/cheatsheet.md)
+- [`servo_static_test.py`](servo_static_test.py), [`servo_response_test.py`](servo_response_test.py), [`servo_step_test.py`](servo_step_test.py): Bench servo tests over the BiBoard's USB serial, using the firmware's position feedback.; Guide: [`servo-thermal.md`](../docs/hardware/servo-thermal.md)
+- [`g2_flip.py`](g2_flip.py): `g2flip`: runs one claw-flip try on the Pi from the Mac (refuses while the voice service or a goal runs), shows the tally of every try with its notes, adds a note to the newest try, and copies the IMU traces to `~/g2_data/self_righting/claw_flip/`.; Guide: [`docs/hardware/self-righting.md`](../docs/hardware/self-righting.md)
+- [`video_tool/`](video_tool): `g2video`: contact sheets and loud moments of a clip on the Mac with macOS's own video framework; `flip` lines a claw-flip clip up with its IMU trace.
+- [`g2_cleanup.py`](g2_cleanup.py): Lists (and with `--apply` deletes) the scratch files that pile up on the Mac and the Pi.; Guide: [`docs/README.md`](../docs/README.md)
 
 Real-data pipeline
 ------------------

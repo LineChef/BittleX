@@ -22,12 +22,12 @@ Walking, vision, voice and memory are separate systems that run side by side, no
 - Vision: a detection model runs on the camera module itself. On the Pi, colour and geometry finders read walls, a ball, a puck and a tub from the claw camera, and a gallery of fingerprints recognises household objects once a person has named them. Vision stays out of the walking policy. How each object is recognised: [`docs/vision/how-recognition-works.md`](docs/vision/how-recognition-works.md).
 - Voice: natural spoken conversation powered by the Claude API (speech-to-text, then Claude, then text-to-speech), with movement as body language. It runs on the Pi with a real microphone and speaker, and local commands (stop, sleep, walk, explore) need no network. "Shut down" lies G2 down and powers the Pi off. It can also take a picture and describe what it sees.
 - Memory: persistent context across conversations (facts ranked by importance, a sleep-time consolidation pass, and a log of which facts shape answers), and a sense of place (which room it is in) built up over time.
-- Goals: tasks G2 practises on his own, up to 10 attempts a session. He judges each attempt with his own camera and IMU, then adjusts his own settings for the next one, with no Claude call in the loop. Today: punting a ball, picking up a puck and throwing it into a tub, turning away from walls (always on) and finding new objects. See [`docs/goals/README.md`](docs/goals/README.md).
+- Goals: tasks G2 practises on his own, in sessions of a few attempts. He judges each attempt with his own camera and IMU, then adjusts his own settings for the next one, with no Claude call in the loop. Today: punting a ball, picking up a puck and throwing it into a tub, turning away from walls (always on) and finding new objects. See [`docs/goals/README.md`](docs/goals/README.md).
 - Exploration: after a spoken go-ahead, G2 roams a room, turns away from walls, reacts to bumps, takes pictures and narrates what he does ([how it works](docs/guides/exploration-mode.md)).
 - Data review: a local review page (`g2pics`) for naming the pictures G2 takes, tagging rooms, and managing memory, goal records and calibration sets ([guide](docs/guides/review-page.md)).
 - Safety and power: an emergency stop, refused moves that would tip G2 over, servo heat protection, tilt and sag guards, low-battery alerts for G2's pack, a measured runtime estimate for the Pi's battery, and a Wi-Fi fallback to a phone hotspot.
 
-Not part of the current build: vision-based obstacle navigation (switched off behind a flag), stepping over ledges (parked), and fall recovery by the Pi or the firmware (off everywhere; after a fall G2 is laid in the rest position). The roadmap and decision log are in `docs/project-plan.md`.
+Not part of the current build: vision-based obstacle navigation (switched off behind a flag), stepping over ledges (parked), and the firmware's own fall recovery (off everywhere: after a fall G2 is laid in the rest position, then his own claw flip rolls him from his side onto his belly, see [`docs/hardware/self-righting.md`](docs/hardware/self-righting.md)). The roadmap and decision log are in `docs/project-plan.md`.
 
 Hardware
 --------
@@ -62,7 +62,7 @@ Say the wake word, "gee two", then the command. A short beep means he is listeni
 **[`docs/guides/voice-commands.md`](docs/guides/voice-commands.md)**; the ones you will use most:
 
 - "G2, explore" / "go ahead and look around": exploration mode ([how it works](docs/guides/exploration-mode.md))
-- "G2, ball goal" (and the other goals): a goal session of up to 10 attempts, each one changing the next ([how it works](docs/guides/goals.md), [the goals](docs/goals/README.md))
+- "G2, basket goal", "G2, ball goal" (and the other goals): a goal session, each attempt changing the next ([how it works](docs/guides/goals.md), [the goals](docs/goals/README.md))
 - "that's enough" / "stop exploring": ends the exploration
 - "walk forward for ten seconds", "come here": a walk, or a walk to you
 - "hi step" / "walk normally": switches the walking gait
@@ -94,7 +94,7 @@ pi_pipeline/
   behavior/    # Autonomous layer: mode controller, exploration, idle and sleep
   goals/       # Goal sessions: attempts scored on the Pi, journal, report
   vision/      # Camera feed, detections, finders, object gallery, pictures
-  gait/        # On-robot policy loop, stand-up ramp, guards, servo thermal guard
+  gait/        # On-robot policy loop, stand-up, body guards, servo thermal guard
   link/        # BiBoard serial link and command tracing
   attachments/ # What G2 wears on the neck (none, AI head, claw arm)
   telemetry/   # Automatic capture of every walk, for sim calibration
