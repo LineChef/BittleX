@@ -48,7 +48,8 @@ What is deployed
 - Pi software: the voice service starts in about 33 s; Piper and Vosk are released during goal sessions to save memory, and the goal's fixed lines are pre-made at idle.
 - Deployed Dec 13 and untested on G2: after the post-pick turn, a tub not in view gets a 6-inch back-up and another look every time (no step forward; an edge-cut reading does not cancel it).
 - Deployed Dec 13 and untested on G2: the claw-down tub finder reads a tub point-blank at the claw (a band up to 400 px wide, was 200) and a far tub whose band sits a few rows higher in the picture (floor-row limit 55, was 58); on the Dec 12 and 13 pictures 12 of 566 readings changed, all by eye real tubs, no negative reads a tub. A line-up reading cut off by the picture's edge inside the 8-inch buffer backs up at once instead of nudging first.
-- Deployed Dec 13 and untested on G2: a puck seen and then lost (after the back-up and one re-look) no longer starts pivot scans or looks beside the tub in place; he walks to the tub, turns it beside him and runs the circle search, the same as a first look with no puck (up to 3 circles, then the round ends as puck not found). The pick-up drill keeps its scan. The arc search always goes clockwise (owner, Dec 13): the line-up's arc scan no longer turns left when the tub was last seen on the left.
+- Dec 13, 2:50 to 3:30 AM on G2: the changes below ran in about 10 sessions: 3 made, 2 missed, 1 fall (the first circle pivot after a lost puck, cause open), several stopped by the owner during the circle; line-ups were slow.
+- Deployed Dec 13: a puck seen and then lost (after the back-up and one re-look) no longer starts pivot scans or looks beside the tub in place; he walks to the tub, turns it beside him and runs the circle search, the same as a first look with no puck (up to 3 circles, then the round ends as puck not found). The pick-up drill keeps its scan. The arc search always goes clockwise (owner, Dec 13): the line-up's arc scan no longer turns left when the tub was last seen on the left.
 - Committed and waiting for the next deploy (at the start of the next hardware session): all 101 "Power level N percent." lines pre-made at idle, the line-up's `estimate_check` log of the carried tub against its first reading, and the stand check tool (`g2standcheck`).
 
 Tested on the real robot
@@ -99,9 +100,9 @@ What happens next
 
 Data from normal runs comes first; a targeted test runs only where the logs cannot answer the question.
 
-1. Deploy the waiting commits at the start of the next hardware session.
+1. Charge the pack first (it read 43% at the end of the Dec 13 night session; the low alarm is 50%). Everything through the Dec 13 changes is deployed; nothing waits.
 2. One full circle-search round on camera: G2 on his feet about 2 feet from the tub, facing it, the puck out of view beside or behind it. Measured: "searching for the puck" between the walk-up and the turn with no board move after it; after the pick-up turn, a 6-inch back-up when the tub is not in view after the turn, then a tub reading; the `estimate_check` error. Ends early on a fall.
-3. The tub-saturation test (approved): raise the limit from 0.10 to 0.14, checked first on the saved point-blank pictures on the Mac (`tools/g2_finder_regress.py`), then on G2.
+3. Read the pictures before the 3:00 AM Dec 13 fall (first circle pivot after a lost puck, about 25 s after the stand-up) and the pictures of the slow line-ups (many too-close back-ups) from that night; the Dec 13 point-blank finder change already covers the tub-saturation case.
 4. Basket sessions back to back with `g2basketchain`, measuring the funnel with `g2funnel` before and after each change.
 5. After any unexplained move or fall: `g2cmds` for board-started moves first, then the fall record (`g2case`).
 6. After each leg calibration: `g2standcheck` blocks to see which stands hold and which sag.

@@ -1,6 +1,6 @@
 <svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 640 320" width="640" height="320" role="img" aria-labelledby="t d">
 <title id="t">The basket: how far each round got</title>
-<desc id="d">Bars, one per stage of a round, over all attempts: the average score of the stage (a stage scores 0 to 1; for the basket most are pass or fail), with the number of rounds that reached it under each bar. picked up 91% of 68; lined up 83% of 59; shot made 25% of 100; puck back 67% of 72; re-aligned 79% of 48.</desc>
+<desc id="d">Bars, one per stage of a round, over all attempts: the average score of the stage (a stage scores 0 to 1; for the basket most are pass or fail), with the number of rounds that reached it under each bar. picked up 91% of 70; lined up 84% of 61; shot made 27% of 103; puck back 67% of 72; re-aligned 79% of 48.</desc>
 <style>.bg{fill:#fff}.ax{stroke:#8a8f98;stroke-width:1;fill:none}.gr{stroke:#e3e5e8;stroke-width:1}.tx{fill:#2b2f36;font:12px system-ui,sans-serif}.tt{fill:#2b2f36;font:600 14px system-ui,sans-serif}.sm{fill:#5b616b;font:11px system-ui,sans-serif}.ok{fill:#2e9e5b}.miss{fill:#2f6fdb}.bad{fill:#d64545}.cd{fill:#f5f6f8;stroke:#e3e5e8}.cv{fill:#2b2f36;font:26px Georgia,serif}.cs{fill:#2b2f36;font:16px Georgia,serif}.tl{stroke:#8a8f98;stroke-width:2;fill:none}.dt{fill:#2f6fdb}.b1{fill:#2f6fdb}.b2{fill:#d9822b}.b3{fill:#8a8f98}.ln{stroke:#d9822b;stroke-width:2;fill:none}.pt{fill:#2f6fdb;fill-opacity:.45}.ep{stroke:#8a8f98;stroke-dasharray:4 3}@media (prefers-color-scheme:dark){.bg{fill:#14171c}.ax{stroke:#7b818c}.gr{stroke:#2a2f37}.tx,.tt{fill:#e6e8eb}.sm{fill:#a2a8b2}.b1{fill:#6aa3ff}.b2{fill:#f0a35a}.ok{fill:#4cc38a}.miss{fill:#6aa3ff}.bad{fill:#ff6b6b}.cd{fill:#1d2128;stroke:#2a2f37}.cv,.cs{fill:#e6e8eb}.dt{fill:#6aa3ff}}</style>
 <rect class="bg" x="0" y="0" width="640" height="320"/>
 <text class="tt" x="20" y="26">The basket: how far each round got</text>
@@ -16,15 +16,15 @@
 <text class="sm" x="58" y="56.0" text-anchor="end">100%</text>
 <line class="ax" x1="64" y1="264" x2="620" y2="264"/><line class="ax" x1="64" y1="264" x2="64" y2="52"/>
 <text class="sm" x="16" y="158" transform="rotate(-90 16 158)" text-anchor="middle">average stage score</text>
-<rect class="b1" x="80.7" y="70.7" width="77.8" height="193.3"/>
+<rect class="b1" x="80.7" y="70.2" width="77.8" height="193.8"/>
 <text class="sm" x="119.6" y="278" text-anchor="middle">picked up</text>
-<text class="sm" x="119.6" y="291" text-anchor="middle">68</text>
-<rect class="b1" x="191.9" y="87.9" width="77.8" height="176.1"/>
+<text class="sm" x="119.6" y="291" text-anchor="middle">70</text>
+<rect class="b1" x="191.9" y="86.8" width="77.8" height="177.2"/>
 <text class="sm" x="230.8" y="278" text-anchor="middle">lined up</text>
-<text class="sm" x="230.8" y="291" text-anchor="middle">59</text>
-<rect class="b1" x="303.1" y="211.0" width="77.8" height="53.0"/>
+<text class="sm" x="230.8" y="291" text-anchor="middle">61</text>
+<rect class="b1" x="303.1" y="206.4" width="77.8" height="57.6"/>
 <text class="sm" x="342.0" y="278" text-anchor="middle">shot made</text>
-<text class="sm" x="342.0" y="291" text-anchor="middle">100</text>
+<text class="sm" x="342.0" y="291" text-anchor="middle">103</text>
 <rect class="b1" x="414.3" y="122.7" width="77.8" height="141.3"/>
 <text class="sm" x="453.2" y="278" text-anchor="middle">puck back</text>
 <text class="sm" x="453.2" y="291" text-anchor="middle">72</text>
