@@ -28,7 +28,7 @@ BLUE_K_DOWN, BLUE_C_DOWN = 643.3, -1.91   # the CLAW-DOWN quick picture (the lin
 # the readings now say the true inches (the shot he took as "13.3" was really about 17).
 BLUE_K, BLUE_C = 409.0, 3.91         # claw tip to the tub's centre in inches = BLUE_K / the tape's width in pixels + BLUE_C (least squares over the 8 face-on distances and 3 of the 4 off-centre pictures: within 1.5 inches everywhere; the owner's distances run from the claw tip to the tub's centre). A first fit: to be checked against the pictures still to come
 BLUE_MIN_ROW = 67                    # the blue band's bottom row. 104 to 114 in the first session's 12 pictures, 82 to 87 in the 10 tub-at-8-inches pictures, but 71 to 75 for the tub 12 to 18 inches out in the 2026-11-26 goal run (the band rises as the tub goes back; the wall's base sits at row 70). 85 and then 82 hid every tub farther than about 9 inches. The grey-blue wall and sofa blobs end at rows 0 to 66 and are told from the tape by colour below
-BLUE_MIN_ROW_FAR = 58                # the same limit for the claw-down picture: a tub 25 to 30 inches out puts its band at rows 58 to 66 when the camera is pitched up a little (seen in the Dec 1 to 3 line-up pictures; the purity, thickness and width tests still apply)
+BLUE_MIN_ROW_FAR = 55                # the same limit for the claw-down picture (58 until owner, 2026-12-13: 10 real far tubs at 13 to 19 inches in the Dec 12 and 13 pictures put their band's bottom row at 55 to 57 with the camera pitched up and were thrown out as "above the floor rows" while he searched; at 55 and at 52 the same 10 read, no negative or wall picture changed, and one false read, a bed at 21.9 inches, went): a tub 25 to 30 inches out puts its band at rows 58 to 66 when the camera is pitched up a little (seen in the Dec 1 to 3 line-up pictures; the purity, thickness and width tests still apply)
 BLUE_BLOB_PURITY = 0.24              # the whole blue blob's mean (blue - red) / blue, at least this: the tape reads 0.26 to 0.39 (darker light gives the lower numbers), the pale pet bed and wall 0.22 to 0.26 but BRIGHT
 BLUE_PALE_PURITY = 0.33              # the bright-blue limit below applies only to a blob this impure: the pale grey-blue pet bed, wall and sofa read purity 0.22 to 0.26, while the real tub in the brighter light of the 2026-11-27 9:24 run read blue 141 to 151 at purity 0.39 to 0.46 and was missed in 4 clear pictures (after the throw, and during the confirm walk-up)
 BLUE_BLOB_MAX_BLUE = 140.0           # and its mean blue channel at most this: the tape is dark (78 to 126 over every tub picture), the pale grey-blue things 133 to 171
@@ -51,6 +51,7 @@ FAR_K, FAR_C = 591.0, -1.40          # far distance = FAR_K / relative width + F
 FAR_SHIFT = 0.0                      # set from the calibration pictures at 13 to 16 inches so the two readings meet at FAR_START_IN
 MIN_SEED_PX = 30                     # the seed blob's size (50 pixels at 22 inches, about 300 at 8)
 MIN_WIDTH_PX, MAX_WIDTH_PX = 20, 200
+BLUE_DOWN_MAX_WIDTH_PX = 400         # the claw-down blue band's limit: a tub point-blank fills the whole picture and its rim runs off both edges (8a9a24d3 quick14: 240 px wide, the claw about 1 inch from it, read as "out of range" so he searched away from a tub in front of him; owner, 2026-12-13); the near tape check below (NEAR_*) still judges every band this wide, and a band cut off by the edge reads as touches_edge so the line-up backs up
 MIN_ASPECT = 3.5                     # width / height of the seed (the tape is 10 to 1 or thinner; the puck's red is about 1 to 2)
 HORIZON_Y = 50                       # blobs above this row are not on the floor
 FRAG_MIN_PX = 10                     # a thin piece of tape: at least this many strict pixels, thin and wide (below), and it can join its neighbours on the same rows into the seed
@@ -267,7 +268,7 @@ def _band_reading(rgb: np.ndarray, loose: np.ndarray, best: tuple, blue: bool, t
     while (right + 1) in cols or (right + 2) in cols:
         right += 1
     width = right - left + 1
-    if not MIN_WIDTH_PX <= width <= MAX_WIDTH_PX:
+    if not MIN_WIDTH_PX <= width <= (BLUE_DOWN_MAX_WIDTH_PX if blue and pose == "down" else MAX_WIDTH_PX):
         if trace is not None:
             trace.append({"why": f"band width {width} px out of range"})
         return None

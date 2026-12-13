@@ -273,7 +273,7 @@ def next_action(reading, st: LineupState, target_in: float | None = None, dist_t
         return Action("give_up", 0.0, "could_not_align")
     if not getattr(reading, "touches_edge", False):
         st.edge_hints = 0
-    elif st.edge_hints < EDGE_HINT_MAX:
+    elif st.edge_hints < EDGE_HINT_MAX and d >= BUFFER_IN + CLOSE_MARGIN_IN:               # inside the buffer an edge-cut tub is only too near: the back-up below comes first, no nudge or second look next to it (owner, 2026-12-13; 8a9a24d3: cut off at 2.1 in, then point-blank)
         st.edge_hints += 1                                                             # not an alignment attempt (no bump): it only gets the tub off the edge, or a second picture
         if abs(b) > EDGE_HINT_MIN_DEG:
             return Action("nudge", max(-EDGE_HINT_MAX_DEG, min(EDGE_HINT_MAX_DEG, b)), f"the tub is cut off by the picture's edge ({d:.1f} in, {b:+.0f} deg): a small turn toward it, then look again")

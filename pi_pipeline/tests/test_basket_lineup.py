@@ -614,12 +614,12 @@ def test_a_reading_cut_off_by_the_edge_is_a_hint_not_a_position():
     a = bl.next_action(EdgeRead(11.0, -35.0), st)
     assert a.kind == "nudge" and a.value == -bl.EDGE_HINT_MAX_DEG and st.corrections == 0         # a 35 degree edge read: a small turn toward it, never a 27 degree pivot, and not an alignment attempt
     a = bl.next_action(EdgeRead(3.0, 21.0), bl.LineupState())
-    assert a.kind == "nudge" and a.value == bl.EDGE_HINT_MAX_DEG                                  # a merged band read 3 in: no 12 inch back-up from it
-    a = bl.next_action(EdgeRead(3.0, 1.0), bl.LineupState())
-    assert a.kind == "look"
+    assert a.kind == "back"                                                                       # 2026-12-13: cut off inside the buffer (the tub is right there): the back-up at once, no nudge or look first
+    a = bl.next_action(EdgeRead(12.0, 21.0), bl.LineupState())
+    assert a.kind == "nudge" and a.value == bl.EDGE_HINT_MAX_DEG                                  # farther out the small turn toward it still comes first
     st = bl.LineupState()
-    kinds = [bl.next_action(EdgeRead(3.0, 21.0), st).kind for _ in range(bl.EDGE_HINT_MAX + 1)]
-    assert kinds[:-1] == ["nudge"] * bl.EDGE_HINT_MAX and kinds[-1] == "back"                      # a real, very near tub that stays cut off still gets the usual rule after the hints
+    kinds = [bl.next_action(EdgeRead(12.0, 21.0), st).kind for _ in range(bl.EDGE_HINT_MAX + 1)]
+    assert kinds[:-1] == ["nudge"] * bl.EDGE_HINT_MAX and st.edge_hints == bl.EDGE_HINT_MAX                    # a tub that stays cut off still gets the usual rule after the hints
     st = bl.LineupState()
     bl.next_action(EdgeRead(11.0, -35.0), st)
     bl.next_action(Read(11.0, -35.0), st)                                                         # a reading that is not cut off starts the count over

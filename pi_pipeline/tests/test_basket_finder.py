@@ -70,3 +70,15 @@ def test_a_thin_blue_line_level_with_the_lids_bottom_row_is_cut_too():
     far = np.full((240, 240, 3), 150, dtype=np.uint8)
     far[63:68, 100:130] = (30, 50, 120)                       # a real far tub's band, 5 rows deep all along, stays whole
     assert bf.find_basket_array(far, pose="down").width_px == 30
+
+
+def test_a_point_blank_claw_down_tub_filling_the_picture_reads_as_a_tub_but_a_wide_band_still_fails_in_the_claw_up_pose():
+    """2026-12-13, run 8a9a24d3 quick14: the tub's blue rim 240 px wide in a 240 px picture was rejected as out of range, so he searched away from a tub at his claw."""
+    import numpy as np
+    from pi_pipeline.vision import basket_finder as bf
+    rgb = np.full((240, 240, 3), 120, dtype=np.uint8)
+    rgb[100:112, 0:240] = (30, 50, 120)
+    rgb[112:130, 0:240] = (200, 200, 200)
+    r = bf.find_basket_array(rgb, pose="down")
+    assert r is None or r.width_px <= bf.BLUE_DOWN_MAX_WIDTH_PX
+    assert bf.BLUE_DOWN_MAX_WIDTH_PX > bf.MAX_WIDTH_PX

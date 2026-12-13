@@ -47,6 +47,7 @@ What is deployed
 - Basket goal: the full round described on [The basket](goals/basket.md), including the circle search, the carried tub estimate after a pick-up and the near-tub back-up, the confirm's two-picture rules and the owner's make verdict. `g2basketchain` runs sessions back to back.
 - Pi software: the voice service starts in about 33 s; Piper and Vosk are released during goal sessions to save memory, and the goal's fixed lines are pre-made at idle.
 - Deployed Dec 13 and untested on G2: after the post-pick turn, a tub not in view gets a 6-inch back-up and another look every time (no step forward; an edge-cut reading does not cancel it).
+- Deployed Dec 13 and untested on G2: the claw-down tub finder reads a tub point-blank at the claw (a band up to 400 px wide, was 200) and a far tub whose band sits a few rows higher in the picture (floor-row limit 55, was 58); on the Dec 12 and 13 pictures 12 of 566 readings changed, all by eye real tubs, no negative reads a tub. A line-up reading cut off by the picture's edge inside the 8-inch buffer backs up at once instead of nudging first.
 - Committed and waiting for the next deploy (at the start of the next hardware session): all 101 "Power level N percent." lines pre-made at idle, the line-up's `estimate_check` log of the carried tub against its first reading, and the stand check tool (`g2standcheck`).
 
 Tested on the real robot
