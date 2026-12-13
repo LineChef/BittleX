@@ -170,7 +170,8 @@ class GoalSession:
                         self._speak("My battery is low, so I'm stopping.")           # (not for an unreadable pack: that is not the same thing)
                     break
                 if i == 1 and getattr(self.approach, "announce_power_level", False) and getattr(self.approach, "last_pack_pct", None) is not None:
-                    self._speak(f"Power level {int(self.approach.last_pack_pct)} percent.")       # the basket goal says its pack level once at the start of every run, the chained sessions too (owner, 2026-12-12)
+                    from ..behavior.narrator import power_level_line
+                    self._speak(power_level_line(self.approach.last_pack_pct))       # one of the pre-made POWER_LINES, so a session that released the speech engine does not load it again for this line       # the basket goal says its pack level once at the start of every run, the chained sessions too (owner, 2026-12-12)
                 if i > 1:
                     self._after_throw(self._apply_owner_verdicts)
                 settings = self.judge.settings(base)

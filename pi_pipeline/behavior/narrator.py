@@ -46,9 +46,18 @@ GOAL_LINES = ("searching for the puck", "searching for the basket", "target acqu
 """The fixed lines the goals say through `announce` (basket and ball). Pre-made like the narration, so a goal session that released the speech engine for memory (`release_speech`) plays them from the cache at once instead of loading Piper (about 155 MB) with the Pi at 65 MB free (owner, 2026-12-12: "searching for the puck" was not heard)."""
 
 
+def power_level_line(pct) -> str:
+    """What a goal says about its pack at a session's start ("Power level 87 percent."), the percent held to 0 to 100 so every line it can say is one of POWER_LINES."""
+    return f"Power level {max(0, min(100, int(pct)))} percent."
+
+
+POWER_LINES = tuple(power_level_line(n) for n in range(101))
+"""Every power-level line, pre-made like GOAL_LINES: the percent changes from session to session, so an un-made line loaded Piper again (about 80 MB) at the start of every basket session that had released it (Dec 12: the G2 process went from about 175 to 260 MB in the first 40 s, 55 to 80 MB left free)."""
+
+
 def fixed_lines() -> list[str]:
     """Every narration sentence that does not depend on a detection label, for pre-making the speech (voice/speech_cache.py)."""
-    out = [t for _p, _k, t in _RULES if "{x}" not in t] + list(GOAL_LINES)
+    out = [t for _p, _k, t in _RULES if "{x}" not in t] + list(GOAL_LINES) + list(POWER_LINES)
     for side in ("left", "right"):
         out.append(f"I'm right up against a wall. Turning {side}.")
         out += [f"I see a wall about {n} inches ahead. Turning {side}." for n in range(7, 31)]

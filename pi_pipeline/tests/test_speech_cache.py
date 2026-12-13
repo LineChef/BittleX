@@ -89,3 +89,16 @@ def test_fixed_lines_include_the_goal_announcements():
     src = (Path(__file__).resolve().parents[1] / "behavior" / "basket_run.py").read_text()
     said = set(re.findall(r'_say_searching\(announce, "([^"]+)"\)', src))
     assert said and said <= set(ls)
+
+
+def test_every_power_level_line_is_pre_made_and_the_goal_says_one_of_them():
+    """The basket goal's "Power level N percent." at a session's start is one of the pre-made lines for any pack reading, so a session that released Piper does not load it again (about 80 MB) to say it."""
+    from pathlib import Path
+    from pi_pipeline.behavior.narrator import POWER_LINES, power_level_line
+    ls = set(fixed_lines())
+    assert len(POWER_LINES) == 101 and set(POWER_LINES) <= ls
+    for pct in (-3, 0, 42.9, 87, 100, 104.2):
+        assert power_level_line(pct) in ls
+    assert power_level_line(87.6) == "Power level 87 percent."
+    src = (Path(__file__).resolve().parents[1] / "goals" / "runner.py").read_text()
+    assert "power_level_line(" in src and 'f"Power level' not in src

@@ -49,7 +49,7 @@ Sessions back to back
 
 A session normally starts from a course set up by hand: G2 at rest, the puck at the claw tip and the tub's centre 16 inches away. To run sessions one after another with no reset by hand, `g2basketchain` starts every session after the first with a chained start (`g2goal run basket --chained`, inside the voice service only). A session started by hand or by voice always starts the usual way.
 
-Every basket session, the first and each chained one, opens by saying its pack level aloud ("Power level N percent.") once before the first attempt; the same goal runs in both, so the chain needs nothing extra.
+Every basket session, the first and each chained one, opens by saying its pack level aloud ("Power level N percent.") once before the first attempt; the same goal runs in both, so the chain needs nothing extra. All 101 of those lines (0 to 100 percent) are pre-made at idle like the goal's other fixed lines, so a session that has freed the speech engine for memory says it without loading the engine again (about 80 MB).
 
 To end a chain without cutting an attempt, `g2chainstop` asks for the stop: the session in progress ends after the attempt it is in (that attempt is counted) and the chain stops with "stopped by the owner". `g2goal stop` still cuts the attempt in progress and leaves it uncounted.
 
