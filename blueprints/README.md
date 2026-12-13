@@ -8,4 +8,4 @@ The physical build record for G2: how the hardware was assembled and wired, with
 - [`paws-and-wide-shoulders.md`](paws-and-wide-shoulders.md): The printed wide shoulder parts, which move each leg servo 0.2 inches farther out on each side (installed) and the hinged clip-on paws (printing, not yet installed): design, simulator evidence, install checklist, what is unknown.
 - [`calibration.md`](calibration.md): The servo calibration procedure (bracket alignment per leg, `kbalance` verification) and what to redo after a servo replacement.
 
-Bittle X, the camera module and the Pi + PiSugar stack are assembled and in use.
+Bittle X with the claw arm and wide shoulders, the camera module on the claw and the Pi + PiSugar stack are assembled and in use.

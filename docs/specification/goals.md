@@ -10,8 +10,8 @@ A goal is a task G2 works toward in a session of attempts, scoring each attempt 
 Behaviour
 ---------
 
-- Session: "G2, ball goal" (or `g2goal run ball_punt`) starts up to 10 attempts. It runs inside the voice service, borrowing its serial link, IMU fan-out and camera, so the BiBoard port is never closed.
-- Approach: The ball chase finds a green ball, walks up to it and punts it. Walking follows the default gait, except the dialing-in steps close to the ball, which use Petoi's scripted walk, and line-up turns use `kwkL` and `kwkR`.
+- Session: a spoken start ("G2, ball goal", "G2, basket goal") or `g2goal run GOAL` starts a session of attempts. It runs inside the voice service, borrowing its serial link, IMU fan-out and camera, so the BiBoard port is never closed.
+- Approaches: the ball punt, the basket, the pick-up drill and new objects are task goals; walls is a standing goal. Each approach uses the shared behaviour code and only chooses the numbers ([Goals](../goals/README.md)).
 - Knobs: Each approach setting is free (G2 may change it), ask (the operator answers when the voice service restarts) or fixed.
 - Judging: Per-knob records are judged by stage, one focus knob at a time, with Thompson sampling taking at most one step.
 - Standing goals: A standing goal (the walls goal) is fed by every exploration and chase.
@@ -43,4 +43,4 @@ Verification
 - `pi_pipeline/tests/test_goals.py` includes a made-up-world test that must stay at or above 85% within one step after 30 attempts.
 - Robot: A session ends with a journal entry per attempt, readable with `g2goal report`.
 
-See [Goals](../guides/goals.md) and [Punt](../guides/punt.md).
+Operating them: [Goals: running them](../guides/goals.md).

@@ -15,6 +15,8 @@ The order G2 was built in, with the page that holds the detail for each step. Fo
 9. Wire the I2S microphone and amplifier to the Pi header
 10. Mount the Pi stack, camera, speaker and microphone in the Bittle X Pi add-on pod on the platform cover (an interim mount used a modified back cover). See: [`mounting.md`](mounting.md)
 11. Replace the front-left shoulder servo and re-run calibration. See: [`calibration.md`](calibration.md)
+12. Fit the wide shoulder parts (each leg servo 0.2 inches farther out) and re-run calibration. See: [`paws-and-wide-shoulders.md`](paws-and-wide-shoulders.md)
+13. Fit the claw arm on the neck, reflash the BiBoard with Petoi's Bittle X+Arm firmware (back up the calibration first), calibrate the claw and set `g2attach arm`. See: [`../docs/guides/attachments.md`](../docs/guides/attachments.md)
 
 Photos of the build
 -------------------
@@ -29,4 +31,4 @@ Photos of the build
 
 After the hardware is together, [Reproducing G2](../docs/guides/reproduce-g2.md) is the ordered software and first-movement bring-up (the guided version is `python -m pi_pipeline.bringup`).
 
-Not part of the build: the Petoi AI Head and the arm module. Its wiring, if it is ever added, is Part 2 of the wiring guide.
+Not part of the current build: the Petoi AI Head (replaced by the claw arm). Its wiring, if it is refitted, is Part 2 of the wiring guide.

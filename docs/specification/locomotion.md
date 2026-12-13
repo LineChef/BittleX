@@ -29,7 +29,6 @@ Parameters
 ----------
 
 - `G2_DEFAULT_GAIT`: `firmware` (default) or `policy`
-- `G2_STAND_RAMP_S`: The stand-up ramp length (default 0.8 s)
 - `G2_TRANSITION_RAMP_S`: The ramp into a firmware skill
 - `G2_POSE_BALANCE`: Firmware gyro balance during a pose (on by default; the stand guard switches it off once G2 is still)
 - `G2_GYRO_GAITS`: Gyro balance on for scripted gaits only (off by default)
