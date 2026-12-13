@@ -50,8 +50,7 @@ TURN_REAL_RATIO = 0.78         # a pivot or scan turns about this fraction of wh
 NUDGE_CREEP_IN = 1.8           # a timed turn (nudge) walks him about this much nearer (Dec 1-2: kwkL median +2.3, kwkR +1.3 inches)
 NUDGE_CREEP_MAX_IN = 2.3       # the larger of those medians (kwkL +2.3, kwkR +1.3 inches, Dec 1-2), one number for both directions: the confirm walk-up sends no turn from inside its window that could creep him nearer than its near edge (`next_action(near_in=)`); 2026-12-09 run 1: a 12.9 degree turn from 6.4 inches ended about 4.5 inches out, where the tub filled the picture and was not read (owner approved 2026-12-09)
 HINT_TURN_MIN_DEG = 20.0        # an unconfirmed first sighting at least this far off to a side is turned back toward once (one pivot cycle turns about 27 degrees; a smaller bearing would overshoot; owner approved 2026-12-07)
-HINT_NEAR_IN = 16.0                # ... unless the tub carried through the retrieval is nearer than this: then it is most likely too NEAR to read (a sliver at the picture's edge or filling the frame), so he backs up HINT_CLOSER_IN instead (owner approved 2026-12-12; b373fd08, 4c1ad6bc, d60bebb1, 8813d802 carried 7.8 to 14.0 in with the tub really 4 to 8 in away; the far case fa07e062 was about 24 in; the carried distance runs long)
-HINT_CLOSER_IN = FWD_STEP_MAX_IN   # after the turn toward where the tub should be after a pick-up, a tub still not in view is most likely just too far to read: one step this long and another look before the normal search (owner, 2026-12-09)
+HINT_CLOSER_IN = FWD_STEP_MAX_IN   # after the turn toward where the tub should be after a pick-up, a tub still not in view is most likely too near to read (he is almost always right next to it): one back-up this long and another look before the normal search (owner, 2026-12-13; a step forward until then)
 FIRST_SIGHT_CONFIRM_IN = 14.0   # a tub first seen (after the search, or at the start) this far out or farther is confirmed by one more picture before he turns or walks toward it: a lone far read is where the false ones are (a rug edge, the puck's colour, a bed's edge), and a real tub reads again in the next picture. A second picture that does not agree, or reads nothing, counts as not seen and the search goes on
 DOUBT_IN, DOUBT_DEG = 6.0, 35.0    # a reading this far from where the last move should have put the tub (inches, or degrees of bearing) is doubted: one more picture, and the one nearer the prediction is used (owner approved 2026-12-02, plan item 3: the 13:27 follow-up line-up took 40 moves, 23 of them 27 degree pivots, the reading flipping between +31 and -31 between furniture and the tub). Generous on the bearing: a real pivot varies by about 22 degrees
 CONFIRM_ALIGN_TOL_DEG = 12.0    # the tub only has to be well inside the frame (8 until owner, 2026-12-08: "loosen the left / right line up requirements ... so once he gets in range, he isn't backing up and trying to line up perfectly before the turn"; Dec 5-8 walk-ups ping-ponged -10, +14, -13 deg). 12: in the saved walk-up pictures 4.5 to 9 inches from the tub and 8 to 13.5 deg off, the tub never touched the frame edge (only nearer than 2 inches) and a puck inside was still read
@@ -117,8 +116,8 @@ class LineupState:
     hint_b: float | None = None      # the bearing of a first sighting a second picture did not confirm: the search turns back toward it once, then looks again (owner 2026-12-07: round 2 pivoted away from the one read and never saw the tub again)
     hint_carried: bool = False       # `hint_b` is the tub carried through the retrieval (a turn of 90 degrees or more): the turn is sized by TURN_REAL_RATIO so he really turns that far
     hint_why: str = "the unconfirmed sighting"   # what `hint_b` is, in the spoken reason: an unconfirmed sighting, or where the retrieval's moves should have put the tub
-    hint_d: float | None = None      # the carried tub's distance (inches) that goes with a carried `hint_b`: nearer than HINT_NEAR_IN, the closer look is a back-up
-    hint_closer: bool = False        # the turn toward the carried tub was just made: a tub still not in view next gets one step closer and another look before the normal search (HINT_CLOSER_IN)
+    hint_d: float | None = None      # the carried tub's distance (inches) that goes with a carried `hint_b`: named in the spoken reason of the back-up that follows the turn
+    hint_closer: bool = False        # the turn toward the carried tub was just made: a tub still not in view next gets one back-up and another look before the normal search (HINT_CLOSER_IN)
     dead_steps: int = 0              # small steps forward taken for the loss that is going on, after the looks in place (DEAD_AHEAD_STEPS)
     relooks: int = 0                 # pictures taken in place for the loss that is going on (RELOOK_MAX)
     edge_hints: int = 0              # edge-cut readings answered with a hint move in a row (EDGE_HINT_MAX); a reading that is not cut by the edge starts it over
@@ -236,10 +235,9 @@ def next_action(reading, st: LineupState, target_in: float | None = None, dist_t
             st.dead_steps += 1
             return Action("forward", MIN_STEP_IN, "lost after a back-up with the tub dead ahead and the looks in place found nothing: a short step forward for a new view before any turn")
         if st.hint_closer:
-            st.hint_closer = False                                                     # once: no tub after the turn toward where it should be, so most likely too far to read (owner, 2026-12-09), or too near when the carried tub says so (owner approved 2026-12-12)
-            if st.hint_d is not None and st.hint_d < HINT_NEAR_IN:
-                return Action("back", HINT_CLOSER_IN, f"the tub is not in view after the turn toward where it should be, about {st.hint_d:.0f} in away: most likely too near to read, back up for another look")
-            return Action("forward", HINT_CLOSER_IN, "the tub is not in view after the turn toward where it should be: move closer for another look")
+            st.hint_closer = False                                                     # once: no tub after the turn toward where it should be: he is almost always right next to it and the tub is too near to read, so he backs up and looks again (owner, 2026-12-13; before it, a carried tub 16 in or farther, or none carried, got a step forward: owner 2026-12-09, 2026-12-12)
+            near = "" if st.hint_d is None else f", about {st.hint_d:.0f} in away"
+            return Action("back", HINT_CLOSER_IN, f"the tub is not in view after the turn toward where it should be{near}: most likely too near to read, back up for another look")
         if lost_pivot_on() and not st.lost_pivoted and st.hint_b is None and st.scan_steps == 0 and st.last_b is not None and abs(st.last_b) >= HINT_TURN_MIN_DEG:
             st.lost_pivoted = True                                                     # the tub was seen off to a side and then lost: turn back toward it once before any blind scan (d60bebb1: 90 s of blind scans after the tub was lost)
             st.hint_b, st.hint_why, st.hint_carried = st.last_b, "where the tub was last seen", False
@@ -262,7 +260,9 @@ def next_action(reading, st: LineupState, target_in: float | None = None, dist_t
         st.scanned_deg += SCAN_STEP_DEG
         return Action("scan", SCAN_STEP_DEG * st.search_sign, "basket not in view: pivot scan" + side)
     st.scanned_deg, st.scan_steps = 0.0, 0
-    st.hint_b, st.hint_closer = None, False                                            # the tub is in view: a hint is for the search only, never for a later loss
+    st.hint_b = None                                                                   # the tub is in view: a hint is for the search only, never for a later loss
+    if not getattr(reading, "touches_edge", False):
+        st.hint_closer = False                                                         # ... but a reading cut off by the picture's edge is no sighting yet: the back-up after the turn still waits if the next look finds nothing (owner, 2026-12-13; 8a9a24d3: cut off at 2.1 in, then not in view, pivot scans)
     st.recovered_this_loss = False
     st.relooks, st.dead_steps, st.last_b, st.last_d = 0, 0, float(reading.bearing_deg), float(reading.claw_in)
     if st.lost_after_attempt:
@@ -463,7 +463,7 @@ def lineup(look, mover, max_steps: int = 120, say=print, target_in: float | None
         out = stop_when() if stop_when is not None else None
         return None if out is None else {"outcome": out, "steps": st.log, "last": r, "first_sights": sights}
     if hint_b is not None:
-        st.hint_d = None if hint_d is None else float(hint_d)                       # its carried distance: the closer look after the turn backs up when it is near (HINT_NEAR_IN)
+        st.hint_d = None if hint_d is None else float(hint_d)                       # its carried distance: named in the back-up's spoken reason
         st.hint_b, st.hint_why, st.hint_carried = float(hint_b), "where the tub should be after the retrieval", True      # `hint_b`: the tub's bearing carried through the retrieval's moves (`carry`): not in the first picture, he turns toward it once before any scan
     pred = None                                                                          # where the last move should have put the tub (predict)
     est = (float(hint_d), float(hint_b)) if hint_b is not None and hint_d is not None else None   # the tub carried through the retrieval, carried on through his moves here until the first reading: logged against it as an "estimate_check" (how good the carried tub is)

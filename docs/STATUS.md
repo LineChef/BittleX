@@ -46,6 +46,7 @@ What is deployed
 - Walking policy: V7 (`DEFAULT_POLICY` in `pi_pipeline/gait/residual_policy.py`), trained from scratch for 20 million steps on the pod and head payload; the arm's own policy, ARMW, plays where the learned walk is chosen with the arm fitted. Earlier policies stay on the Pi as fallbacks.
 - Basket goal: the full round described on [The basket](goals/basket.md), including the circle search, the carried tub estimate after a pick-up and the near-tub back-up, the confirm's two-picture rules and the owner's make verdict. `g2basketchain` runs sessions back to back.
 - Pi software: the voice service starts in about 33 s; Piper and Vosk are released during goal sessions to save memory, and the goal's fixed lines are pre-made at idle.
+- Deployed Dec 13 and untested on G2: after the post-pick turn, a tub not in view gets a 6-inch back-up and another look every time (no step forward; an edge-cut reading does not cancel it).
 - Committed and waiting for the next deploy (at the start of the next hardware session): all 101 "Power level N percent." lines pre-made at idle, the line-up's `estimate_check` log of the carried tub against its first reading, and the stand check tool (`g2standcheck`).
 
 Tested on the real robot
@@ -97,7 +98,7 @@ What happens next
 Data from normal runs comes first; a targeted test runs only where the logs cannot answer the question.
 
 1. Deploy the waiting commits at the start of the next hardware session.
-2. One full circle-search round on camera: G2 on his feet about 2 feet from the tub, facing it, the puck out of view beside or behind it. Measured: "searching for the puck" between the walk-up and the turn with no board move after it; after the pick-up turn, a back-up when the carried tub is under 16 inches, then a tub reading; the `estimate_check` error. Ends early on a fall.
+2. One full circle-search round on camera: G2 on his feet about 2 feet from the tub, facing it, the puck out of view beside or behind it. Measured: "searching for the puck" between the walk-up and the turn with no board move after it; after the pick-up turn, a 6-inch back-up when the tub is not in view after the turn, then a tub reading; the `estimate_check` error. Ends early on a fall.
 3. The tub-saturation test (approved): raise the limit from 0.10 to 0.14, checked first on the saved point-blank pictures on the Mac (`tools/g2_finder_regress.py`), then on G2.
 4. Basket sessions back to back with `g2basketchain`, measuring the funnel with `g2funnel` before and after each change.
 5. After any unexplained move or fall: `g2cmds` for board-started moves first, then the fall record (`g2case`).

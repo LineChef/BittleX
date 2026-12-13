@@ -1223,39 +1223,9 @@ def test_the_retrieval_carries_the_tub_through_its_walks_and_the_line_up_turns_t
     assert all(v > 0 for k, v in moves if k == "scan")                                                  # seen in the first picture: the hint is dropped, never used for a later loss (the search goes right as before)
 
 
-def test_after_the_turn_toward_the_carried_tub_a_tub_not_in_view_gets_one_step_closer_and_another_look(monkeypatch):
-    monkeypatch.setenv("G2_LINEUP_DOUBT_FORWARD", "0")          # the 12.0 read after the turn has no prediction: with the forward step on it would step forward, not back (this test is about the closer-look step)
-    """Owner 2026-12-09: after a pick-up he turns toward where the tub should be; not seen, he is most likely just too far away, so he walks closer and looks again; still not seen, the normal search."""
-    moves = []
-
-    class M:
-        def __getattr__(self, kind):
-            if kind == "set_distance":
-                raise AttributeError(kind)
-            return lambda v: (moves.append((kind, v)), "ok")[1]
-    looks = iter([None, None, B(16.5, 0.0)])
-    lu = bl.lineup(lambda: next(looks, B(16.5, 0.0)), M(), say=lambda s: None, hint_b=90.0)
-    turn = bl.turn_chunks(bl._pivot_for(90.0 / bl.TURN_REAL_RATIO))
-    assert moves[:len(turn)] == [("scan", v) for v in turn] and moves[len(turn)] == ("forward", bl.HINT_CLOSER_IN)
-    assert "move closer" in lu["steps"][1]["why"] and lu["outcome"] == "aligned"
-    moves.clear()
-    looks = iter([None, None, None, B(16.5, 0.0)])
-    bl.lineup(lambda: next(looks, B(16.5, 0.0)), M(), say=lambda s: None, hint_b=90.0)
-    assert moves[len(turn)] == ("forward", bl.HINT_CLOSER_IN) and moves[len(turn) + 1] == ("scan", bl.SCAN_STEP_DEG)   # still nothing: the normal search, the closer step only once
-    moves.clear()
-    looks = iter([None, B(12.0, 0.0), None, None, B(16.5, 0.0)])
-    bl.lineup(lambda: next(looks, B(16.5, 0.0)), M(), say=lambda s: None, hint_b=90.0)
-    assert moves[len(turn)][0] == "back" and ("forward", bl.HINT_CLOSER_IN) not in moves                # seen after the turn: no closer step for that, and none for a later loss
-    st = bl.LineupState()
-    st.hint_b = 30.0
-    bl.next_action(None, st)
-    assert bl.next_action(None, st).kind == "scan"                                                      # an unconfirmed sighting's turn (not carried) gets no closer step
-
-
-def test_a_carried_tub_nearer_than_hint_near_in_gets_a_back_up_not_a_step_closer(monkeypatch):
-    """Owner approved 2026-12-12: the carried tub nearer than HINT_NEAR_IN and not in view after the turn is most likely too near to read (b373fd08: carried 14.0 in at +153, really about 8 in, a sliver at the picture's edge;
-    8813d802: carried 7.8 in at +118), so he backs up for another look; 16 in or more (fa07e062: about 24 in really) and no carried distance keep the forward step; the distance is passed through from the retrieval."""
+def test_after_the_turn_toward_the_carried_tub_a_tub_not_in_view_gets_one_back_up_and_another_look(monkeypatch):
     monkeypatch.setenv("G2_LINEUP_DOUBT_FORWARD", "0")
+    """Owner 2026-12-13: after a pick-up he turns toward where the tub should be; he is almost always right next to it, so a tub not seen is most likely too near to read: he backs up 6 in and looks again, whatever distance was carried (before: a step forward, or a back-up only for a carried tub under 16 in); still not seen, the normal search."""
     moves = []
 
     class M:
@@ -1263,13 +1233,32 @@ def test_a_carried_tub_nearer_than_hint_near_in_gets_a_back_up_not_a_step_closer
             if kind == "set_distance":
                 raise AttributeError(kind)
             return lambda v: (moves.append((kind, v)), "ok")[1]
-    for hint_b, hint_d, want in ((153.0, 14.0, "back"), (118.0, 7.8, "back"), (37.0, 20.0, "forward"), (90.0, None, "forward")):
+    for hint_b, hint_d in ((153.0, 14.0), (118.0, 7.8), (37.0, 20.0), (90.0, None), (90.0, 30.0)):
         moves.clear()
         looks = iter([None, None, B(16.5, 0.0)])
         lu = bl.lineup(lambda: next(looks, B(16.5, 0.0)), M(), say=lambda s: None, hint_b=hint_b, hint_d=hint_d)
         turn = bl.turn_chunks(bl._pivot_for(hint_b / bl.TURN_REAL_RATIO))
-        assert moves[len(turn)] == (want, bl.HINT_CLOSER_IN), (hint_b, hint_d, moves)
-        assert ("too near" in lu["steps"][1]["why"]) == (want == "back")
+        assert moves[:len(turn)] == [("scan", v) for v in turn] and moves[len(turn)] == ("back", bl.HINT_CLOSER_IN), (hint_b, hint_d, moves)
+        assert "too near" in lu["steps"][1]["why"] and ("forward", bl.HINT_CLOSER_IN) not in moves
+    moves.clear()
+    looks = iter([None, None, None, B(16.5, 0.0)])
+    bl.lineup(lambda: next(looks, B(16.5, 0.0)), M(), say=lambda s: None, hint_b=90.0)
+    assert moves[len(turn)] == ("back", bl.HINT_CLOSER_IN)                                              # the back-up happens once; the loss after it goes on to the recovery and search
+    st = bl.LineupState()
+    st.hint_b = 30.0
+    bl.next_action(None, st)
+    assert bl.next_action(None, st).kind == "scan"                                                      # an unconfirmed sighting's turn (not carried) gets no back-up
+    st = bl.LineupState()
+    st.hint_b, st.hint_carried = 90.0, True
+    assert bl.next_action(None, st).kind == "scan" and bl.next_action(None, st).kind == "back"
+    st = bl.LineupState()
+    st.hint_b, st.hint_carried = 90.0, True
+    bl.next_action(None, st)
+    from types import SimpleNamespace
+    bl.next_action(SimpleNamespace(claw_in=2.1, bearing_deg=16.0, touches_edge=True), st)
+    assert st.hint_closer                                                                               # a reading cut off by the edge is no sighting: the back-up still waits (8a9a24d3)
+    bl.next_action(SimpleNamespace(claw_in=16.0, bearing_deg=0.0, touches_edge=False), st)
+    assert not st.hint_closer                                                                           # a clean reading ends the hint
     from types import SimpleNamespace
     env = SimpleNamespace()
     br._set_tub_hint(env, 153.0, 14.0)
