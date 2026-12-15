@@ -9,6 +9,12 @@
 #   pi_read.sh data NAME [N]               the last N (default 40) lines of one named data log: stand_episodes, sag_events, liedown_events, leg_check, motion_events, command_log (or "list" for what exists, with sizes)
 #   pi_read.sh pics [STAMP]                the basket run's picture folders (newest 10), or the file names in one (STAMP like 20261205_092000)
 #   pi_read.sh pics-pull STAMP [DEST]      copy one picture folder from the Pi to DEST on this Mac (default $TMPDIR/g2_pics/STAMP) and print the path; reads the Pi only
+#   pi_read.sh goal-journal [N]            the last N (default 5, up to 200) goal journal records (JSON lines, each cut at 2000 characters)
+#   pi_read.sh diag-list                   the newest 10 diag sessions (id, events, warnings, length)
+#   pi_read.sh diag [SESSION|KIND]         the diag report for the newest session, one session id (like 20261213T024501_1a74) or the newest of a kind (explore, voice, ...)
+#   pi_read.sh cmds [HOURS [board]]        what the Pi sent the BiBoard and what the board did on its own, over HOURS (default 1, up to 72); "board" = only the board's own lines; last 200 lines
+#   pi_read.sh health                      low-power and heat flags (now and since boot, decoded), temperature, memory and swap, disk, clock sync, uptime
+#   pi_read.sh memlog [HOURS]              the memory log summary over HOURS (default 2, up to 72): lowest available memory, swap, pressure, OOM kills
 # Needs G2_PI. PATTERN is a plain extended regex of letters, digits, space, | : _ . - only; SINCE likewise; anything else is refused.
 set -uo pipefail
 : "${G2_PI:?set G2_PI to user@host of the Pi}"
@@ -38,5 +44,28 @@ case "$sub" in
   pics-pull) stamp="${1:?usage: pics-pull STAMP [DEST]}"; [[ "$stamp" =~ ^[0-9_]+$ ]] || { echo "refused: STAMP is digits and _ only" >&2; exit 2; }
              dest="${2:-${TMPDIR:-/tmp}/g2_pics/$stamp}"; mkdir -p "$dest"
              scp -q -o ConnectTimeout=8 -o BatchMode=yes -r "$G2_PI:g2_runs/basket_run/pictures/$stamp/." "$dest/" && echo "$dest" ;;
-  *) echo "usage: $0 status|battery|journal [PATTERN [SINCE]]|falls [NAME]|goal-log [N]|goal-running|data NAME [N]|pics [STAMP]|pics-pull STAMP [DEST]" >&2; exit 2 ;;
+  goal-journal) n="${1:-5}"; [[ "$n" =~ ^[0-9]+$ ]] && [ "$n" -ge 1 ] && [ "$n" -le 200 ] || { echo "refused: N is a number from 1 to 200" >&2; exit 2; }
+                r "tail -n $n ~/.local/share/g2/goal_journal.jsonl | cut -c1-2000" ;;
+  diag-list) r 'cd ~/bittleX && PYTHONPATH=. pi_pipeline/.venv/bin/python -m pi_pipeline.diag list 2>&1 | tail -n 10' ;;
+  diag) what="${1:-}"
+        if [ -z "$what" ]; then opt=""
+        elif [[ "$what" =~ ^[0-9]{8}T[0-9]{6}_[0-9a-f]+$ ]]; then opt="$what"
+        elif [[ "$what" =~ ^[a-z]+$ ]]; then opt="--kind $what"
+        else echo "refused: SESSION is an id like 20261213T024501_1a74, KIND is lowercase letters" >&2; exit 2; fi
+        r "cd ~/bittleX && PYTHONPATH=. timeout 60 pi_pipeline/.venv/bin/python -m pi_pipeline.diag report $opt 2>&1 | cut -c1-1000 | tail -n 300" ;;
+  cmds) hours="${1:-1}"; flag="${2:-}"
+        [[ "$hours" =~ ^[0-9]+(\.[0-9]+)?$ ]] && awk -v h="$hours" 'BEGIN{exit !(h>0 && h<=72)}' || { echo "refused: HOURS is a number above 0 and up to 72" >&2; exit 2; }
+        case "$flag" in "") opt="" ;; board) opt="--board" ;; *) echo "refused: the second argument is only 'board'" >&2; exit 2 ;; esac
+        r "cd ~/bittleX && PYTHONPATH=. timeout 60 pi_pipeline/.venv/bin/python -m pi_pipeline.link.command_log --hours $hours $opt 2>&1 | cut -c1-500 | tail -n 200" ;;
+  health) r 't=$(vcgencmd get_throttled 2>/dev/null | cut -d= -f2); echo "power/heat flags: ${t:-unreadable}"
+            if [ -n "$t" ]; then v=$((t)); [ $v -eq 0 ] && echo "  none now or since boot"
+              for b in "0:low power NOW" "1:CPU speed capped NOW" "2:throttled NOW" "3:soft heat limit NOW" "16:low power since boot" "17:CPU speed capped since boot" "18:throttled since boot" "19:soft heat limit since boot"; do
+                [ $(( (v >> ${b%%:*}) & 1 )) -eq 1 ] && echo "  ${b#*:}"; done; fi
+            echo "temperature: $(vcgencmd measure_temp 2>/dev/null | cut -d= -f2)"
+            free -m | awk "NR==2{print \"memory: \"\$7\" MB available of \"\$2\" MB\"} NR==3{print \"swap: \"\$3\" MB used of \"\$2\" MB\"}"
+            df -h / | awk "NR==2{print \"disk: \"\$4\" free of \"\$2\" (\"\$5\" used)\"}"
+            echo "clock: $(date) ntp-synced: $(timedatectl show -p NTPSynchronized --value)"; echo "up: $(uptime -p)"' ;;
+  memlog) hours="${1:-2}"; [[ "$hours" =~ ^[0-9]+(\.[0-9]+)?$ ]] && awk -v h="$hours" 'BEGIN{exit !(h>0 && h<=72)}' || { echo "refused: HOURS is a number above 0 and up to 72" >&2; exit 2; }
+          r "cd ~/bittleX && PYTHONPATH=. timeout 60 pi_pipeline/.venv/bin/python -m pi_pipeline.diag memlog --hours $hours 2>&1 | cut -c1-500 | tail -n 80" ;;
+  *) echo "usage: $0 status|battery|journal [PATTERN [SINCE]]|falls [NAME]|goal-log [N]|goal-running|data NAME [N]|pics [STAMP]|pics-pull STAMP [DEST]|goal-journal [N]|diag-list|diag [SESSION|KIND]|cmds [HOURS [board]]|health|memlog [HOURS]" >&2; exit 2 ;;
 esac

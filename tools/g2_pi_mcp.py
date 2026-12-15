@@ -43,6 +43,22 @@ TOOLS = {
                 {"stamp": STR}, lambda a: ["pics"] + ([a["stamp"]] if a.get("stamp") else [])),
     "pi_pics_pull": ("Copy one basket-run picture folder from the Pi to this Mac's temp dir and return the path (reads the Pi only).",
                      {"stamp": STR}, lambda a: ["pics-pull", a["stamp"]]),
+    "pi_goal_journal": ("The last N goal journal records (JSON lines: session ends, attempts, settings, room light).",
+                        {"n": _int("records, default 5, up to 200")}, lambda a: ["goal-journal", str(a.get("n", 5))]),
+    "pi_diag_list": ("The newest 10 diag sessions (id, events, warnings, length).", {}, lambda a: ["diag-list"]),
+    "pi_diag": ("The diag report (walks, speech lag, wake word, API, camera, problems) for the newest session, one session id "
+                "(like 20261213T024501_1a74), or the newest session of a kind (explore, voice, ...).",
+                {"session": STR, "kind": STR},
+                lambda a: ["diag"] + ([a["session"]] if a.get("session") else [a["kind"]] if a.get("kind") else [])),
+    "pi_cmds": ("What the Pi sent the BiBoard and what the board did on its own (not_from_pi), over the last HOURS (up to 72).",
+                {"hours": {"type": "number", "exclusiveMinimum": 0, "maximum": 72, "description": "default 1"},
+                 "board_only": {"type": "boolean", "description": "only the board's own lines"}},
+                lambda a: ["cmds", str(a.get("hours", 1))] + (["board"] if a.get("board_only") else [])),
+    "pi_health": ("Pi health now: low-power and heat flags (now and since boot, decoded), temperature, memory and swap, disk, "
+                  "clock sync, uptime.", {}, lambda a: ["health"]),
+    "pi_memlog": ("The memory log summary over the last HOURS (up to 72): lowest available memory, swap, pressure, OOM kills.",
+                  {"hours": {"type": "number", "exclusiveMinimum": 0, "maximum": 72, "description": "default 2"}},
+                  lambda a: ["memlog", str(a.get("hours", 2))]),
 }
 REQUIRED = {"pi_pics_pull": ["stamp"]}
 
