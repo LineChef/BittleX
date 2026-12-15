@@ -15,6 +15,10 @@
 #   pi_read.sh cmds [HOURS [board]]        what the Pi sent the BiBoard and what the board did on its own, over HOURS (default 1, up to 72); "board" = only the board's own lines; last 200 lines
 #   pi_read.sh health                      low-power and heat flags (now and since boot, decoded), temperature, memory and swap, disk, clock sync, uptime
 #   pi_read.sh memlog [HOURS]              the memory log summary over HOURS (default 2, up to 72): lowest available memory, swap, pressure, OOM kills
+#   pi_read.sh runs [SUBPATH]              the newest 20 entries of ~/g2_runs or a folder in it (like basket_run or auto/20261213), newest first, with sizes and times
+#   pi_read.sh run-file SUBPATH [N]        the last N (default 40, up to 400) lines of one file under ~/g2_runs, each cut at 2000 characters
+#   pi_read.sh logs-pull [DEST]            copy the goal journal and the memory log from the Pi to DEST on this Mac (default $TMPDIR/g2_logs_pull) and print the path; reads the Pi only
+# journal's SINCE may also be the word "boot": this boot only (a time window can mix in lines from before a power-off).
 # Needs G2_PI. PATTERN is a plain extended regex of letters, digits, space, | : _ . - only; SINCE likewise; anything else is refused.
 set -uo pipefail
 : "${G2_PI:?set G2_PI to user@host of the Pi}"
@@ -25,7 +29,8 @@ case "$sub" in
   status) r 'echo "services: $(systemctl is-active g2-voice g2-explore g2-punt g2-baseline | tr "\n" " ")"; if [ -e ~/.local/share/g2/goal_running ]; then echo "goal: RUNNING"; else echo "goal: idle"; fi; echo "deployed: $(cat ~/bittleX/pi_pipeline/.deployed_commit 2>/dev/null)"; echo "clock: $(date) ntp-synced: $(timedatectl show -p NTPSynchronized --value)"; echo "up: $(uptime -p)"' ;;
   battery) r 'tail -n 3 ~/.local/share/g2/battery_voltage.csv; line=$(tail -n 1 ~/.local/share/g2/battery_voltage.csv); v=$(echo "$line" | cut -d, -f2); t=$(echo "$line" | cut -d, -f1); cd ~/bittleX && PYTHONPATH=. pi_pipeline/.venv/bin/python -c "from pi_pipeline.power import battery; print(\"newest: %d percent (logged $t; the log is only as fresh as that time: the run gate reads the pack again)\" % battery.pack_percent(float(\"$v\")))" 2>/dev/null' ;;
   journal) pat="${1:-g2.goal}"; since="${2:-10 minutes ago}"; width="${3:-200}"; safe "$pat"; safe "$since"; [[ "$width" =~ ^[0-9]+$ ]] && [ "$width" -le 3000 ] || { echo "refused: WIDTH is a number up to 3000" >&2; exit 2; }
-           r "journalctl -u g2-voice --since '$since' --no-pager | grep -E '$pat' | sed 's/g2pi python\[[0-9]*\]: //' | cut -c1-$width | tail -n 40" ;;
+           if [ "$since" = "boot" ]; then win="-b"; else win="--since '$since'"; fi
+           r "journalctl -u g2-voice $win --no-pager | grep -E '$pat' | sed 's/g2pi python\[[0-9]*\]: //' | cut -c1-$width | tail -n 40" ;;
   falls) name="${1:-}"
          if [ -z "$name" ]; then r 'ls -t ~/.local/share/g2/falls/*.json 2>/dev/null | head -3'
          else name="${name%.json}"; [[ "$name" =~ ^[0-9_]+$ ]] || { echo "refused: NAME is digits and _ only (a fall file name)" >&2; exit 2; }; r "cat ~/.local/share/g2/falls/$name.json"; fi ;;
@@ -67,5 +72,13 @@ case "$sub" in
             echo "clock: $(date) ntp-synced: $(timedatectl show -p NTPSynchronized --value)"; echo "up: $(uptime -p)"' ;;
   memlog) hours="${1:-2}"; [[ "$hours" =~ ^[0-9]+(\.[0-9]+)?$ ]] && awk -v h="$hours" 'BEGIN{exit !(h>0 && h<=72)}' || { echo "refused: HOURS is a number above 0 and up to 72" >&2; exit 2; }
           r "cd ~/bittleX && PYTHONPATH=. timeout 60 pi_pipeline/.venv/bin/python -m pi_pipeline.diag memlog --hours $hours 2>&1 | cut -c1-500 | tail -n 80" ;;
-  *) echo "usage: $0 status|battery|journal [PATTERN [SINCE]]|falls [NAME]|goal-log [N]|goal-running|data NAME [N]|pics [STAMP]|pics-pull STAMP [DEST]|goal-journal [N]|diag-list|diag [SESSION|KIND]|cmds [HOURS [board]]|health|memlog [HOURS]" >&2; exit 2 ;;
+  runs|run-file) sub2="${1:-}"
+        if [ -n "$sub2" ]; then [[ "$sub2" =~ ^[A-Za-z0-9_][A-Za-z0-9_./-]*$ && "$sub2" != *..* ]] || { echo "refused: SUBPATH is letters, digits and _ . - / under ~/g2_runs, no .." >&2; exit 2; }; fi
+        if [ "$sub" = runs ]; then r "cd ~/g2_runs/${sub2} && ls -lt --time-style=+'%Y-%m-%d %H:%M' | sed 1d | head -n 20 | awk '{print \$6, \$7, \$5, \$8}'"
+        else [ -n "$sub2" ] || { echo "usage: $0 run-file SUBPATH [N]" >&2; exit 2; }
+             n="${2:-40}"; [[ "$n" =~ ^[0-9]+$ ]] && [ "$n" -ge 1 ] && [ "$n" -le 400 ] || { echo "refused: N is a number from 1 to 400" >&2; exit 2; }
+             r "test -f ~/g2_runs/$sub2 && tail -n $n ~/g2_runs/$sub2 | cut -c1-2000 || echo 'no such file: ~/g2_runs/$sub2'"; fi ;;
+  logs-pull) dest="${1:-${TMPDIR:-/tmp}/g2_logs_pull}"; mkdir -p "$dest"
+             scp -q -o ConnectTimeout=8 -o BatchMode=yes "$G2_PI:.local/share/g2/goal_journal.jsonl" "$G2_PI:.local/share/g2/memory_log.jsonl" "$dest/" && echo "$dest" ;;
+  *) echo "usage: $0 status|battery|journal [PATTERN [SINCE|boot]]|falls [NAME]|goal-log [N]|goal-running|data NAME [N]|pics [STAMP]|pics-pull STAMP [DEST]|goal-journal [N]|diag-list|diag [SESSION|KIND]|cmds [HOURS [board]]|health|memlog [HOURS]|runs [SUBPATH]|run-file SUBPATH [N]|logs-pull [DEST]" >&2; exit 2 ;;
 esac

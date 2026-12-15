@@ -25,7 +25,7 @@ TOOLS = {
                   {}, lambda a: ["status"]),
     "pi_battery": ("The last logged pack readings and the percent for the newest. The log is only as fresh as its time.",
                    {}, lambda a: ["battery"]),
-    "pi_journal": ("Voice-service log lines matching a pattern since a time (last 40). PATTERN/SINCE: letters, digits, space | : _ . - only.",
+    "pi_journal": ("Voice-service log lines matching a pattern since a time (last 40). PATTERN/SINCE: letters, digits, space | : _ . - only; SINCE 'boot' = this boot only.",
                    {"pattern": STR, "since": STR, "width": _int("cut each line at this many characters, up to 3000")},
                    lambda a: ["journal", a.get("pattern", "g2.goal"), a.get("since", "10 minutes ago"), str(a.get("width", 200))]),
     "pi_falls": ("The three newest fall records (names), or the contents of one fall record by NAME (digits and _).",
@@ -59,8 +59,14 @@ TOOLS = {
     "pi_memlog": ("The memory log summary over the last HOURS (up to 72): lowest available memory, swap, pressure, OOM kills.",
                   {"hours": {"type": "number", "exclusiveMinimum": 0, "maximum": 72, "description": "default 2"}},
                   lambda a: ["memlog", str(a.get("hours", 2))]),
+    "pi_runs": ("The newest 20 entries of ~/g2_runs, or of a folder in it (like basket_run or auto/20261213), with times and sizes.",
+                {"subpath": STR}, lambda a: ["runs"] + ([a["subpath"]] if a.get("subpath") else [])),
+    "pi_run_file": ("The last N lines (up to 400) of one file under ~/g2_runs (SUBPATH like basket_run/x.jsonl).",
+                    {"subpath": STR, "n": _int("lines, default 40")}, lambda a: ["run-file", a["subpath"], str(a.get("n", 40))]),
+    "pi_logs_pull": ("Copy the goal journal and the memory log from the Pi to this Mac's temp dir and return the path (reads the Pi only).",
+                     {}, lambda a: ["logs-pull"]),
 }
-REQUIRED = {"pi_pics_pull": ["stamp"]}
+REQUIRED = {"pi_pics_pull": ["stamp"], "pi_run_file": ["subpath"]}
 
 
 def tool_list():
