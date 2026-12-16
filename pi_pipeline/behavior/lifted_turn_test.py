@@ -17,7 +17,7 @@ from ..link import lifted_turns as lt_mod
 
 LOG_DIR = "~/g2_runs/lifted_turns"
 TURNS = {"left": "kwkL", "right": "kwkR"}
-DEFAULT_LIFT = 100                 # the learned walk's carrying height on the arm (attachments/gait_profiles.json walk_lift_deg)
+DEFAULT_LIFT = 50                  # the learned walk's carrying height on the arm (attachments/gait_profiles.json walk_lift_deg)
 DEFAULT_CYCLES = 3
 LIFT_SETTLE_S = 1.2
 
