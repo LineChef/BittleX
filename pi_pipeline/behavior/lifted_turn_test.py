@@ -18,7 +18,7 @@ LOG_DIR = "~/g2_runs/lifted_turns"
 TURNS = {"left": "kwkL", "right": "kwkR"}
 DEFAULT_LIFT = 100                 # the learned walk's carrying height on the arm (attachments/gait_profiles.json walk_lift_deg)
 DEFAULT_CYCLES = 3
-LIFT_SETTLE_S = 0.6
+LIFT_SETTLE_S = 1.2
 
 
 def plan(turn: str, lift: float, cycles: int, stock: bool = False, frame_ms: float | None = None, amp: float = 1.0, behavior: bool = False) -> dict:
@@ -80,7 +80,7 @@ def run(link, robot, p: dict, *, say=print, sleep=time.sleep) -> str | None:
 
     def send():
         if not p["stock"]:
-            link.send(f"i1 {int(p['lift'])}", read_reply=False, settle=0.0)       # the claw up before the turn, so the skill's first frame moves the legs only
+            link.send(f"o90 0 1 {int(p['lift'])} 0 1 0", read_reply=False, settle=0.0)       # the claw up before the turn: the `o` pose command (amplitude 0, a jump) moves the arm reliably after a skill, where an arm-only `i` is left to the skill loop (docs/hardware/petoi-firmware-reference.md)
             sleep(LIFT_SETTLE_S)
             robot._fell()
         yaw["before"] = robot._yaw

@@ -102,7 +102,7 @@ def test_hand_test_run_sends_lift_then_the_skill_and_rests(monkeypatch, tmp_path
     p["watch_s"] = 0.2
     path = ltt.run(link, Robot(), p, say=lambda *a: None)
     assert path and rested == [1]
-    i = sent.index("i1 100")
+    i = sent.index("o90 0 1 100 0 1 0")
     assert sent[i + 1] == p["message"]
 
 
