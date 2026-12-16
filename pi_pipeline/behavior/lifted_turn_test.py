@@ -111,7 +111,8 @@ def run(link, robot, p: dict, *, say=print, sleep=time.sleep) -> str | None:
     path = None
     try:
         label = p["token"] + ("" if p["stock"] else f"_lift{int(p['lift'])}")
-        res = ast.run_skill(robot, label, watch_s=p["watch_s"], say=say, send=send, expect_motion=True, sample_joints=joints, joint_samples=max(1, int(p["watch_s"] / 0.6)))
+        res = ast.run_skill(robot, label, watch_s=p["watch_s"], say=say, send=send, expect_motion=True)
+        arm["after_turn"] = joints()                          # read once the watch is over: a byte on the port ends a gait or a behavior skill, so nothing is read while it plays
         res.update({f"joints_{k}": v for k, v in arm.items()})
         res["imu_frames"] = len(robot._roll)
         if yaw.get("before") is not None and robot._yaw is not None:
@@ -122,7 +123,7 @@ def run(link, robot, p: dict, *, say=print, sleep=time.sleep) -> str | None:
         meta.update(pack_pct=pct, pack_v=volts)
         path = ast.write_log(res, meta, log_dir=LOG_DIR)
         say("arm joints 0-2 (board's commanded): before raise", (arm.get("before_raise") or [None])[:3], "| after raise", (arm.get("after_raise") or [None])[:3],
-            "| during", [(t, (j or [None])[:3]) for t, j in res.get("joints_during", [])])
+            "| after the turn", (arm.get("after_turn") or [None])[:3])
         say(f"RESULT {label}: body {res['verdict']}, turned {res.get('yaw_turned_deg', '?')} deg, roll {res['max_roll_dev']} pitch {res['max_pitch_dev']} deg, "
             f"pace {res.get('yaw_rate_dps', '?')} deg/s over {res.get('yaw_span_s', '?')} s, "
             f"{res['imu_frames']} IMU frames{'; logged ' + path if path else ''}")
