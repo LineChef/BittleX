@@ -10,6 +10,7 @@ paw lift). The run never stops early; nothing is picked, exported, promoted or d
 
     python phase_armwt.py run           # ARMW's tile baseline -> the 20M from ARMW -> a report at each checkpoint
     python phase_armwt.py run fresh     # the same 20M from random weights (reports fresh_2M ...), after the first
+    python phase_armwt.py run six       # the 6M hardware candidate from ARMW (reports six_2M, six_4M, six_6M)
     python phase_armwt.py status
 
 Log trained/phase_armwt.log, state trained/armwt_state.json, halt trained/armwt_halt, reports trained/armwt_report/."""
@@ -40,7 +41,10 @@ RECIPE = {**A.RECIPE, **A.ADOPTED_EXTRA, **T.COURSE, **LEVEL, **TILE_ONLY, **EPI
 # The fresh run (owner, 2026-12-15: "start a fresh 20m train on the same course so we can compare the results"): the same world and rewards from random weights, at the recipe's own
 # fresh-run learning rate (lr_half: 0.5, decaying to zero), after the first run ends. Its reports are fresh_2M ... fresh_20M, next to the first run's.
 VARIANTS = {"warm": dict(tag=TAG, start=START_FROM, lr="0.25", prefix="", what=f"from ARMW ({START_FROM})"),
-            "fresh": dict(tag="armwtf_s4", start=None, lr="0.5", prefix="fresh_", what="from random weights (fresh)")}
+            "fresh": dict(tag="armwtf_s4", start=None, lr="0.5", prefix="fresh_", what="from random weights (fresh)"),
+            # The hardware candidate (owner, 2026-12-16: "start a 6m run on armw and we will test it on hardware when it's done"): the same world and rewards from ARMW's weights, 6M steps
+            # (the two 20M runs plateaued by about 5M), reports at 2M, 4M and the end. Nothing is promoted or deployed; the owner tests it on G2.
+            "six": dict(tag="armwt6_s4", start=START_FROM, lr="0.25", prefix="six_", what=f"from ARMW ({START_FROM})", steps="6e6", minutes=48, checks=(2_000_000, 4_000_000), final="6M")}
 
 
 def log(msg):
@@ -85,6 +89,7 @@ def run(variant="warm"):
         raise SystemExit(f"{HALT} exists: {open(HALT).read().strip()}  (resolve it, then rm {HALT})")
     v = VARIANTS[variant]
     tag, pre = v["tag"], v["prefix"]
+    steps, minutes, checks, final = v.get("steps", STEPS), v.get("minutes", MINUTES), v.get("checks", CHECKPOINTS), v.get("final", "20M")
     os.makedirs(REPORT_DIR, exist_ok=True)
     st = load_state()
     log(f"BASELINE: ARMW on the tile course, claw at {T.ARM_LIFT_DEG} deg (simulator), {SCORE_EPISODES} calm walks")
@@ -92,9 +97,9 @@ def run(variant="warm"):
     if not os.path.exists(f"trained/{tag}_ppo.zip") and not RP.training(tag):
         if os.path.exists(f"trained/{tag}_console.log"):
             halt(f"HALT: {tag} stopped without finishing (trained/{tag}_console.log): fix, move its files aside, rm {HALT}, restart")
-        log(f"START: 20M {v['what']} on the tile course, about {MINUTES} min, done about {clock_in(MINUTES)}")
-        RP.launch(tag, train_env(variant), steps=STEPS, base=False, chain_from=v["start"])
-    for step in CHECKPOINTS:
+        log(f"START: {final} {v['what']} on the tile course, about {minutes} min, done about {clock_in(minutes)}")
+        RP.launch(tag, train_env(variant), steps=steps, base=False, chain_from=v["start"])
+    for step in checks:
         key = f"{pre}{step // 10**6}M"
         if key in st.get("reported", []):
             continue
@@ -105,7 +110,7 @@ def run(variant="warm"):
     ok, why = RP.wait_for_finish(tag)
     if not ok:
         halt(f"HALT: {tag} did not finish: {why}")
-    report(f"{pre}20M", f"trained/{tag}_ppo", st)
+    report(f"{pre}{final}", f"trained/{tag}_ppo", st)
     log(f"ARMWT {variant.upper()} COMPLETE: reports in {REPORT_DIR} (nothing exported, promoted or deployed)")
 
 
@@ -113,7 +118,7 @@ def status():
     st = load_state()
     for name, v in VARIANTS.items():
         t = v["tag"]
-        print(f"  {name} 20M:", "done" if os.path.exists(f"trained/{t}_ppo.zip") else ("training" if RP.training(t) else "-"))
+        print(f"  {name} {v.get('final', '20M')}:", "done" if os.path.exists(f"trained/{t}_ppo.zip") else ("training" if RP.training(t) else "-"))
     print("  reported:", st.get("reported", []))
     if os.path.exists(HALT):
         print("HALTED:", open(HALT).read().strip())
