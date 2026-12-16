@@ -10,6 +10,7 @@ paw lift). The run never stops early; nothing is picked, exported, promoted or d
 
     python phase_armwt.py run           # ARMW's tile baseline -> the 20M from ARMW -> a report at each checkpoint
     python phase_armwt.py run fresh     # the same 20M from random weights (reports fresh_2M ...), after the first
+    python phase_armwt.py run hs        # the 3M high-step screening run from ARMW (reports hs_armw, hs_1M, hs_2M, hs_3M)
     python phase_armwt.py run six       # the 6M hardware candidate from ARMW (reports six_2M, six_4M, six_6M)
     python phase_armwt.py status
 
@@ -40,10 +41,15 @@ EPISODES = {"G2E_EPISODE_LENGTH": "1000", "G2E_HAZARD_EP_LEN": "1000"}       # 1
 RECIPE = {**A.RECIPE, **A.ADOPTED_EXTRA, **T.COURSE, **LEVEL, **TILE_ONLY, **EPISODES, "G2E_LR_SCALE": "0.25", "G2E_LR_FLOOR": "0.0"}
 # The fresh run (owner, 2026-12-15: "start a fresh 20m train on the same course so we can compare the results"): the same world and rewards from random weights, at the recipe's own
 # fresh-run learning rate (lr_half: 0.5, decaying to zero), after the first run ends. Its reports are fresh_2M ... fresh_20M, next to the first run's.
+HS_EXTRA = {"G2E_FAC_SWING_CLEAR": "100000", "G2E_PAW_Z_FRONT": "0.025", "G2E_PAW_Z_REAR": "0.022", "G2E_CLEAR_ONE_SIDED": "1", "G2E_TILE_GROUT_D_M": "0.004"}
 VARIANTS = {"warm": dict(tag=TAG, start=START_FROM, lr="0.25", prefix="", what=f"from ARMW ({START_FROM})"),
             "fresh": dict(tag="armwtf_s4", start=None, lr="0.5", prefix="fresh_", what="from random weights (fresh)"),
             # The hardware candidate (owner, 2026-12-16: "start a 6m run on armw and we will test it on hardware when it's done"): the same world and rewards from ARMW's weights, 6M steps
             # (the two 20M runs plateaued by about 5M), reports at 2M, 4M and the end. Nothing is promoted or deployed; the owner tests it on G2.
+            # The high-step screening run (owner, 2026-12-16: "more foot clearance in the arm_tile walk ... retrain with a higher step setting"; plan items 1-4 approved): ARMW's weights, the same tile world and level-body
+            # rewards, plus the mid-swing paw clearance reward the tile run left out (the high-step values of g2_profile hs_creep: front paw 25 mm, rear 22 mm, weight 100000) and a deeper grout joint (4 mm: my pick,
+            # the owner's real joint depth is unknown; the 1.5 mm joint let a low paw pass). 3M steps (the 20M runs plateaued by about 5M), reports at 1M, 2M and the end, each scored on the same deeper grout.
+            "hs": dict(tag="armwth_s4", start=START_FROM, lr="0.25", prefix="hs_", what=f"from ARMW ({START_FROM}) with paw clearance and a 4 mm grout", steps="3e6", minutes=24, checks=(1_000_000, 2_000_000), final="3M", extra=HS_EXTRA),
             "six": dict(tag="armwt6_s4", start=START_FROM, lr="0.25", prefix="six_", what=f"from ARMW ({START_FROM})", steps="6e6", minutes=48, checks=(2_000_000, 4_000_000), final="6M")}
 
 
@@ -63,6 +69,7 @@ def train_env(variant="warm") -> dict:
     v = VARIANTS[variant]
     env = g2_profile.env_for_job({"kind": "final", "tag": v["tag"], "fresh": True, "levers": list(A.BASE6) + [A.FINAL_LEVER], "extra": RECIPE})
     env.update(RECIPE)                                              # the recipe wins over the stage lever (its course shares and learning rate)
+    env.update(v.get("extra", {}))                                  # a variant's own changes (the high-step run's paw clearance and grout)
     env["G2E_LR_SCALE"] = v["lr"]
     env["G2E_SEED"] = "42"
     env["G2E_CHAIN_SEED"] = "42"                                    # a chained run ignores G2E_SEED
@@ -93,7 +100,9 @@ def run(variant="warm"):
     os.makedirs(REPORT_DIR, exist_ok=True)
     st = load_state()
     log(f"BASELINE: ARMW on the tile course, claw at {T.ARM_LIFT_DEG} deg (simulator), {SCORE_EPISODES} calm walks")
-    report("armw", START_FROM, st)
+    for k, val in v.get("extra", {}).items():
+        os.environ[k] = val                                         # the scoring jobs inherit the variant's world (the deeper grout), so ARMW's baseline and every checkpoint are scored on it
+    report(f"{pre}armw" if v.get("extra") else "armw", START_FROM, st)
     if not os.path.exists(f"trained/{tag}_ppo.zip") and not RP.training(tag):
         if os.path.exists(f"trained/{tag}_console.log"):
             halt(f"HALT: {tag} stopped without finishing (trained/{tag}_console.log): fix, move its files aside, rm {HALT}, restart")
