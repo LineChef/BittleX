@@ -78,12 +78,18 @@ def run(link, robot, p: dict, *, say=print, sleep=time.sleep) -> str | None:
         return None
     yaw = {}
     yaw_trace: list = []
+    arm: dict = {}
+
+    def joints():
+        return chase.read_joints(link, timeout_s=0.6)         # the 16 angles the board last commanded (not measured; each read blanks the IMU print for a moment)
 
     def send():
+        arm["before_raise"] = joints()
         if not p["stock"]:
             link.play_data_skill(lt_mod.raise_message(p["token"], p["lift"], amp=p["amp"]))      # the claw up with a behavior frame (an `i1` or an `o` pose after the stand-up skill never raised it)
             sleep(LIFT_SETTLE_S)
             robot._fell()
+        arm["after_raise"] = joints()
         yaw["before"] = robot._yaw
         if p.get("claw_only"):
             sleep(p["watch_s"])                                   # the claw pose alone, no turn: does it rise and stay?
@@ -105,7 +111,8 @@ def run(link, robot, p: dict, *, say=print, sleep=time.sleep) -> str | None:
     path = None
     try:
         label = p["token"] + ("" if p["stock"] else f"_lift{int(p['lift'])}")
-        res = ast.run_skill(robot, label, watch_s=p["watch_s"], say=say, send=send, expect_motion=True)
+        res = ast.run_skill(robot, label, watch_s=p["watch_s"], say=say, send=send, expect_motion=True, sample_joints=joints, joint_samples=max(1, int(p["watch_s"] / 0.6)))
+        res.update({f"joints_{k}": v for k, v in arm.items()})
         res["imu_frames"] = len(robot._roll)
         if yaw.get("before") is not None and robot._yaw is not None:
             res["yaw_turned_deg"] = round(chase._yaw_diff(robot._yaw, yaw["before"]), 1)
@@ -114,6 +121,8 @@ def run(link, robot, p: dict, *, say=print, sleep=time.sleep) -> str | None:
         meta = {k: v for k, v in p.items() if k != "message"}
         meta.update(pack_pct=pct, pack_v=volts)
         path = ast.write_log(res, meta, log_dir=LOG_DIR)
+        say("arm joints 0-2 (board's commanded): before raise", (arm.get("before_raise") or [None])[:3], "| after raise", (arm.get("after_raise") or [None])[:3],
+            "| during", [(t, (j or [None])[:3]) for t, j in res.get("joints_during", [])])
         say(f"RESULT {label}: body {res['verdict']}, turned {res.get('yaw_turned_deg', '?')} deg, roll {res['max_roll_dev']} pitch {res['max_pitch_dev']} deg, "
             f"pace {res.get('yaw_rate_dps', '?')} deg/s over {res.get('yaw_span_s', '?')} s, "
             f"{res['imu_frames']} IMU frames{'; logged ' + path if path else ''}")
