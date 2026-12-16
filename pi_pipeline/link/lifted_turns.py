@@ -93,3 +93,11 @@ def gait_message(token: str, amp: float = 1.0) -> bytes:
     for f in legs:
         out += f
     return kskill.message(bytes(v & 0xFF for v in out))
+
+
+def raise_message(token: str, lift: float, speed: int = 20, amp: float = 1.0) -> bytes:
+    """One behavior frame that raises the claw to `lift` (pan 0, jaw 0) with the legs at the turn's first frame: the same kind of skill that held the claw in the looped turn (a behavior frame names all 16 joints),
+    sent before the gait because an `i1` or `o` right after the stand-up skill never raised it on G2 (owner, 2026-12-16)."""
+    legs = leg_frames(token, amp)[0]
+    frame = [0, int(round(lift)), 0, 0, 0, 0, 0, 0] + legs
+    return kskill.message(kskill.behavior_payload([frame], [speed], [0]))

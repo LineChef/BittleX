@@ -13,6 +13,7 @@ import threading
 import time
 
 from . import arm_skill_test as ast
+from ..link import lifted_turns as lt_mod
 
 LOG_DIR = "~/g2_runs/lifted_turns"
 TURNS = {"left": "kwkL", "right": "kwkR"}
@@ -80,7 +81,7 @@ def run(link, robot, p: dict, *, say=print, sleep=time.sleep) -> str | None:
 
     def send():
         if not p["stock"]:
-            link.send(f"o90 0 1 {int(p['lift'])} 0 1 0", read_reply=False, settle=0.0)       # the claw up before the turn: the `o` pose command (amplitude 0, a jump) moves the arm reliably after a skill, where an arm-only `i` is left to the skill loop (docs/hardware/petoi-firmware-reference.md)
+            link.play_data_skill(lt_mod.raise_message(p["token"], p["lift"], amp=p["amp"]))      # the claw up with a behavior frame (an `i1` or an `o` pose after the stand-up skill never raised it)
             sleep(LIFT_SETTLE_S)
             robot._fell()
         yaw["before"] = robot._yaw

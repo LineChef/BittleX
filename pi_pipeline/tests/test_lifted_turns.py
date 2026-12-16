@@ -102,7 +102,7 @@ def test_hand_test_run_sends_lift_then_the_skill_and_rests(monkeypatch, tmp_path
     p["watch_s"] = 0.2
     path = ltt.run(link, Robot(), p, say=lambda *a: None)
     assert path and rested == [1]
-    i = sent.index("o90 0 1 100 0 1 0")
+    i = sent.index(lt.raise_message("kwkL", 100))                 # the claw is raised by a behavior frame, then the turn
     assert sent[i + 1] == p["message"]
 
 
@@ -121,3 +121,9 @@ def test_the_gait_message_is_a_gait_of_leg_frames_only():
     body = m[1:-1]
     assert body[0] == 43 and body[3] == 1 and len(body) == 4 + 43 * 8     # period above 1, 4-byte header, 8 leg angles a frame (no arm joints, no timing bytes)
     assert lt.gait_message("kwkR") != m
+
+
+def test_the_raise_message_names_the_lift_and_the_turns_first_legs():
+    m = lt.raise_message("kwkL", 100)
+    head, frames = _decode(m)
+    assert head[0] == -1 and len(frames) == 1 and frames[0][1] == 100 and frames[0][8:16] == lt.leg_frames("kwkL")[0]
