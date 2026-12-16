@@ -20,7 +20,7 @@ DEFAULT_CYCLES = 3
 LIFT_SETTLE_S = 0.6
 
 
-def plan(turn: str, lift: float, cycles: int, stock: bool = False) -> dict:
+def plan(turn: str, lift: float, cycles: int, stock: bool = False, frame_ms: float | None = None) -> dict:
     """What one run plays: the message (None for the stock turn), the watch length and the nominal cycle. Raises ValueError on a bad lift or turn."""
     from ..attachments import WALK_LIFT_RANGE
     from ..link import lifted_turns as lt
@@ -28,9 +28,12 @@ def plan(turn: str, lift: float, cycles: int, stock: bool = False) -> dict:
     lo, hi = WALK_LIFT_RANGE
     if not lo <= lift <= hi:
         raise ValueError(f"lift {lift} is outside {lo} to {hi}")
-    cyc_s = lt.nominal_cycle_s(token)
-    msg = None if stock else lt.message(token, lift, cycles=cycles)
-    return {"token": token, "stock": stock, "lift": None if stock else lift, "cycles": cycles, "nominal_cycle_s": cyc_s, "watch_s": round(cycles * cyc_s + 1.0, 2), "message": msg}
+    fm = lt.FRAME_MS if frame_ms is None else float(frame_ms)       # the time each frame is asked to take (23 = the board's own 1.0 s cycle; less = a faster turn)
+    if not 8.0 <= fm <= 40.0:
+        raise ValueError(f"frame_ms {fm} is outside 8 to 40")
+    cyc_s = lt.nominal_cycle_s(token, fm)
+    msg = None if stock else lt.message(token, lift, cycles=cycles, frame_ms=fm)
+    return {"token": token, "stock": stock, "frame_ms": fm, "lift": None if stock else lift, "cycles": cycles, "nominal_cycle_s": cyc_s, "watch_s": round(cycles * cyc_s + 1.0, 2), "message": msg}
 
 
 def run(link, robot, p: dict, *, say=print, sleep=time.sleep) -> str | None:
@@ -83,6 +86,7 @@ def _parse():
     ap.add_argument("--turn", choices=sorted(TURNS), required=True)
     ap.add_argument("--lift", type=float, default=DEFAULT_LIFT, help=f"claw lift in degrees (default {DEFAULT_LIFT})")
     ap.add_argument("--cycles", type=int, default=DEFAULT_CYCLES)
+    ap.add_argument("--frame-ms", type=float, default=None, help="ms each frame is asked to take (default 23, the board's own pace; smaller = faster turn)")
     ap.add_argument("--stock", action="store_true", help="the board's own turn (claw not raised), for comparison")
     ap.add_argument("--dry-run", action="store_true", help="print the plan, touch nothing")
     return ap.parse_args()
@@ -91,7 +95,7 @@ def _parse():
 def main() -> None:
     args = _parse()
     try:
-        p = plan(args.turn, args.lift, max(1, min(args.cycles, 10)), stock=args.stock)
+        p = plan(args.turn, args.lift, max(1, min(args.cycles, 10)), stock=args.stock, frame_ms=args.frame_ms)
     except ValueError as e:
         print("refused:", e)
         return
