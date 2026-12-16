@@ -284,19 +284,32 @@ def stand_via_firmware(send, sleep=time.sleep, last_motion_command=None) -> bool
     return True
 
 
-def walk_lift():
-    """The lift-servo angle (joint 1) the fitted attachment holds while walking (profile "poses": {"walk_lift_deg": N}), or None to leave it where the firmware put it (about 0-2 after kbalance)."""
+def walk_lift(floor: str | None = "auto"):
+    """The lift-servo angle (joint 1) the fitted attachment holds during a learned-policy walk (profile "poses"): the floor's own entry in "walk_lift_by_floor" ({"tile": 50}: owner, 2026-12-15,
+    the claw clipped the tile on every step) when the floor label (`g2floor`, heading_hold.current_floor; "auto" reads it) has one, else "walk_lift_deg" for every floor, else None (leave it where
+    the firmware put it, about 0-2 after kbalance)."""
     p = _poses()
+    if not p:
+        return None
     try:
-        return int(p["walk_lift_deg"]) if p and p.get("walk_lift_deg") is not None else None
+        by_floor = p.get("walk_lift_by_floor") or {}
+        if by_floor:
+            if floor == "auto":
+                from .heading_hold import current_floor
+                floor = current_floor()
+            fl = (floor or "").strip().lower()
+            if fl in by_floor and by_floor[fl] is not None:
+                return int(by_floor[fl])
+        return int(p["walk_lift_deg"]) if p.get("walk_lift_deg") is not None else None
     except (TypeError, ValueError):
         return None
 
 
-def apply_walk_lift(send) -> bool:
-    """Set the claw's carrying height for a walk: one `i1 N` after the stand-up and before the first stride (kbalance puts the lift back at the firmware's angle, so every walk start sets it).
-    Nothing unless the profile sets one; a value outside the saved range is ignored (the profile is hand-edited). Never raises: a walk must not fail over the claw's height."""
-    n = walk_lift()
+def apply_walk_lift(send, floor: str | None = "auto") -> bool:
+    """Set the claw's carrying height for a learned-policy walk (gait/run_gait.run, every mode's policy walk): one `i1 N` after the stand-up and before the first stride (kbalance puts the lift back at
+    the firmware's angle, so every walk start sets it). Nothing unless the profile sets one for this floor (walk_lift); a value outside the saved range is ignored (the profile is hand-edited).
+    Never raises: a walk must not fail over the claw's height."""
+    n = walk_lift(floor)
     if n is None:
         return False
     try:

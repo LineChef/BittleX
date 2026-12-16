@@ -1013,3 +1013,31 @@ def test_every_rest_token_d_is_followed_by_gb_when_the_balance_is_not_allowed(mo
         lk.send("d", read_reply=False, settle=0.0)
         assert lk._ser.out[0] == "d" and (lk._ser.out[1:2] == ["gb"]) is extra, (att, recovery, lk._ser.out)
         assert lk.gyro_state == ("off" if extra else lk.gyro_state)
+
+
+def test_the_walking_lift_set_for_tile_is_sent_only_on_tile(monkeypatch, tmp_path):
+    """Owner, 2026-12-15: the claw clipped the tile on every step; raise it only when walking on tile with the learned walk."""
+    from pi_pipeline.gait import heading_hold, standup
+    prof = tmp_path / "profiles.json"
+    prof.write_text(json.dumps({"arm": {"current": None, "history": [], "poses": {"stand_via": "kbalance", "arm_walk": 0}}}))
+    monkeypatch.setattr(A, "PROFILES_PATH", str(prof))
+    monkeypatch.setenv("G2_ATTACHMENT", "arm")
+    A.set_walk_lift("arm", 50, path=str(prof), floor="Tile")
+    assert json.loads(prof.read_text())["arm"]["poses"]["walk_lift_by_floor"] == {"tile": 50}
+    floor = {"now": "tile"}
+    monkeypatch.setattr(heading_hold, "current_floor", lambda: floor["now"])
+    sent = []
+    assert standup.apply_walk_lift(sent.append) is True and sent == ["i1 50"]
+    for other in ("hardwood", None):                                                                          # another floor, or no fresh label: nothing sent
+        floor["now"], sent = other, []
+        assert standup.walk_lift() is None and standup.apply_walk_lift(sent.append) is False and sent == []
+    A.set_walk_lift("arm", None, path=str(prof), floor="tile")
+    assert "walk_lift_by_floor" not in json.loads(prof.read_text())["arm"]["poses"]
+
+
+def test_the_scripted_walk_never_sets_the_claw_height():
+    """The claw carrying height is for the learned walk only (run_gait.run); the Pi-played scripted walk (walk_tools) does not send it."""
+    from pathlib import Path
+    root = Path(__file__).resolve().parents[1] / "gait"
+    assert "apply_walk_lift(" not in (root / "walk_tools.py").read_text()
+    assert "_standup.apply_walk_lift(" in (root / "run_gait.py").read_text()

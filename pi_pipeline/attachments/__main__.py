@@ -58,6 +58,7 @@ def main(argv=None) -> int:
     wl = sub.add_parser("walk-lift", help="the claw's carrying height while walking: the arm's lift-servo angle (joint 1) in degrees, or off for the firmware's own")
     wl.add_argument("degrees", help="e.g. 10, or off")
     wl.add_argument("--attachment", default=None, help="default: the fitted attachment")
+    wl.add_argument("--floor", default=None, help="only on this floor label (e.g. tile); default: every floor")
     a = ap.parse_args(argv)
     if a.cmd in (None, "status"):
         return _status()
@@ -89,12 +90,12 @@ def main(argv=None) -> int:
         off = a.degrees.strip().lower() in ("off", "none", "")
         try:
             deg = None if off else int(a.degrees)
-            set_walk_lift(att, deg)
+            set_walk_lift(att, deg, floor=a.floor)
         except ValueError as e:
             print(f"not set: {e}")
             return 2
-        what = "off (the firmware's own)" if deg is None else f"{deg} deg"
-        print(f"{att}: walking lift {what}; commit pi_pipeline/attachments/gait_profiles.json and deploy; the first walk with it waits for your go")
+        what = ("off (the firmware's own)" if deg is None else f"{deg} deg") + (f" on {a.floor}" if a.floor else "")
+        print(f"{att}: learned-walk lift {what}; commit pi_pipeline/attachments/gait_profiles.json and deploy; the first walk with it waits for your go")
         return 0
     return 2
 

@@ -230,18 +230,30 @@ def set_floor_trim(attachment: str, floor: str, trim: str | None, path: str | No
     return cur
 
 
-def set_walk_lift(attachment: str, degrees: int | None, path: str | None = None) -> dict:
-    """Save (or with `degrees` None, remove) the lift-servo angle (joint 1) the arm holds while walking: the claw's carrying height (2026-11-01, user). None = the firmware's own (kbalance leaves it at about 0-2)."""
+def set_walk_lift(attachment: str, degrees: int | None, path: str | None = None, floor: str | None = None) -> dict:
+    """Save (or with `degrees` None, remove) the lift-servo angle (joint 1) the arm holds during a learned-policy walk: the claw's carrying height (2026-11-01, user). With `floor` it is that floor's
+    own ("walk_lift_by_floor"; owner, 2026-12-15: tile 50), else every floor's ("walk_lift_deg"). None = the firmware's own (kbalance leaves it at about 0-2)."""
     data = load_profiles(path)
     poses = (data.get(attachment) or {}).get("poses")
     if poses is None:
         raise ValueError(f"{attachment} has no saved poses; the walking lift is set for the arm build")
-    if degrees is None:
-        poses.pop("walk_lift_deg", None)
-    else:
+    if degrees is not None:
         lo, hi = WALK_LIFT_RANGE
         if not lo <= degrees <= hi:
             raise ValueError(f"walking lift {degrees} is outside {lo} to {hi} degrees")
+    if floor:
+        by_floor = dict(poses.get("walk_lift_by_floor") or {})
+        if degrees is None:
+            by_floor.pop(floor.strip().lower(), None)
+        else:
+            by_floor[floor.strip().lower()] = int(degrees)
+        if by_floor:
+            poses["walk_lift_by_floor"] = by_floor
+        else:
+            poses.pop("walk_lift_by_floor", None)
+    elif degrees is None:
+        poses.pop("walk_lift_deg", None)
+    else:
         poses["walk_lift_deg"] = int(degrees)
     save_profiles(data, path)
     return poses
