@@ -364,7 +364,6 @@ def _run_session(args, shared: SharedParts | None = None) -> str:
             from .behavior.survey import survey_config_from_env
             from .vision.exploration_pictures import DEFAULT_ROOT, ExplorationPictureSaver
             from .gait.stillness import StillnessWaiter
-            from .voice import fail_sound
             still = StillnessWaiter(consumer().poll_imu)               # waits, before every picture, until the IMU shows G2 has stopped swaying (camera shake)
             if os.environ.get("G2_PLACE_LOG", "1") != "0":                 # place memory P1: one record per survey stop, no behavior change (behavior/place_log.py)
                 from .behavior.place_log import PlaceLog
@@ -372,7 +371,7 @@ def _run_session(args, shared: SharedParts | None = None) -> str:
                                   wall_fn=lambda: getattr(getattr(rt, "wall_log", None), "last", None))
             saver = ExplorationPictureSaver(vision, os.environ.get("G2_EXPLORE_PICTURES_DIR", DEFAULT_ROOT), on_survey_stop=places.record_stop if places else None,
                                            prep_every_s=float(os.environ.get("G2_PICTURE_PREP_EVERY_S", "0")),      # the camera is warmed up for EVERY picture (user, 2026-10-10: pictures are rare now)
-                                           wait_still=still.wait, on_failure=fail_sound.command_failed)
+                                           wait_still=still.wait)      # a picture the camera could not take is logged, not honked: the horn is the fall and refusal horn and sounded with G2 upright (owner, 2026-12-16)
         rt = _build_runtime(link, hz=args.hz, memory=deferred, frame_source=vision, policy_walker=policy_walker, imu_link=consumer(),
                             camera_snapshot=saver, wall_source=lambda: getattr(getattr(rt, "wall_log", None), "last", None))
         rt.bindings.wrap_diag(tally.wrap)

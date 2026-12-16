@@ -82,7 +82,7 @@ Every exploration or voice picture now: waits until the IMU shows G2 has stopped
 
 The survey stand settle is 3.3 s (2.5 s plus the 0.8 s eased stand-up ramp).
 
-Any failed command plays the wrong-answer horn (`voice/fail_sound.py`, at most once every 8 s, `G2_FAIL_SOUND=0` silences it): a motion command the serial link cannot send, a refused unsafe command, a failed Claude call or turn, a picture that could not be taken, a restart or power-off that did not work.
+Any failed command plays the wrong-answer horn (`voice/fail_sound.py`, at most once every 8 s, `G2_FAIL_SOUND=0` silences it): a motion command the serial link cannot send, a refused unsafe command, a failed Claude call or turn, a restart or power-off that did not work.
 
 ## Where this is going
 Once wall avoidance is reliable, which will take more sessions with varied wall types and the planned training photos, most of the random turns can be switched off so he bounces around like a robot vacuum. Not yet: keep the explorer's turns (8 s legs) until the avoider has been shown reliable on several wall types.
