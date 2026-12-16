@@ -230,6 +230,27 @@ def set_floor_trim(attachment: str, floor: str, trim: str | None, path: str | No
     return cur
 
 
+def floor_profile(floor: str | None = "auto", attachment: str | None = None, path: str | None = None) -> dict:
+    """THE floor walking profile (owner, 2026-12-15: "things we do different while walking on tile"): the fitted attachment's `floors.<label>` block in gait_profiles.json, e.g. the arm on
+    tile {"policy": the learned walk, "turns_lift": the claw angle its turns and back-ups carry}. "auto" reads the floor label (`g2floor`; it lapses after 12 h, heading_hold.current_floor).
+    {} for any other floor, no fresh label, or a profile without the block: the stock behavior. Never raises."""
+    try:
+        if floor == "auto":
+            try:
+                from pi_pipeline.gait.heading_hold import current_floor
+            except ImportError:
+                from heading_hold import current_floor  # type: ignore
+            floor = current_floor()
+        fl = (floor or "").strip().lower()
+        if not fl:
+            return {}
+        prof = load_profiles(path).get(attachment or current()) or {}
+        block = (prof.get("floors") or {}).get(fl)
+        return dict(block) if isinstance(block, dict) else {}
+    except Exception:  # noqa: BLE001
+        return {}
+
+
 def set_walk_lift(attachment: str, degrees: int | None, path: str | None = None, floor: str | None = None) -> dict:
     """Save (or with `degrees` None, remove) the lift-servo angle (joint 1) the arm holds during a learned-policy walk: the claw's carrying height (2026-11-01, user). With `floor` it is that floor's
     own ("walk_lift_by_floor"; owner, 2026-12-15: tile 50), else every floor's ("walk_lift_deg"). None = the firmware's own (kbalance leaves it at about 0-2)."""

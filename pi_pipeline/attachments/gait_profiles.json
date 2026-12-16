@@ -89,8 +89,10 @@
       "hi_step"
     ],
     "hi_step_policy": "Release_CandidateARMW_ppo.onnx",
-    "floor_policies": {
-      "tile": "Release_CandidateARMW_ppo.onnx"
+    "floors": {
+      "tile": {
+        "policy": "Release_CandidateARMW_ppo.onnx"
+      }
     }
   }
 }

@@ -130,13 +130,15 @@ def mode_policy(mode: str) -> str | None:
 
 
 def floor_policy(floor: str | None) -> str | None:
-    """The learned policy the profile names for a floor (the arm: tile -> ARMW), else None (the default walk). `G2_FLOOR_POLICIES` (`tile=Release_CandidateARMW_ppo.onnx,...`) overrides."""
+    """The learned policy the floor walking profile names (attachments.floor_profile: the arm on tile -> ARMW), else None (the default walk). `G2_FLOOR_POLICIES` (`tile=Release_CandidateARMW_ppo.onnx,...`) overrides."""
     fl = (floor or "").strip().lower()
     if not fl:
         return None
     env = os.environ.get("G2_FLOOR_POLICIES", "").strip()
-    table = dict(kv.split("=", 1) for kv in env.split(",") if "=" in kv) if env else (_profile().get("floor_policies") or {})
-    return table.get(fl) or None
+    if env:
+        return dict(kv.split("=", 1) for kv in env.split(",") if "=" in kv).get(fl) or None
+    from pi_pipeline.attachments import floor_profile
+    return floor_profile(fl).get("policy") or None                     # the floor walking profile (attachments.floor_profile: the arm on tile -> ARMW)
 
 
 def walk_choice(floor: str = "auto") -> tuple:
@@ -274,7 +276,7 @@ def floor_note(label: str | None, path: str | None = None) -> str:
     fp = floor_policy(label)
     if fp and after == DEFAULT:
         return " I will walk with my trained walking policy on this floor."          # the floor rule (the arm on tile: ARMW); a spoken gait still wins
-    if (label or "").strip().lower() and (_profile().get("floor_policies") and after == DEFAULT):
+    if (label or "").strip().lower() and (any(isinstance(b, dict) and b.get("policy") for b in (_profile().get("floors") or {}).values()) and after == DEFAULT):
         return " I will use my scripted walk on this floor."
     return ""
 

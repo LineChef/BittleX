@@ -1097,3 +1097,26 @@ def test_the_claw_goes_back_up_after_the_balanced_stand_between_legs():
     src = (Path(__file__).resolve().parents[1] / "gait" / "run_gait.py").read_text()
     end = src[src.index('_send(lk, "kbalance")     # an exploration leg ended'):]
     assert end.index('_send(lk, f"i1 {int(lift_sent)}")') < end.index("_end_s = time.monotonic() - _t_end")
+
+
+def test_the_floor_walking_profile_is_one_block_per_floor(monkeypatch, tmp_path):
+    """Owner, 2026-12-15: a tile walking profile, the things done differently on tile, in one place (attachments.floor_profile); other floors get {} (the stock behavior)."""
+    from pi_pipeline.gait import gait_mode, heading_hold
+    prof = tmp_path / "profiles.json"
+    prof.write_text(json.dumps({"arm": {"current": None, "history": [], "floors": {"tile": {"policy": "P_tile.onnx", "turns_lift": 100}}}}))
+    monkeypatch.setattr(A, "PROFILES_PATH", str(prof))
+    monkeypatch.setenv("G2_ATTACHMENT", "arm")
+    monkeypatch.delenv("G2_FLOOR_POLICIES", raising=False)
+    assert A.floor_profile("Tile") == {"policy": "P_tile.onnx", "turns_lift": 100}
+    assert A.floor_profile("hardwood") == {} and A.floor_profile(None) == {}
+    monkeypatch.setattr(heading_hold, "current_floor", lambda: "tile")
+    assert A.floor_profile() == {"policy": "P_tile.onnx", "turns_lift": 100}                                 # "auto" reads the floor label
+    assert gait_mode.floor_policy("tile") == "P_tile.onnx" and gait_mode.floor_policy("hardwood") is None
+    monkeypatch.setenv("G2_ATTACHMENT", "none")
+    assert A.floor_profile("tile") == {}
+
+
+def test_the_arm_profile_walks_the_armw_policy_on_tile():
+    """The shipped profile: the arm's tile block names the learned walk (it was `floor_policies.tile`)."""
+    data = A.load_profiles()
+    assert data["arm"]["floors"]["tile"]["policy"] == "Release_CandidateARMW_ppo.onnx" and "floor_policies" not in data["arm"]
