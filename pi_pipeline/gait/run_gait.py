@@ -121,6 +121,19 @@ def _extra_cols(feed, now, volt, on):
     return ",%.2f,%.2f,%.2f,%d,%.3f,%.2f" % (a[0], a[1], a[2], feed.frames, age if age != float("inf") else float("nan"), volt)
 
 
+def _log_lift(lk, when: str, sent: int, diag=None) -> None:
+    """The lift servo (joint 1) the board reports (`j`, its last commanded angle) next to the claw carrying height sent at the walk's start: in the log and the diagnostics. Never raises."""
+    try:
+        from pi_pipeline.behavior.ball_chase import read_joints
+        j = read_joints(lk, timeout_s=0.6)
+        got = j[1] if j else None
+        print(f"claw lift at the walk's {when}: sent {sent}, the board reports {got if got is not None else 'no reply'}", flush=True)
+        if diag is not None:
+            diag.event("gait", "INFO", "walk.lift", when=when, sent=sent, board=got)
+    except Exception:  # noqa: BLE001
+        pass
+
+
 def run(lk, cmd_fwd, seconds, hz, imu_fmt, disable_firmware_balance, log_path=None,
         thermal_guard=True, skill_layer=None, vision=None, skill_labels=None,
         turn_burst_s=1.0, carpet=False, imu_rate="zero", policy_path=None, send_every=None, fall_abort_deg=60.0,
@@ -206,6 +219,7 @@ def run(lk, cmd_fwd, seconds, hz, imu_fmt, disable_firmware_balance, log_path=No
     if hold is not None and steer_const is not None:
         hold.fixed_u = float(steer_const)
     steer_u = 0.0
+    lift_sent = None                                  # the claw carrying height sent at the start (read back at the end)
 
     pre = pre_walk(lambda c: _send(lk, c), lk.poll_imu, getattr(lk, "last_motion_command", None), balance_off=disable_firmware_balance)    # settle after a firmware gait; never start while tilted (raises)
     if pre["handoff"]:
@@ -224,8 +238,10 @@ def run(lk, cmd_fwd, seconds, hz, imu_fmt, disable_firmware_balance, log_path=No
     _standup.ramp_to_stand(lambda c: _send(lk, c), deploy_map.policy_deg_to_move_cmd, STAND_URDF_DEG, last_motion_command=getattr(lk, "last_motion_command", None))
     _send(lk, deploy_map.policy_deg_to_move_cmd(STAND_URDF_DEG))
     time.sleep(1.0)
-    if _standup.apply_walk_lift(lambda c: _send(lk, c)):      # the arm's claw carrying height, if one is set (profile "walk_lift_deg")
+    lift_sent = _standup.walk_lift() if _standup.apply_walk_lift(lambda c: _send(lk, c)) else None      # the arm's claw carrying height on this floor, if one is set (profile "walk_lift_by_floor")
+    if lift_sent is not None:
         time.sleep(0.5)
+        _log_lift(lk, "start", lift_sent, diag)                 # what the board holds for the lift right after it (owner, 2026-12-15: the claw did not look raised on tile)
 
     _send(lk, "gP")                # start continuous 6-axis stream (see probe_imu's note)
     time.sleep(0.2)
@@ -510,6 +526,8 @@ def run(lk, cmd_fwd, seconds, hz, imu_fmt, disable_firmware_balance, log_path=No
         elif disable_firmware_balance and in_service:
             _send(lk, "gB")    # in the service too (2026-11-20: the firmware default is balance ON everywhere except a learned walk, and the stand guard no longer turns it off at idle); a link whose attachment
                                # runs with the gyro off turns this `gB` into `gb` (SerialLink.send), so nothing changes for it
+        if lift_sent is not None:
+            _log_lift(lk, "end", lift_sent, diag)               # and at the walk's end, before the end pose
         if getattr(stop_event, "rest", True):
             _send(lk, "d")     # rest, last, then a pause so the board has it before the port closes
             time.sleep(0.5)

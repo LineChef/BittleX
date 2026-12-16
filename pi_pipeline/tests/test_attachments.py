@@ -1062,3 +1062,10 @@ def test_the_walking_lift_works_when_standup_is_imported_as_a_plain_module(monke
     monkeypatch.setattr(heading_hold, "current_floor", lambda: (_ for _ in ()).throw(RuntimeError("boom")))
     sent = []
     assert plain.apply_walk_lift(sent.append) is False and sent == []                                       # never raises: the walk goes on without it
+
+
+def test_the_walk_reads_the_claw_lift_back_at_its_start_and_end():
+    """Owner, 2026-12-15: the claw did not look raised on tile; each learned walk logs the lift the board reports after the carrying height is sent, and again at its end."""
+    from pathlib import Path
+    src = (Path(__file__).resolve().parents[1] / "gait" / "run_gait.py").read_text()
+    assert src.index("lift_sent = None") < src.index('_log_lift(lk, "start", lift_sent, diag)') < src.index('_log_lift(lk, "end", lift_sent, diag)')
