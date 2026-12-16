@@ -81,6 +81,7 @@ def run(link, robot, p: dict, *, say=print, sleep=time.sleep) -> str | None:
     arm: dict = {}
 
     def joints():
+        getattr(link, "_end_quiet", lambda **k: None)(flush=False)     # the skill just played is over (or about to be ended by this read): the link holds every `j` back for 10 s after a skill otherwise
         return chase.read_joints(link, timeout_s=0.6)         # the 16 angles the board last commanded (not measured; each read blanks the IMU print for a moment)
 
     def send():
