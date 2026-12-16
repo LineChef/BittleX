@@ -51,8 +51,10 @@ def test_message_fits_and_never_holds_the_terminator():
 
 def test_hand_test_plan():
     p = ltt.plan("left", 100, 3)
-    assert p["token"] == "kwkL" and p["message"] == lt.message("kwkL", 100, cycles=3)
+    assert p["token"] == "kwkL" and p["message"] == lt.gait_message("kwkL")      # the gait is the default
     assert p["watch_s"] == pytest.approx(3 * p["nominal_cycle_s"] + 1.0, abs=0.01)
+    b = ltt.plan("left", 100, 3, behavior=True)
+    assert b["message"] == lt.message("kwkL", 100, cycles=3)
     s = ltt.plan("right", 100, 3, stock=True)
     assert s["token"] == "kwkR" and s["message"] is None and s["lift"] is None
     with pytest.raises(ValueError):
@@ -110,3 +112,12 @@ def test_yaw_rate_is_the_net_turn_over_the_time_the_yaw_moved():
     r = yaw_rate(trace)
     assert r["yaw_net_deg"] == 30.0 and r["yaw_span_s"] == 1.5 and r["yaw_rate_dps"] == 20.0
     assert yaw_rate([(0.0, 5.0), (1.0, 5.0)]) == {}
+
+
+def test_the_gait_message_is_a_gait_of_leg_frames_only():
+    from pi_pipeline.link import lifted_turns as lt
+    m = lt.gait_message("kwkL")
+    assert m[:1] == b"K" and m[-1:] == b"~"
+    body = m[1:-1]
+    assert body[0] == 43 and body[3] == 1 and len(body) == 4 + 43 * 8     # period above 1, 4-byte header, 8 leg angles a frame (no arm joints, no timing bytes)
+    assert lt.gait_message("kwkR") != m

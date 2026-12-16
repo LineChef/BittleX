@@ -21,7 +21,7 @@ DEFAULT_CYCLES = 3
 LIFT_SETTLE_S = 0.6
 
 
-def plan(turn: str, lift: float, cycles: int, stock: bool = False, frame_ms: float | None = None, amp: float = 1.0) -> dict:
+def plan(turn: str, lift: float, cycles: int, stock: bool = False, frame_ms: float | None = None, amp: float = 1.0, behavior: bool = False) -> dict:
     """What one run plays: the message (None for the stock turn), the watch length and the nominal cycle. Raises ValueError on a bad lift or turn."""
     from ..attachments import WALK_LIFT_RANGE
     from ..link import lifted_turns as lt
@@ -33,8 +33,14 @@ def plan(turn: str, lift: float, cycles: int, stock: bool = False, frame_ms: flo
     if not 8.0 <= fm <= 40.0:
         raise ValueError(f"frame_ms {fm} is outside 8 to 40")
     cyc_s = lt.nominal_cycle_s(token, fm)
-    msg = None if stock else lt.message(token, lift, cycles=cycles, frame_ms=fm, amp=amp)
-    return {"token": token, "stock": stock, "frame_ms": fm, "amp": amp, "lift": None if stock else lift, "cycles": cycles, "nominal_cycle_s": cyc_s, "watch_s": round(cycles * cyc_s + 1.0, 2), "message": msg}
+    if stock:
+        msg = None
+    elif behavior:
+        msg = lt.message(token, lift, cycles=cycles, frame_ms=fm, amp=amp)
+    else:
+        msg = lt.gait_message(token, amp)                       # the board's gait engine: its own pace, the claw not written
+        cyc_s = lt.GAIT_CYCLE_S[token]
+    return {"token": token, "stock": stock, "frame_ms": fm, "amp": amp, "behavior": behavior, "lift": None if stock else lift, "cycles": cycles, "nominal_cycle_s": cyc_s, "watch_s": round(cycles * cyc_s + 1.0, 2), "message": msg}
 
 
 def yaw_rate(trace: list) -> dict:
@@ -122,6 +128,7 @@ def _parse():
     ap.add_argument("--cycles", type=int, default=DEFAULT_CYCLES)
     ap.add_argument("--frame-ms", type=float, default=None, help="ms each frame is asked to take (default 23, the board's own pace; smaller = faster turn)")
     ap.add_argument("--amp", type=float, default=1.0, help="scale each leg joint's swing (1.0 = the firmware's frames)")
+    ap.add_argument("--behavior", action="store_true", help="the older looped behavior-skill version (slower) instead of the gait")
     ap.add_argument("--stock", action="store_true", help="the board's own turn (claw not raised), for comparison")
     ap.add_argument("--dry-run", action="store_true", help="print the plan, touch nothing")
     return ap.parse_args()
@@ -130,7 +137,7 @@ def _parse():
 def main() -> None:
     args = _parse()
     try:
-        p = plan(args.turn, args.lift, max(1, min(args.cycles, 10)), stock=args.stock, frame_ms=args.frame_ms, amp=args.amp)
+        p = plan(args.turn, args.lift, max(1, min(args.cycles, 10)), stock=args.stock, frame_ms=args.frame_ms, amp=args.amp, behavior=args.behavior)
     except ValueError as e:
         print("refused:", e)
         return

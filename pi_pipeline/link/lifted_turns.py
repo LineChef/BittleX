@@ -75,3 +75,21 @@ def nominal_cycle_s(token: str, frame_ms: float = FRAME_MS) -> float:
         diff = max(abs(a - b) for a, b in zip(legs[i], legs[i - 1]))
         total_ms += max(diff / (sp / 8.0), 1.0) * STEP_MS
     return round(total_ms / 1000.0, 2)
+
+
+GAIT_CYCLE_S = {"kwkL": 1.0, "kwkR": 1.04}      # the board's measured period of its own turn (~/.local/share/g2/gait_cycles.json), the pace a gait skill plays at
+
+
+def gait_message(token: str, amp: float = 1.0) -> bytes:
+    """The turn as a `K` GAIT (docs/hardware/petoi-firmware-reference.md: period above 1, a 4-byte header [period, expected roll, expected pitch, angle ratio], frames of the 8 leg angles only). The board plays
+    it with its own gait engine, at the pace of its own turn, and it never writes joints 0 to 7: the claw stays where `i1 <lift>` left it. It loops until any byte arrives (`gb`). Not yet verified on G2."""
+    legs = leg_frames(token, amp)
+    n = len(legs)
+    if n * 8 + 4 + 2 > kskill.BUFF_LEN:
+        raise ValueError(f"{n} frames do not fit the board's buffer")
+    if not all(-125 <= v <= 125 for f in legs for v in f):
+        raise ValueError("a joint angle is out of the skill frame's range")
+    out = [n, 0, 0, 1]
+    for f in legs:
+        out += f
+    return kskill.message(bytes(v & 0xFF for v in out))
