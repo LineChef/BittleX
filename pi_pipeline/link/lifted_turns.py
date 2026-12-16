@@ -26,14 +26,17 @@ SPEED_MIN, SPEED_MAX = 1, 125         # the speed byte (int8; 126 would be the m
 MAX_CYCLES = 120                      # the loop count is one byte; the Pi ends the turn long before
 
 
-def leg_frames(token: str) -> list:
-    """The turn's leg frames (Petoi order, degrees) for `kwkL` or `kwkR`."""
+def leg_frames(token: str, amp: float = 1.0) -> list:
+    """The turn's leg frames (Petoi order, degrees) for `kwkL` or `kwkR`. `amp` scales each joint's swing about its own mean (1.0 = the firmware's frames)."""
     if token not in TURN_TOKENS:
         raise ValueError(f"not a turn this module lifts: {token!r}")
     frames = json.loads(FRAMES_PATH.read_text())[BASE]
     if TURN_TOKENS[token]:
         frames = [[f[i] for i in SWAP] for f in frames]
-    return [list(map(int, f)) for f in frames]
+    if amp != 1.0:
+        means = [sum(f[i] for f in frames) / len(frames) for i in range(8)]
+        frames = [[means[i] + (f[i] - means[i]) * amp for i in range(8)] for f in frames]
+    return [list(map(int, map(round, f))) for f in frames]
 
 
 def speed_bytes(frames: list, frame_ms: float = FRAME_MS) -> list:
@@ -47,9 +50,9 @@ def speed_bytes(frames: list, frame_ms: float = FRAME_MS) -> list:
     return out
 
 
-def message(token: str, lift: float, *, cycles: int = 30, frame_ms: float = FRAME_MS, pan: float = 0.0, jaw: float = 0.0) -> bytes:
+def message(token: str, lift: float, *, cycles: int = 30, frame_ms: float = FRAME_MS, pan: float = 0.0, jaw: float = 0.0, amp: float = 1.0) -> bytes:
     """The `K` message: the turn's cycle as a behavior skill looped `cycles` times, every frame with the arm at (pan, lift, jaw)."""
-    legs = leg_frames(token)
+    legs = leg_frames(token, amp)
     arm = [int(round(pan)), int(round(lift)), int(round(jaw)), 0, 0, 0, 0, 0]
     frames = [arm + f for f in legs]
     if not all(-125 <= v <= 125 for f in frames for v in f):
