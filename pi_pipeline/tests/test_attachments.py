@@ -1069,3 +1069,23 @@ def test_the_walk_reads_the_claw_lift_back_at_its_start_and_end():
     from pathlib import Path
     src = (Path(__file__).resolve().parents[1] / "gait" / "run_gait.py").read_text()
     assert src.index("lift_sent = None") < src.index('_log_lift(lk, "start", lift_sent, diag)') < src.index('_log_lift(lk, "end", lift_sent, diag)')
+
+
+def test_every_learned_step_carries_the_claw_carrying_height():
+    """Owner, 2026-12-15: the claw rose before the walk and dropped as the steps began; each step command now carries the lift as its first pair."""
+    import importlib.util
+    import sys
+    from pathlib import Path
+    gait = Path(__file__).resolve().parents[1] / "gait"
+    sys.path.insert(0, str(gait))
+    try:
+        spec = importlib.util.spec_from_file_location("run_gait_under_test", gait / "run_gait.py")
+        rg = importlib.util.module_from_spec(spec)
+        spec.loader.exec_module(rg)
+    finally:
+        sys.path.remove(str(gait))
+    assert rg._with_lift("i8 10 12 20", 80) == "i1 80 8 10 12 20"
+    assert rg._with_lift("i8 10 12 20", None) == "i8 10 12 20"                        # no height set: the legs only, as before
+    assert rg._with_lift("kbalance", 80) == "kbalance"
+    src = (gait / "run_gait.py").read_text()
+    assert "_send(lk, _with_lift(deploy_map.policy_deg_to_move_cmd(joint_deg), lift_sent))" in src

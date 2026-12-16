@@ -121,6 +121,14 @@ def _extra_cols(feed, now, volt, on):
     return ",%.2f,%.2f,%.2f,%d,%.3f,%.2f" % (a[0], a[1], a[2], feed.frames, age if age != float("inf") else float("nan"), volt)
 
 
+def _with_lift(cmd: str, lift) -> str:
+    """A leg command ("i8 <d> 12 <d> ...") with the claw carrying height as its first pair ("i1 <lift> 8 <d> ..."), as the sequenced stand-up sends it; unchanged when no height is set.
+    On G2 (2026-12-15) the claw rose with the single `i1` before the walk and came back down as the legs-only steps began, while `j` still reported the raised angle: every step now carries it."""
+    if lift is None or not cmd.startswith("i"):
+        return cmd
+    return f"i1 {int(lift)} {cmd[1:]}"
+
+
 def _log_lift(lk, when: str, sent: int, diag=None) -> None:
     """The lift servo (joint 1) the board reports (`j`, its last commanded angle) next to the claw carrying height sent at the walk's start: in the log and the diagnostics. Never raises."""
     try:
@@ -444,7 +452,7 @@ def run(lk, cmd_fwd, seconds, hz, imu_fmt, disable_firmware_balance, log_path=No
                 snap = guard.update(joint_deg, dt)
                 joint_deg = guard.apply_soft(joint_deg, snap)   # Petoi-style per-joint ease-off (no-op unless a joint is stalling)
                 if i % send_every == 0:      # V2/V2.1 were trained sending every 3rd tick (i@27)
-                    _send(lk, deploy_map.policy_deg_to_move_cmd(joint_deg))
+                    _send(lk, _with_lift(deploy_map.policy_deg_to_move_cmd(joint_deg), lift_sent))      # the claw carrying height rides in every step (owner, 2026-12-15: a legs-only step let the claw drop)
                 if wd is not None:
                     wd.beat()
 
@@ -479,7 +487,7 @@ def run(lk, cmd_fwd, seconds, hz, imu_fmt, disable_firmware_balance, log_path=No
                         if guard.is_cool():
                             break
                     print(f"   cooled after {rested:.0f}s -- resuming", flush=True)
-                    _send(lk, deploy_map.policy_deg_to_move_cmd(STAND_URDF_DEG))
+                    _send(lk, _with_lift(deploy_map.policy_deg_to_move_cmd(STAND_URDF_DEG), lift_sent))
                     time.sleep(1.0)
                     pol.reset(np.deg2rad(np.array(STAND_URDF_DEG, dtype=float)), q, [gx, gy, gz])
                     t_next = time.perf_counter()
