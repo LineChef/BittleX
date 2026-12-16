@@ -74,12 +74,16 @@ def test_a_roam_bout_is_not_cut_off_by_the_behavior_layers_own_caps():
 
 
 def test_a_fall_ends_the_exploration_session_and_skips_the_stand_up_sequence():
+    """A fall ends the session unless the self-righting rolled him onto his belly and the shared stand-up worked (owner, 2026-12-15: the roam then goes on)."""
     import inspect
     from pi_pipeline import explore_session as E
     src = inspect.getsource(E._run_session)
     assert "fell = threading.Event()" in src and "fell.set()" in src
     loop = src[src.index("while t.is_alive() and not stop_flag.is_set()"):]
-    assert 'if fell.is_set():\n                    ended_by = "fell"\n                    break' in loop        # the main loop leaves within half a second of a fall
+    assert 'if fell.is_set():\n                    if not _go_on_after_fall():\n                        ended_by = "fell"\n                        break' in loop
+    go_on = src[src.index("def _go_on_after_fall()"):src.index("started = time.monotonic()")]
+    assert 'if result != "righted"' in go_on and go_on.index('if result != "righted"') < go_on.index("self_right.stand_after_righting(link)")   # no stand-up unless righted
+    assert go_on.index("if stood != \"ok\":") < go_on.index("fell.clear()")                                                                    # a failed rise still ends it
     cleanup = src[src.index('log.info("ending the exploration session")'):]
     assert cleanup.index("raise _FellExit()") < cleanup.index('say("Exploration complete.")')      # the fall path never stands him up or plays the jingle
 

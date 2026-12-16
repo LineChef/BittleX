@@ -555,6 +555,25 @@ def wait_until_done(timeout: float = WAIT_S, *, since: float | None = None, star
         return None
 
 
+def stand_after_righting(link, stand=None) -> str:
+    """THE stand-up after a righted fall, for a session that goes on (the basket goal, owner 2026-12-07; the exploration, owner 2026-12-15: "exploration should continue if he falls and then can
+    right himself. the standard for any fall is try to flip over 2 times. if he still can't flip after a 2nd try give up"). Call it only once `wait_until_done` returned "righted". The link's fall latch
+    is cleared (by "self_right"), then the eased stand-up from rest: `stand()` when the caller has its own (the basket goal's robot, "ok" or "fell"), else the standard stand-up from the pose read
+    (ball_chase._stand_if_lying: the link's eased K-skill stand-up, never the firmware's). "ok", or "fell" when the latch could not be cleared or the rise tipped him over (the link latches it). Never raises."""
+    try:
+        clear = getattr(link, "clear_fall", None)
+        if callable(clear):
+            clear(by="self_right")
+        if stand is not None:
+            return "ok" if stand() == "ok" else "fell"
+        from .ball_chase import _stand_if_lying
+        _stand_if_lying(link)
+        return "fell" if getattr(link, "fall_latched_at", None) is not None else "ok"
+    except Exception:  # noqa: BLE001
+        log.exception("the stand-up after the self-righting failed")
+        return "fell"
+
+
 def start(link, *, new_consumer, release_consumer) -> threading.Thread | None:
     """The guard's hook: run `recover` on its own thread with its own copy of the IMU stream. None when switched off or not on a real serial link."""
     global _latest

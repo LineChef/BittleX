@@ -26,6 +26,10 @@ Registered exceptions:
     - The request: "if g2 falls and recovers from the fall, the first thing he will need to do is search from the puck".
     - The code: `goals/basket.py` (`BasketGoal._after_fall`).
     - The scope: in the basket goal, when the self-righting rolls him onto his belly, the fall is cleared and he gets the eased stand-up (the only stand-up after a fall), then the puck search, the pick-up and the line-up, and the session goes on; the attempt still counts as a fall. Every other goal still ends on a fall, and the basket goal ends as before when the self-righting fails.
+  - The exploration after a righted fall (2026-12-15, this mode only):
+    - The request: "yes exploration should continue if he falls and then can right himself. the standard for any fall is try to flip over 2 times. if he still can't flip after a 2nd try give up."
+    - The code: `explore_session.py` (`_go_on_after_fall`), through the stand-up the basket goal shares, `behavior/self_right.py` (`stand_after_righting`).
+    - The scope: in an exploration, when the self-righting rolls him onto his belly, the fall is cleared, he gets the eased stand-up and the roam goes on (its time limit still counts from its start). When both flips fail, he lies on his back or front, or the rise tips him over, the session ends as before.
 - The basket goal's follow-up throw (2026-12-11, this mode only):
   - The request: "approved" to the second-shot sag fix list (throw straight after the line-up, bookkeeping after the lob), 2026-12-11.
   - The code: `behavior/basket_run.py` (`run_after_throw_jobs`, `read_pack_ahead`, `RealEnv.read_pack_ahead`), `goals/basket.py` (`throw_first`, `defer_after_throw`) and `goals/runner.py` (`_after_throw`), all tagged `MODE-SPECIFIC(basket_run.py, 2026-12-11)`.

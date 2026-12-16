@@ -860,3 +860,49 @@ def test_before_a_chained_start_he_is_flipped_at_most_twice_and_ok_only_on_his_b
         r = SR.right_before_start(link, Imu(link, poses), clock=clock, sleep=clock.sleep)
         assert r["ok"] is ok and r["tries"] == flips and len(link.claw_jumps()) == flips, poses
     assert not any("not run" in str(e) for e in _read(_events) if e.get("source") == "start")
+
+
+# --- the one stand-up after a righted fall: the basket goal and the exploration (owner, 2026-12-15) -------------------------------------------
+
+def test_stand_after_righting_clears_the_fall_then_stands_with_the_callers_stand():
+    order = []
+    link = types.SimpleNamespace(clear_fall=lambda by="": order.append(("clear_fall", by)))
+    assert SR.stand_after_righting(link, lambda: (order.append("stand"), "ok")[1]) == "ok"
+    assert order == [("clear_fall", "self_right"), "stand"]
+    assert SR.stand_after_righting(link, lambda: "fell") == "fell"
+
+
+def test_stand_after_righting_without_a_stand_uses_the_standard_stand_up_and_reads_the_latch(monkeypatch):
+    from pi_pipeline.behavior import ball_chase
+    order = []
+
+    class Link:
+        fall_latched_at = 5.0
+
+        def clear_fall(self, by=""):
+            order.append(("clear_fall", by))
+            self.fall_latched_at = None
+    link = Link()
+    monkeypatch.setattr(ball_chase, "_stand_if_lying", lambda lk, token="kbalance": (order.append("stand_if_lying"), True)[1])
+    assert SR.stand_after_righting(link) == "ok" and order == [("clear_fall", "self_right"), "stand_if_lying"]
+
+    def tipped(lk, token="kbalance"):
+        lk.fall_latched_at = 9.0                                   # the rise tipped him over: the link latched it
+        return True
+    monkeypatch.setattr(ball_chase, "_stand_if_lying", tipped)
+    assert SR.stand_after_righting(link) == "fell"
+
+
+def test_stand_after_righting_never_raises():
+    def boom(by=""):
+        raise RuntimeError("port gone")
+    assert SR.stand_after_righting(types.SimpleNamespace(clear_fall=boom)) == "fell"
+
+
+def test_the_exploration_goes_on_after_a_righted_fall_through_the_shared_stand_up():
+    from pathlib import Path
+    text = (Path(__file__).resolve().parents[1] / "explore_session.py").read_text()
+    assert "self_right.stand_after_righting(link)" in text and "self_right.wait_until_done(since=fall_at[\"t\"]" in text
+    assert "if not _go_on_after_fall():" in text                                         # the main loop asks before it ends the session on a fall
+    basket = (Path(__file__).resolve().parents[1] / "goals" / "basket.py").read_text()
+    assert "self_right.stand_after_righting(link, stand)" in basket                      # the basket goal uses the same one

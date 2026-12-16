@@ -356,20 +356,18 @@ class BasketGoal:
 
     def _stand_after_righting(self) -> str:
         """The fall latch cleared and the eased stand-up from rest (the link's K-skill stand-up, `SerialRobot.stand_up_from_rest`; never any other). "ok" or "fell"."""
+        from ..behavior import self_right
         link = getattr(self.env, "link", None) or self._link
-        try:
-            clear = getattr(link, "clear_fall", None)
-            if callable(clear):
-                clear(by="self_right")
-        except Exception:  # noqa: BLE001
-            return "fell"
         robot = getattr(self.env, "robot", None)
         if robot is None:
             return "fell"
-        rearm = getattr(robot, "rearm_after_righting", None)
-        if callable(rearm):
-            rearm()
-        return robot.stand_up_from_rest()
+
+        def stand():
+            rearm = getattr(robot, "rearm_after_righting", None)
+            if callable(rearm):
+                rearm()
+            return robot.stand_up_from_rest()
+        return self_right.stand_after_righting(link, stand)                   # the one stand-up after a righted fall (behavior/self_right.py), with this goal's robot
 
     def _log_attempt(self, rec: dict, why, ctx) -> None:
         """Every attempt goes to ~/g2_runs/basket_run/ as `g2basket`'s own runs do (the look's picture timing and readings, the retrieval and line-up steps, the quick-picture readings), and the look's picture timing is said once (owner, 2026-11-23: watch how late the left picture is taken)."""

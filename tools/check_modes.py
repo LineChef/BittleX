@@ -22,6 +22,7 @@ only call it. This script fails when a mode builds its own.
     R16 a second small-spot read in the confirm: `find_small_puck_in_tub_array(` or `find_dim_puck_in_tub_array(` called anywhere but vision/puck_finder.py and behavior/basket_run.py, where RealEnv._quick reads every confirm picture with it and `quick_confirm` wants two sightings in the same place before a small spot is a puck in the tub (owner, 2026-12-12)
     R17 a second weak-read rule: `is_weak(` / `weak_second_agrees(` called anywhere but vision/puck_finder.py and behavior/basket_run.py, or a behavior file's acting look (`basket, puck = env.look()`) with no `recheck_weak_read(` in the next two lines: a weak floor puck read (the relaxed pass, floor-coloured, small) never drives a move without the second picture from another heading (owner, 2026-12-12; default off, G2_WEAK_PUCK_RECHECK=1)
     R18 a second owner-make stop: `owner_make_after_miss(` or `_OWNER_MAKE` used anywhere but behavior/basket_lineup.py (every search, retrieve and line-up step reads the owner's make through its `stop_requested`) (owner, 2026-12-12; G2_STOP_ON_OWNER_MAKE=0 reverts)
+    R19 a second stand-up after a righted fall: `clear_fall(by="self_right")` anywhere but behavior/self_right.py (every session that goes on after a fall calls self_right.stand_after_righting; owner, 2026-12-15)
     R7  a `MODE-SPECIFIC(...)` exception in the code that docs/specification/mode-exceptions.md does not list (the owner's explicit request, with the date)
     R13 a second wall rule: a wall turn / stop / hit / repeat number defined in a mode file (the ball chase, the goals, any file but behavior/wall_rules.py) or a numeric HIT_* / repeat constant or a second
         repeat history (`def _steer_repeats`, `WALL_STUCK_LOOKS`, `CHASE_WALL_*`, `WALL_SIDESTEP_*`, `WALL_THREE_POINT`, `NO_WALL_TURN_*`) in behavior/driver.py or behavior/ball_chase.py (owner, 2026-12-10: one global
@@ -58,6 +59,7 @@ FLIP_HOME = "behavior/self_right.py"                                            
 FLIP_COPY = re.compile(r"^\s*def\s+claw_jump\b|o90 0 0 ")
 SESSION_TEARDOWN = re.compile(r"\bwarm_speech\(|\bapproach\.close\(\)")             # a session's end: the speech engine reloads, the goal's parts are closed
 RECOVERY_WAIT = "self_right.wait_until_done("                                       # the one wait for a running self-righting (owner, 2026-12-07)
+RIGHTED_STAND_COPY = re.compile(r"clear_fall\(\s*by\s*=\s*[\"']self_right[\"']")   # the fall latch cleared after a righted fall: only self_right.stand_after_righting does it
 RECOVERY_WAIT_COPY = re.compile(r"\bself_right\.(_latest\b|latest\(\))")                 # a mode that reads the running recovery's handle itself (its own wait loop)
 WALL_RULES_HOME = "behavior/wall_rules.py"                                         # the one wall rule set (owner, 2026-12-10): every mode reacts to a wall through it
 WALL_LEARNED_HOME = "behavior/driver.py"                                          # the learned wall values live on BehaviorDriver (walls goal / wall_settings write them there)
@@ -139,6 +141,8 @@ def violations() -> list[dict]:
                 add("R12", n, "a session end with no wait for a running self-righting before it: call self_right.wait_until_done(...) first (every session end, behavior/self_right.py)", True)
             if rel != FLIP_HOME and RECOVERY_WAIT_COPY.search(line) and not line.lstrip().startswith("#"):
                 add("R12", n, "a second wait for the self-righting: call self_right.wait_until_done(...) (the one wait every session end uses)", True)
+            if rel != FLIP_HOME and RIGHTED_STAND_COPY.search(line) and not line.lstrip().startswith("#"):
+                add("R19", n, "a second stand-up after a righted fall: call self_right.stand_after_righting(link[, stand]) (the one stand-up every mode that goes on after a fall uses)", True)
             if rel != WALL_RULES_HOME and not line.lstrip().startswith("#"):
                 m = WALL_NUM.match(line)
                 if m and not (rel == WALL_LEARNED_HOME and m.group(1) in ("WALL_TURN_RAD", "WALL_BLOCKED_RAD", "WALL_STOP_IN", "WALL_TURN_HOLD_S", "WALL_STALE_S")):

@@ -453,14 +453,18 @@ def _run_session(args, shared: SharedParts | None = None) -> str:
                 from .voice import prompt_tones
                 prompt_tones.play_start_horn(wait=True)
 
-        fell = threading.Event()                          # a fall ends the session (the main loop below leaves at once): he never sits in a half-halted exploration
+        fell = threading.Event()                          # a fall halts the roam; the main loop below goes on only if the self-righting rolls him back onto his belly (_go_on_after_fall), else the session ends
         announce_threads: list = []
+        fall_at: dict = {"t": None, "token": None}         # when the last fall was seen, and the hold token it replaced
 
         def _on_fall():
             tally.note("fall")
             from .personality import body
             body.note_fall()
-            log.warning("G2 fell: stopping and ending the exploration session")
+            log.warning("G2 fell: stopping the roam (it goes on only if the self-righting rolls him back onto his belly)")
+            fall_at["t"] = time.monotonic()
+            if fall_at["token"] is None:
+                fall_at["token"] = rt.driver.estop.freeze_token
             fell.set()
             rt.driver.estop.freeze_token = "d"                # the emergency "hold stance" is the stand pose; on his side that is a get-up attempt, so after a fall the hold is rest
             rt.halt()
@@ -550,6 +554,33 @@ def _run_session(args, shared: SharedParts | None = None) -> str:
         log.info("start-up took %.1f s", time.monotonic() - boot_t0)
         log.info("exploration session running (Tier 0 on). commands via %s: arm / disarm / halt / release / stop", CMD_FILE)
 
+        def _go_on_after_fall() -> bool:
+            """A fall halted the roam: wait for the self-righting (up to two claw flips, behavior/self_right.py). Righted, and the session not stopped: the eased stand-up after a righted fall
+            (self_right.stand_after_righting) and True, the roam goes on. Anything else (still on a side after the second flip, not on a side, the rise tipped him over, a stop): False, the session
+            ends "fell" as before and he waits for the owner."""
+            from .behavior import self_right
+            for th in announce_threads:
+                th.join(timeout=12.0)                                          # the fall's horn and words first
+            res = self_right.wait_until_done(since=fall_at["t"], start_grace_s=self_right.START_GRACE_S) if fall_at["t"] is not None else None
+            result = (res or {}).get("result")
+            if result != "righted" or stop_flag.is_set() or not t.is_alive():
+                diag.event("explore", "INFO", "explore.fall_end", self_right=result)
+                return False
+            # MODE-SPECIFIC(explore_session.py, 2026-12-15): the stand-up after a righted fall, in the exploration (and the basket goal); docs/specification/mode-exceptions.md
+            say("I'm back on my feet.")
+            stood = self_right.stand_after_righting(link)
+            diag.event("explore", "INFO", "explore.after_fall", self_right=result, stand_up=stood)
+            if stood != "ok":
+                return False
+            if fall_at["token"] is not None:
+                rt.driver.estop.freeze_token = fall_at["token"]
+            fall_at["t"], fall_at["token"] = None, None
+            fell.clear()
+            tally.note("righted")
+            rt.release()                                                       # the fall's halt is lifted
+            log.warning("the self-righting rolled him back onto his belly and he stood up: the roam goes on")
+            return True
+
         started = time.monotonic()
         armed_at: float | None = None
         was_exploring, left_at = False, None
@@ -563,8 +594,14 @@ def _run_session(args, shared: SharedParts | None = None) -> str:
             while t.is_alive() and not stop_flag.is_set() and time.monotonic() - started < args.max_s:
                 time.sleep(0.5)
                 if fell.is_set():
-                    ended_by = "fell"
-                    break
+                    if not _go_on_after_fall():
+                        ended_by = "fell"
+                        break
+                    if armed_at is not None:                                  # the roam was on: on again (the roam's time limit still counts from its start)
+                        link.send("gB", read_reply=False, settle=0.0)          # balance on for walking
+                        rt.post(arm_explore=True)
+                        say("Exploring again.")
+                    continue
                 if silent.is_set():
                     ended_by = "board_silent"
                     break
