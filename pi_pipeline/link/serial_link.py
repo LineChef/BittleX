@@ -132,6 +132,10 @@ _NO_WALK_LOG = _NoWalkLog()
 HOLD_FROM = ("kbalance", "kup", "kpickF", "kbkF", "kvtL", "kvtR", "kwkF")   # the stand hold may follow these (owner approved 2026-12-05: goals end their moves on a skill, the guard reads him standing)
 
 
+LIFTED_TURN_CYCLES = 40               # the raised-claw turn loops this many cycles (about 30 s); every caller ends it with its stop long before
+LIFTED_TURN_STRIDE = 5                # hand-tested pace: 32 deg/s, the board's own turn is about 28
+
+
 class SerialLink:
     def __init__(
         self,
@@ -306,11 +310,17 @@ class SerialLink:
                     threading.Thread(target=self._send_deferred_beep, args=(command, settle), name="beep-wait", daemon=True).start()
                     return ""
                 audio_gate.note_beep(audio_gate.beep_seconds(command))
-            if gyro_gaits_on() and not opencat.recovery_off() and command[:1] == "k" and command.strip() not in transitions.STOP_SKILLS and transitions.kind(command.strip()) == "gait":
+            lifted = self._lifted_turn_message(command)       # tile floor with the arm: the turn is the raised-claw behavior skill (link/lifted_turns.py), not the board's gait that drops the claw
+            if lifted is None and gyro_gaits_on() and not opencat.recovery_off() and command[:1] == "k" and command.strip() not in transitions.STOP_SKILLS and transitions.kind(command.strip()) == "gait":
                 self._ser.write(b"gB\n")                 # the gyro balance on for a gait only (G2_GYRO_GAITS=1; user, 2026-11-08). The stop `kbalance` is followed by `gb` as before, so it is never on in the attention / sit poses,
                 self._ser.flush()                         # where the board took a pose for a fall and started its own rc / up (the flip of 2026-11-08)
                 time.sleep(GYRO_GAIT_GAP_S)               # a toggle right next to a gait token stopped the walk once (2026-10-25): leave a gap
-            self._ser.write((command + "\n").encode("ascii", "ignore"))
+            if lifted is not None:
+                from . import kskill
+                kskill.write_chunked(self._ser.write, lifted, time.sleep)
+                self._last_data_t = time.monotonic()
+            else:
+                self._ser.write((command + "\n").encode("ascii", "ignore"))
             if read_reply or settle:
                 self._ser.flush()                  # wait until it is on the wire (a reply or a settle follows)
             # fire-and-forget (the walk loop's joint commands): no flush. On the Pi's UART flush() is tcdrain, which blocked every send tick ~5 ms and made
@@ -328,6 +338,8 @@ class SerialLink:
             (getattr(self, "_scripted_walks", None) or _NO_WALK_LOG).note(command)    # a scripted gait is one `scripted_walk` auto-log run, ended by the next motion command (telemetry/scripted_walks.py)
             if command.strip() == "gB" or command[:1] == "k":
                 self.balance_epoch += 1                     # a command that can switch the firmware gyro balance on (`gB`, or a skill: kbalance can); the stand guard reads it
+            if lifted is not None:
+                self._start_quiet()                         # a behavior skill plays: any byte ends it (the stop), nothing else is written meanwhile
             if command[:1] == "k" and SKILL_QUIET_S > 0 and transitions.kind(command.strip()) == "behaviour":
                 self._start_quiet()                         # the skill is playing: stay silent until it ends (any byte waiting aborts it)
             if command[:1] == "k" and transitions.kind(command.strip()) != "gait":      # (never around a gait, before or behind it: any `gb` next to `kwkF` stopped the walk, 2026-10-25 hardware; the gyro is already off from the stand-up or the last posture)
@@ -350,6 +362,25 @@ class SerialLink:
             self._mark_down(f"send failed: {e}")
             self._failed(command, f"send failed: {e}")
             return ""
+
+    def _lifted_turn_message(self, command: str):
+        """The `K` message of the raised-claw turn when `command` is the arc turn `kwkL` / `kwkR` on a tile floor (the floor label) with the claw's carrying height set for the fitted attachment, else None (owner, 2026-12-16:
+        the board's turn gait drops the claw to the tile; hand-tested stride 5 / 23 ms, behavior/lifted_turn_test.py). The one place every mode's turn passes (G2_LIFTED_TURN=0 turns it off). Never raises."""
+        try:
+            c = command.strip()
+            if c not in ("kwkL", "kwkR") or os.environ.get("G2_LIFTED_TURN", "1") == "0":
+                return None
+            from ..gait import standup
+            from ..gait.heading_hold import current_floor
+            if (current_floor() or "").strip().lower() != "tile":
+                return None
+            lift = standup.walk_lift("tile")
+            if lift is None:
+                return None
+            from . import lifted_turns
+            return lifted_turns.message(c, lift, cycles=LIFTED_TURN_CYCLES, frame_ms=lifted_turns.FRAME_MS, stride=LIFTED_TURN_STRIDE)
+        except Exception:  # noqa: BLE001
+            return None
 
     def _note_written(self, command: str) -> None:
         """What a written command did to the servos' power and the handling watch: `d` powers the legs off (the firmware rest), a skill, a `K` payload or a leg move powers them.

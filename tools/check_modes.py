@@ -23,6 +23,7 @@ only call it. This script fails when a mode builds its own.
     R17 a second weak-read rule: `is_weak(` / `weak_second_agrees(` called anywhere but vision/puck_finder.py and behavior/basket_run.py, or a behavior file's acting look (`basket, puck = env.look()`) with no `recheck_weak_read(` in the next two lines: a weak floor puck read (the relaxed pass, floor-coloured, small) never drives a move without the second picture from another heading (owner, 2026-12-12; default off, G2_WEAK_PUCK_RECHECK=1)
     R18 a second owner-make stop: `owner_make_after_miss(` or `_OWNER_MAKE` used anywhere but behavior/basket_lineup.py (every search, retrieve and line-up step reads the owner's make through its `stop_requested`) (owner, 2026-12-12; G2_STOP_ON_OWNER_MAKE=0 reverts)
     R19 a second stand-up after a righted fall: `clear_fall(by="self_right")` anywhere but behavior/self_right.py (every session that goes on after a fall calls self_right.stand_after_righting; owner, 2026-12-15)
+    R20 a second raised-claw turn: `lifted_turns.message(` and friends called anywhere but link/serial_link.py (its `_lifted_turn_message` plays the turn for `kwkL` / `kwkR` on a tile floor in every mode; owner, 2026-12-16) and the hand test
     R7  a `MODE-SPECIFIC(...)` exception in the code that docs/specification/mode-exceptions.md does not list (the owner's explicit request, with the date)
     R13 a second wall rule: a wall turn / stop / hit / repeat number defined in a mode file (the ball chase, the goals, any file but behavior/wall_rules.py) or a numeric HIT_* / repeat constant or a second
         repeat history (`def _steer_repeats`, `WALL_STUCK_LOOKS`, `CHASE_WALL_*`, `WALL_SIDESTEP_*`, `WALL_THREE_POINT`, `NO_WALL_TURN_*`) in behavior/driver.py or behavior/ball_chase.py (owner, 2026-12-10: one global
@@ -143,6 +144,8 @@ def violations() -> list[dict]:
                 add("R12", n, "a second wait for the self-righting: call self_right.wait_until_done(...) (the one wait every session end uses)", True)
             if rel != FLIP_HOME and RIGHTED_STAND_COPY.search(line) and not line.lstrip().startswith("#"):
                 add("R19", n, "a second stand-up after a righted fall: call self_right.stand_after_righting(link[, stand]) (the one stand-up every mode that goes on after a fall uses)", True)
+            if rel not in ("link/serial_link.py", "link/lifted_turns.py", "behavior/lifted_turn_test.py") and re.search(r"lifted_turns\.(message|gait_message|raise_message)\(", line) and not line.lstrip().startswith("#"):
+                add("R20", n, "a second raised-claw turn: SerialLink.send plays it for kwkL / kwkR on tile (link/serial_link._lifted_turn_message), the one place every mode's turn passes", True)
             if rel != WALL_RULES_HOME and not line.lstrip().startswith("#"):
                 m = WALL_NUM.match(line)
                 if m and not (rel == WALL_LEARNED_HOME and m.group(1) in ("WALL_TURN_RAD", "WALL_BLOCKED_RAD", "WALL_STOP_IN", "WALL_TURN_HOLD_S", "WALL_STALE_S")):

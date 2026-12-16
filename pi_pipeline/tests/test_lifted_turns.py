@@ -130,3 +130,28 @@ def test_the_raise_message_names_the_lift_and_the_turns_first_legs():
     m = lt.raise_message("kwkL", 100)
     head, frames = _decode(m)
     assert head[0] == -1 and len(frames) == 1 and frames[0][1] == 100 and frames[0][8:16] == lt.leg_frames("kwkL")[0]
+
+
+def _link(monkeypatch, floor, lift=100):
+    from pi_pipeline.gait import heading_hold, standup
+    from pi_pipeline.link import serial_link as SL
+    monkeypatch.setattr(heading_hold, "current_floor", lambda: floor)
+    monkeypatch.setattr(standup, "walk_lift", lambda f="auto": lift)
+    monkeypatch.delenv("G2_LIFTED_TURN", raising=False)
+    return SL.SerialLink("/dev/null")
+
+
+def test_turn_is_the_raised_claw_skill_on_tile_only(monkeypatch):
+    lk = _link(monkeypatch, "tile")
+    assert lk._lifted_turn_message("kwkL") and lk._lifted_turn_message("kwkR")
+    assert lk._lifted_turn_message("kwkF") is None
+    assert lk._lifted_turn_message("kvtL") is None
+    for floor in ("hardwood", "carpet", None):
+        assert _link(monkeypatch, floor)._lifted_turn_message("kwkL") is None
+
+
+def test_no_raised_turn_without_a_claw_height_or_when_switched_off(monkeypatch):
+    assert _link(monkeypatch, "tile", lift=None)._lifted_turn_message("kwkL") is None
+    lk = _link(monkeypatch, "tile")
+    monkeypatch.setenv("G2_LIFTED_TURN", "0")
+    assert lk._lifted_turn_message("kwkL") is None
