@@ -8,7 +8,8 @@ middle choice, no screens). Learning rate: the consolidation schedule at 0.25 (A
 Reports only at 2, 5, 10, 15 and 20M (owner: "checkpoints that just show how the policy is doing"): each scored on the tile course, claw raised, against ARMW (40 calm walks: falls, speed, heading, rocking,
 paw lift). The run never stops early; nothing is picked, exported, promoted or deployed: the owner reviews the reports and decides the final run's length.
 
-    python phase_armwt.py run       # ARMW's tile baseline -> the 20M -> a report at each checkpoint
+    python phase_armwt.py run           # ARMW's tile baseline -> the 20M from ARMW -> a report at each checkpoint
+    python phase_armwt.py run fresh     # the same 20M from random weights (reports fresh_2M ...), after the first
     python phase_armwt.py status
 
 Log trained/phase_armwt.log, state trained/armwt_state.json, halt trained/armwt_halt, reports trained/armwt_report/."""
@@ -35,6 +36,10 @@ SCORE_EPISODES, SCORE_JOBS = 40, 3                                  # 3 jobs whi
 LEVEL = {"G2E_FAC_ROLL": "200", "G2E_FAC_ROLL_RATE": "10", "G2E_FAC_PITCH": "200", "G2E_FAC_PITCH_RATE": "10"}
 TILE_ONLY = {"G2E_FR_SHARE_SET": "rubble:0.0,boxes:0.0,snag:0.0,rough:0.0,ledge:0.0,slope:0.0,cutback:0.10"}
 RECIPE = {**A.RECIPE, **A.ADOPTED_EXTRA, **T.COURSE, **LEVEL, **TILE_ONLY, "G2E_LR_SCALE": "0.25", "G2E_LR_FLOOR": "0.0"}
+# The fresh run (owner, 2026-12-15: "start a fresh 20m train on the same course so we can compare the results"): the same world and rewards from random weights, at the recipe's own
+# fresh-run learning rate (lr_half: 0.5, decaying to zero), after the first run ends. Its reports are fresh_2M ... fresh_20M, next to the first run's.
+VARIANTS = {"warm": dict(tag=TAG, start=START_FROM, lr="0.25", prefix="", what=f"from ARMW ({START_FROM})"),
+            "fresh": dict(tag="armwtf_s4", start=None, lr="0.5", prefix="fresh_", what="from random weights (fresh)")}
 
 
 def log(msg):
@@ -48,10 +53,12 @@ V5.log = log
 halt, load_state, save_state, clock_in = V5.halt, V5.load_state, V5.save_state, V5.clock_in
 
 
-def train_env() -> dict:
+def train_env(variant="warm") -> dict:
     """The 20M's whole environment (what RP.launch hands train.py)."""
-    env = g2_profile.env_for_job({"kind": "final", "tag": TAG, "fresh": True, "levers": list(A.BASE6) + [A.FINAL_LEVER], "extra": RECIPE})
+    v = VARIANTS[variant]
+    env = g2_profile.env_for_job({"kind": "final", "tag": v["tag"], "fresh": True, "levers": list(A.BASE6) + [A.FINAL_LEVER], "extra": RECIPE})
     env.update(RECIPE)                                              # the recipe wins over the stage lever (its course shares and learning rate)
+    env["G2E_LR_SCALE"] = v["lr"]
     env["G2E_SEED"] = "42"
     env["G2E_CHAIN_SEED"] = "42"                                    # a chained run ignores G2E_SEED
     env.pop("G2E_PLATEAU_STOP", None)                               # never stops early (owner: reports only)
@@ -72,40 +79,46 @@ def report(key, policy, st):
     return r
 
 
-def run():
+def run(variant="warm"):
     if os.path.exists(HALT):
         raise SystemExit(f"{HALT} exists: {open(HALT).read().strip()}  (resolve it, then rm {HALT})")
+    v = VARIANTS[variant]
+    tag, pre = v["tag"], v["prefix"]
     os.makedirs(REPORT_DIR, exist_ok=True)
     st = load_state()
     log(f"BASELINE: ARMW on the tile course, claw at {T.ARM_LIFT_DEG} deg (simulator), {SCORE_EPISODES} calm walks")
     report("armw", START_FROM, st)
-    if not os.path.exists(f"trained/{TAG}_ppo.zip") and not RP.training(TAG):
-        if os.path.exists(f"trained/{TAG}_console.log"):
-            halt(f"HALT: {TAG} stopped without finishing (trained/{TAG}_console.log): fix, move its files aside, rm {HALT}, restart")
-        log(f"START: 20M from ARMW ({START_FROM}) on the tile course, about {MINUTES} min, done about {clock_in(MINUTES)}")
-        RP.launch(TAG, train_env(), steps=STEPS, base=False, chain_from=START_FROM)
+    if not os.path.exists(f"trained/{tag}_ppo.zip") and not RP.training(tag):
+        if os.path.exists(f"trained/{tag}_console.log"):
+            halt(f"HALT: {tag} stopped without finishing (trained/{tag}_console.log): fix, move its files aside, rm {HALT}, restart")
+        log(f"START: 20M {v['what']} on the tile course, about {MINUTES} min, done about {clock_in(MINUTES)}")
+        RP.launch(tag, train_env(variant), steps=STEPS, base=False, chain_from=v["start"])
     for step in CHECKPOINTS:
-        key = f"{step // 10**6}M"
+        key = f"{pre}{step // 10**6}M"
         if key in st.get("reported", []):
             continue
-        ok, why = RP.wait_for_ckpt(TAG, step)
+        ok, why = RP.wait_for_ckpt(tag, step)
         if not ok:
-            halt(f"HALT: {TAG} stopped before {key}: {why}")
-        report(key, RP.ckpt(TAG, step)[:-4], st)
-    ok, why = RP.wait_for_finish(TAG)
+            halt(f"HALT: {tag} stopped before {key}: {why}")
+        report(key, RP.ckpt(tag, step)[:-4], st)
+    ok, why = RP.wait_for_finish(tag)
     if not ok:
-        halt(f"HALT: {TAG} did not finish: {why}")
-    report("20M", f"trained/{TAG}_ppo", st)
-    log("ARMWT COMPLETE: reports in " + REPORT_DIR + " (nothing exported, promoted or deployed)")
+        halt(f"HALT: {tag} did not finish: {why}")
+    report(f"{pre}20M", f"trained/{tag}_ppo", st)
+    log(f"ARMWT {variant.upper()} COMPLETE: reports in {REPORT_DIR} (nothing exported, promoted or deployed)")
 
 
 def status():
     st = load_state()
-    print("  20M:", "done" if os.path.exists(f"trained/{TAG}_ppo.zip") else ("training" if RP.training(TAG) else "-"), "| reported:", st.get("reported", []))
+    for name, v in VARIANTS.items():
+        t = v["tag"]
+        print(f"  {name} 20M:", "done" if os.path.exists(f"trained/{t}_ppo.zip") else ("training" if RP.training(t) else "-"))
+    print("  reported:", st.get("reported", []))
     if os.path.exists(HALT):
         print("HALTED:", open(HALT).read().strip())
 
 
 if __name__ == "__main__":
     cmd = sys.argv[1] if len(sys.argv) > 1 else "status"
-    {"run": run, "status": status, "env": lambda: print(json.dumps(train_env(), indent=1, sort_keys=True))}[cmd]()
+    var = sys.argv[2] if len(sys.argv) > 2 else "warm"
+    {"run": lambda: run(var), "status": status, "env": lambda: print(json.dumps(train_env(var), indent=1, sort_keys=True))}[cmd]()

@@ -11,6 +11,7 @@ Nothing is exported, promoted or deployed by it. Runner: `rl_training/opencat-gy
 - Claw: carried where G2's learned walk carries it (`i1 100` on G2), so the policy learns to balance its weight there. In the simulator that is 20 deg from the hanging pose: the owner picked it from side views at 0 to 80 deg (100 in the simulator held the claw far higher than G2 does).
 - Level body: the roll terms doubled and the same pair added for pitch (2x ARMW's, the middle choice; no screens).
 - Length: one 20M, with reports at 2, 5, 10, 15 and 20M that only show how the policy is doing; reviewed the next day to choose the final run's length and any other change.
+- A second 20M, fresh (owner, the same evening): the same world and rewards from random weights instead of ARMW's, started when the first ends, so the two can be compared; its learning rate is the recipe's fresh-run rate (0.5, decaying to zero); its reports are `fresh_2M` to `fresh_20M` (`phase_armwt.py run fresh`).
 - Other settings (approved as proposed): tile grip lower than hardwood and drawn per episode, the claw pose from the arm's geometry (no measurement), a lower learning rate.
 
 ## The course (`tile_course.py`, `G2E_TILE_FLOOR`)
