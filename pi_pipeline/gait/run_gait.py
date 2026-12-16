@@ -546,6 +546,8 @@ def run(lk, cmd_fwd, seconds, hz, imu_fmt, disable_firmware_balance, log_path=No
                 pass
             _send(lk, "kbalance")     # an exploration leg ended with another about to start (2026-10-09, user): hold a balanced stand, not the last stride; the session rests at its end
             time.sleep(0.8)
+            if lift_sent is not None:
+                _send(lk, f"i1 {int(lift_sent)}")        # kbalance puts the claw back at the firmware's angle: the carrying height again while he stands between legs (owner, 2026-12-15)
         _end_s = time.monotonic() - _t_end
         if _end_s > 2.0:
             print(f"slow walk end: {_end_s:.1f} s from the loop's exit to the final pose (rest/balance blend, sends)", flush=True)

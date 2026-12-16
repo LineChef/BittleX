@@ -1089,3 +1089,11 @@ def test_every_learned_step_carries_the_claw_carrying_height():
     assert rg._with_lift("kbalance", 80) == "kbalance"
     src = (gait / "run_gait.py").read_text()
     assert "_send(lk, _with_lift(deploy_map.policy_deg_to_move_cmd(joint_deg), lift_sent))" in src
+
+
+def test_the_claw_goes_back_up_after_the_balanced_stand_between_legs():
+    """Owner, 2026-12-15 (option 1): an exploration leg ends in kbalance, which drops the claw; the carrying height is sent again right after it."""
+    from pathlib import Path
+    src = (Path(__file__).resolve().parents[1] / "gait" / "run_gait.py").read_text()
+    end = src[src.index('_send(lk, "kbalance")     # an exploration leg ended'):]
+    assert end.index('_send(lk, f"i1 {int(lift_sent)}")') < end.index("_end_s = time.monotonic() - _t_end")
