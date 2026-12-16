@@ -1041,3 +1041,24 @@ def test_the_scripted_walk_never_sets_the_claw_height():
     root = Path(__file__).resolve().parents[1] / "gait"
     assert "apply_walk_lift(" not in (root / "walk_tools.py").read_text()
     assert "_standup.apply_walk_lift(" in (root / "run_gait.py").read_text()
+
+
+def test_the_walking_lift_works_when_standup_is_imported_as_a_plain_module(monkeypatch, tmp_path):
+    """2026-12-15: run_gait imports gait/standup.py as a plain `standup` module; the floor lookup's relative import failed there and every learned walk ended in its first second."""
+    import importlib.util
+    from pathlib import Path
+    from pi_pipeline.gait import heading_hold
+    prof = tmp_path / "profiles.json"
+    prof.write_text(json.dumps({"arm": {"current": None, "history": [], "poses": {"stand_via": "kbalance", "arm_walk": 0, "walk_lift_by_floor": {"tile": 50}}}}))
+    monkeypatch.setattr(A, "PROFILES_PATH", str(prof))
+    monkeypatch.setenv("G2_ATTACHMENT", "arm")
+    monkeypatch.setattr(heading_hold, "current_floor", lambda: "tile")
+    path = Path(__file__).resolve().parents[1] / "gait" / "standup.py"
+    spec = importlib.util.spec_from_file_location("standup", path)
+    plain = importlib.util.module_from_spec(spec)
+    spec.loader.exec_module(plain)
+    sent = []
+    assert plain.walk_lift() == 50 and plain.apply_walk_lift(sent.append) is True and sent == ["i1 50"]
+    monkeypatch.setattr(heading_hold, "current_floor", lambda: (_ for _ in ()).throw(RuntimeError("boom")))
+    sent = []
+    assert plain.apply_walk_lift(sent.append) is False and sent == []                                       # never raises: the walk goes on without it

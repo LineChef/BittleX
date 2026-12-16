@@ -295,13 +295,16 @@ def walk_lift(floor: str | None = "auto"):
         by_floor = p.get("walk_lift_by_floor") or {}
         if by_floor:
             if floor == "auto":
-                from .heading_hold import current_floor
+                try:
+                    from pi_pipeline.gait.heading_hold import current_floor
+                except ImportError:                       # run_gait imports this file as a plain `standup` module (gait/ on the path): no package for a relative import (2026-12-15)
+                    from heading_hold import current_floor  # type: ignore
                 floor = current_floor()
             fl = (floor or "").strip().lower()
             if fl in by_floor and by_floor[fl] is not None:
                 return int(by_floor[fl])
         return int(p["walk_lift_deg"]) if p.get("walk_lift_deg") is not None else None
-    except (TypeError, ValueError):
+    except Exception:  # noqa: BLE001 -- the claw's height must never stop a walk (2026-12-15: an import error here failed every learned walk)
         return None
 
 
@@ -309,10 +312,10 @@ def apply_walk_lift(send, floor: str | None = "auto") -> bool:
     """Set the claw's carrying height for a learned-policy walk (gait/run_gait.run, every mode's policy walk): one `i1 N` after the stand-up and before the first stride (kbalance puts the lift back at
     the firmware's angle, so every walk start sets it). Nothing unless the profile sets one for this floor (walk_lift); a value outside the saved range is ignored (the profile is hand-edited).
     Never raises: a walk must not fail over the claw's height."""
-    n = walk_lift(floor)
-    if n is None:
-        return False
     try:
+        n = walk_lift(floor)
+        if n is None:
+            return False
         from pi_pipeline.attachments import WALK_LIFT_RANGE
         if not WALK_LIFT_RANGE[0] <= n <= WALK_LIFT_RANGE[1]:
             return False
