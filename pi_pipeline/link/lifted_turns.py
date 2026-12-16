@@ -26,13 +26,16 @@ SPEED_MIN, SPEED_MAX = 1, 125         # the speed byte (int8; 126 would be the m
 MAX_CYCLES = 120                      # the loop count is one byte; the Pi ends the turn long before
 
 
-def leg_frames(token: str, amp: float = 1.0, stride: int = 1) -> list:
+def leg_frames(token: str, amp: float = 1.0, stride: int = 1, mirror: str = "swap") -> list:
     """The turn's leg frames (Petoi order, degrees) for `kwkL` or `kwkR`. `amp` scales each joint's swing about its own mean (1.0 = the firmware's frames); `stride` keeps every Nth frame (the board spends a fixed time per frame, so fewer frames is a shorter cycle: a faster turn)."""
     if token not in TURN_TOKENS:
         raise ValueError(f"not a turn this module lifts: {token!r}")
     frames = json.loads(FRAMES_PATH.read_text())[BASE][::max(1, int(stride))]
     if TURN_TOKENS[token]:
         frames = [[f[i] for i in SWAP] for f in frames]
+        if mirror == "neg":                            # the shoulders' swing also flipped about its mean (if the two sides do not share a sign convention a plain swap leaves the swings working against each other)
+            means = [sum(f[i] for f in frames) / len(frames) for i in range(4)]
+            frames = [[2 * means[i] - f[i] if i < 4 else f[i] for i in range(8)] for f in frames]
     if amp != 1.0:
         means = [sum(f[i] for f in frames) / len(frames) for i in range(8)]
         frames = [[means[i] + (f[i] - means[i]) * amp for i in range(8)] for f in frames]
@@ -50,9 +53,9 @@ def speed_bytes(frames: list, frame_ms: float = FRAME_MS) -> list:
     return out
 
 
-def message(token: str, lift: float, *, cycles: int = 30, frame_ms: float = FRAME_MS, pan: float = 0.0, jaw: float = 0.0, amp: float = 1.0, stride: int = 1) -> bytes:
+def message(token: str, lift: float, *, cycles: int = 30, frame_ms: float = FRAME_MS, pan: float = 0.0, jaw: float = 0.0, amp: float = 1.0, stride: int = 1, mirror: str = "swap") -> bytes:
     """The `K` message: the turn's cycle as a behavior skill looped `cycles` times, every frame with the arm at (pan, lift, jaw)."""
-    legs = leg_frames(token, amp, stride)
+    legs = leg_frames(token, amp, stride, mirror)
     arm = [int(round(pan)), int(round(lift)), int(round(jaw)), 0, 0, 0, 0, 0]
     frames = [arm + f for f in legs]
     if not all(-125 <= v <= 125 for f in frames for v in f):

@@ -22,7 +22,7 @@ DEFAULT_CYCLES = 3
 LIFT_SETTLE_S = 1.2
 
 
-def plan(turn: str, lift: float, cycles: int, stock: bool = False, frame_ms: float | None = None, amp: float = 1.0, behavior: bool = False, claw_only: bool = False, stride: int = 1) -> dict:
+def plan(turn: str, lift: float, cycles: int, stock: bool = False, frame_ms: float | None = None, amp: float = 1.0, behavior: bool = False, claw_only: bool = False, stride: int = 1, mirror: str = "swap") -> dict:
     """What one run plays: the message (None for the stock turn), the watch length and the nominal cycle. Raises ValueError on a bad lift or turn."""
     from ..attachments import WALK_LIFT_RANGE
     from ..link import lifted_turns as lt
@@ -37,11 +37,11 @@ def plan(turn: str, lift: float, cycles: int, stock: bool = False, frame_ms: flo
     if stock:
         msg = None
     elif behavior:
-        msg = lt.message(token, lift, cycles=cycles, frame_ms=fm, amp=amp, stride=stride)
+        msg = lt.message(token, lift, cycles=cycles, frame_ms=fm, amp=amp, stride=stride, mirror=mirror)
     else:
         msg = lt.gait_message(token, amp)                       # the board's gait engine: its own pace, the claw not written
         cyc_s = lt.GAIT_CYCLE_S[token]
-    return {"token": token, "stock": stock, "frame_ms": fm, "amp": amp, "stride": stride, "behavior": behavior, "claw_only": claw_only, "lift": None if stock else lift, "cycles": cycles, "nominal_cycle_s": cyc_s, "watch_s": round(cycles * cyc_s + 1.0, 2), "message": msg}
+    return {"token": token, "stock": stock, "frame_ms": fm, "amp": amp, "stride": stride, "mirror": mirror, "behavior": behavior, "claw_only": claw_only, "lift": None if stock else lift, "cycles": cycles, "nominal_cycle_s": cyc_s, "watch_s": round(cycles * cyc_s + 1.0, 2), "message": msg}
 
 
 def yaw_rate(trace: list) -> dict:
@@ -144,6 +144,7 @@ def _parse():
     ap.add_argument("--frame-ms", type=float, default=None, help="ms each frame is asked to take (default 23, the board's own pace; smaller = faster turn)")
     ap.add_argument("--amp", type=float, default=1.0, help="scale each leg joint's swing (1.0 = the firmware's frames)")
     ap.add_argument("--stride", type=int, default=1, help="keep every Nth frame of the turn (2 = half the frames, about twice the pace)")
+    ap.add_argument("--mirror", choices=("swap", "neg"), default="swap", help="how the right turn is made from the left: swap the legs, or also flip the shoulders' swing")
     ap.add_argument("--behavior", action="store_true", help="the older looped behavior-skill version (slower) instead of the gait")
     ap.add_argument("--claw-only", action="store_true", help="raise the claw and hold it, no turn (to see whether it rises)")
     ap.add_argument("--stock", action="store_true", help="the board's own turn (claw not raised), for comparison")
@@ -154,7 +155,7 @@ def _parse():
 def main() -> None:
     args = _parse()
     try:
-        p = plan(args.turn, args.lift, max(1, min(args.cycles, 10)), stock=args.stock, frame_ms=args.frame_ms, amp=args.amp, behavior=args.behavior, claw_only=args.claw_only, stride=args.stride)
+        p = plan(args.turn, args.lift, max(1, min(args.cycles, 10)), stock=args.stock, frame_ms=args.frame_ms, amp=args.amp, behavior=args.behavior, claw_only=args.claw_only, stride=args.stride, mirror=args.mirror)
     except ValueError as e:
         print("refused:", e)
         return
