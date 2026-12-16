@@ -329,6 +329,8 @@ class SerialLink:
             self._last_sent_t = time.monotonic()
             command_log.sent(command)             # and every command (not the joint streams), with who sent it (link/command_log.py)
             self._note_written(command)
+            from . import claw_log
+            claw_log.on_command(command, lifted_to=getattr(self, "_lifted_lift", None) if lifted is not None else None)      # every claw height change, one log (link/claw_log.py)
             if command.strip() in ("gP", "gp"):
                 self.imu_print_on = command.strip() == "gP"
             elif command.strip() in ("gB", "gb"):
@@ -378,6 +380,7 @@ class SerialLink:
             if lift is None:
                 return None
             from . import lifted_turns
+            self._lifted_lift = lift
             return lifted_turns.message(c, lift, cycles=LIFTED_TURN_CYCLES, frame_ms=lifted_turns.FRAME_MS, stride=LIFTED_TURN_STRIDE)
         except Exception:  # noqa: BLE001
             return None
@@ -811,6 +814,8 @@ class SerialLink:
             kskill.write_chunked(self._ser.write, data, time.sleep)
             self._ser.flush()
             command_log.sent(f"K {kind} ({len(data)} bytes)")
+            from . import claw_log
+            claw_log.on_command(f"K {kind}")                     # an eased K skill writes the claw angle in its own frames (link/claw_log.py)
             self._note_written("K")
             heard = self._listen_silently(cap_s, min_s=min_s)
         finally:

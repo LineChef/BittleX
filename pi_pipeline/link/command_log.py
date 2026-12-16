@@ -129,6 +129,8 @@ def heard(line: str, after_pi_s: float | None) -> None:
     try:
         unprompted = after_pi_s is None or after_pi_s > UNPROMPTED_S
         foreign = foreign_skill(s)
+        from . import claw_log
+        claw_log.board_line(s, foreign)                     # the board's `up` puts the claw at the firmware angle (link/claw_log.py)
         if foreign:
             log.warning("BiBoard started a move the Pi did not send: %r (its voice module?)", s[:60])
         elif unprompted:

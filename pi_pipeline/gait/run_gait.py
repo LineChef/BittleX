@@ -135,6 +135,8 @@ def _log_lift(lk, when: str, sent: int, diag=None) -> None:
         from pi_pipeline.behavior.ball_chase import read_joints
         j = read_joints(lk, timeout_s=0.6)
         got = j[1] if j else None
+        from pi_pipeline.link import claw_log
+        claw_log.note_read(got, f"walk {when}")                  # the board's claw angle at the walk's start and end (link/claw_log.py)
         print(f"claw lift at the walk's {when}: sent {sent}, the board reports {got if got is not None else 'no reply'}", flush=True)
         if diag is not None:
             diag.event("gait", "INFO", "walk.lift", when=when, sent=sent, board=got)
