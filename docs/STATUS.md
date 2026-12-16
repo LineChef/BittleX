@@ -43,7 +43,7 @@ What works
 What is deployed
 ----------------
 
-- Walking policy: V7 (`DEFAULT_POLICY` in `pi_pipeline/gait/residual_policy.py`), trained from scratch for 20 million steps on the pod and head payload; the arm's own policy, ARMW, plays where the learned walk is chosen with the arm fitted. Earlier policies stay on the Pi as fallbacks.
+- Walking policy: V7 (`DEFAULT_POLICY` in `pi_pipeline/gait/residual_policy.py`), trained from scratch for 20 million steps on the pod and head payload; the arm's own policies play where the learned walk is chosen with the arm fitted: ARM_TILE (ARMW trained on further for the tile floor, simulator only so far) on tile, ARMW for the spoken high step. Earlier policies stay on the Pi as fallbacks.
 - Basket goal: the full round described on [The basket](goals/basket.md), including the circle search, the carried tub estimate after a pick-up and the near-tub back-up, the confirm's two-picture rules and the owner's make verdict. `g2basketchain` runs sessions back to back.
 - Pi software: the voice service starts in about 33 s; Piper and Vosk are released during goal sessions to save memory, and the goal's fixed lines are pre-made at idle.
 - Deployed Dec 13 and untested on G2: after the post-pick turn, a tub not in view gets a 6-inch back-up and another look every time (no step forward; an edge-cut reading does not cancel it).

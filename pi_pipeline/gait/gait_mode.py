@@ -130,7 +130,7 @@ def mode_policy(mode: str) -> str | None:
 
 
 def floor_policy(floor: str | None) -> str | None:
-    """The learned policy the floor walking profile names (attachments.floor_profile: the arm on tile -> ARMW), else None (the default walk). `G2_FLOOR_POLICIES` (`tile=Release_CandidateARMW_ppo.onnx,...`) overrides."""
+    """The learned policy the floor walking profile names (attachments.floor_profile: the arm on tile -> ARM_TILE), else None (the default walk). `G2_FLOOR_POLICIES` (`tile=Release_CandidateARMW_ppo.onnx,...`) overrides."""
     fl = (floor or "").strip().lower()
     if not fl:
         return None
@@ -138,13 +138,13 @@ def floor_policy(floor: str | None) -> str | None:
     if env:
         return dict(kv.split("=", 1) for kv in env.split(",") if "=" in kv).get(fl) or None
     from pi_pipeline.attachments import floor_profile
-    return floor_profile(fl).get("policy") or None                     # the floor walking profile (attachments.floor_profile: the arm on tile -> ARMW)
+    return floor_profile(fl).get("policy") or None                     # the floor walking profile (attachments.floor_profile: the arm on tile -> ARM_TILE)
 
 
 def walk_choice(floor: str = "auto") -> tuple:
     """THE walking gait, decided in one place for every mode (owner, 2026-11-13): (kind, policy name or None, why). kind "policy" is the learned walk (through PolicyWalker; the name picks the policy file,
     None the attachment's own), "firmware" is Petoi's scripted walk (the arm's `wkArmF`). In order: a spoken gait ("high step" plays its policy; carpet and a scripted high step go through PolicyWalker as
-    before); else the floor label (the arm on tile walks the ARMW policy); else the default gait (scripted for the arm unless `G2_DEFAULT_GAIT=policy`)."""
+    before); else the floor label (the arm on tile walks the ARM_TILE policy); else the default gait (scripted for the arm unless `G2_DEFAULT_GAIT=policy`)."""
     mode = current()
     pol = mode_policy(mode)
     if pol:
@@ -275,7 +275,7 @@ def floor_note(label: str | None, path: str | None = None) -> str:
         return " " + GAITS["carpet"].echo_on if after == "carpet" else " Back to my default gait."
     fp = floor_policy(label)
     if fp and after == DEFAULT:
-        return " I will walk with my trained walking policy on this floor."          # the floor rule (the arm on tile: ARMW); a spoken gait still wins
+        return " I will walk with my trained walking policy on this floor."          # the floor rule (the arm on tile: ARM_TILE); a spoken gait still wins
     if (label or "").strip().lower() and (any(isinstance(b, dict) and b.get("policy") for b in (_profile().get("floors") or {}).values()) and after == DEFAULT):
         return " I will use my scripted walk on this floor."
     return ""

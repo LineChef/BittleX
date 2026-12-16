@@ -292,7 +292,7 @@ def test_the_arm_may_switch_to_the_high_step_which_plays_v7_and_nothing_else(mon
 
 
 def test_the_arm_walks_v7_on_tile_and_the_scripted_walk_on_hardwood_and_a_spoken_gait_wins(monkeypatch, tmp_path):
-    """Owner, 2026-11-13: tile -> the ARMW RL policy; hardwood -> the scripted arm walk; "high step" -> ARMW on any floor. One rule for every mode (gait_mode.walk_choice)."""
+    """Owner, 2026-11-13: tile -> the ARM_TILE RL policy (ARMW until 2026-12-16); hardwood -> the scripted arm walk; "high step" -> ARMW on any floor. One rule for every mode (gait_mode.walk_choice)."""
     from pi_pipeline.gait import gait_mode as G
     p = str(tmp_path / "gait_mode.json")
     monkeypatch.setattr(G, "STATE_PATH", p)
@@ -301,12 +301,12 @@ def test_the_arm_walks_v7_on_tile_and_the_scripted_walk_on_hardwood_and_a_spoken
     for k in ("G2_HIGHSTEP_POLICY", "G2_FLOOR_POLICIES"):
         monkeypatch.delenv(k, raising=False)
     kind, name, why = G.walk_choice("tile")
-    assert (kind, name) == ("policy", "Release_CandidateARMW_ppo.onnx") and "tile" in why
+    assert (kind, name) == ("policy", "Release_CandidateARM_TILE_ppo.onnx") and "tile" in why
     assert G.walk_choice("hardwood")[:2] == ("firmware", None)
     assert G.walk_choice(None)[:2] == ("firmware", None)                 # no floor label: the scripted walk
     import pi_pipeline.gait.heading_hold as HH
     monkeypatch.setattr(HH, "current_floor", lambda: "tile")
-    assert G.walk_choice()[:2] == ("policy", "Release_CandidateARMW_ppo.onnx")       # the live floor label decides ("auto")
+    assert G.walk_choice()[:2] == ("policy", "Release_CandidateARM_TILE_ppo.onnx")       # the live floor label decides ("auto")
     monkeypatch.setattr(HH, "current_floor", lambda: "hardwood")
     assert G.walk_choice()[0] == "firmware"
     G.request("high step", path=p)
@@ -1116,7 +1116,7 @@ def test_the_floor_walking_profile_is_one_block_per_floor(monkeypatch, tmp_path)
     assert A.floor_profile("tile") == {}
 
 
-def test_the_arm_profile_walks_the_armw_policy_on_tile():
-    """The shipped profile: the arm's tile block names the learned walk (it was `floor_policies.tile`)."""
+def test_the_arm_profile_walks_the_arm_tile_policy_on_tile():
+    """The shipped profile: the arm's tile block names the learned walk (ARM_TILE, owner 2026-12-16; ARMW before; it was `floor_policies.tile`)."""
     data = A.load_profiles()
-    assert data["arm"]["floors"]["tile"]["policy"] == "Release_CandidateARMW_ppo.onnx" and "floor_policies" not in data["arm"]
+    assert data["arm"]["floors"]["tile"]["policy"] == "Release_CandidateARM_TILE_ppo.onnx" and "floor_policies" not in data["arm"]

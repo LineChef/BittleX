@@ -1,0 +1,19 @@
+{
+ "residual_scale_deg": 15.0,
+ "cmd_send_every_n": 3,
+ "checkpoint": "armwt6_s4_ppo",
+ "exported": "2026-12-16",
+ "heading_blind": true,
+ "levers": [
+  "heading_blind"
+ ],
+ "payload_profile": "arm",
+ "base_ref": "wkArm",
+ "legs": {
+  "build": "arm_wide",
+  "shoulder_widen_mm": 5.08,
+  "paw": "none"
+ },
+ "gait": "ARM_TILE: ARMW trained on further for the tile floor (12 in tiles, 3/8 in grout 1.5 mm deep, claw carried at i1 100, level-body rewards doubled), 6M steps from ARMW",
+ "phase_rate_nom_cmd": 0.064
+}
