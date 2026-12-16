@@ -631,7 +631,7 @@ def test_the_arms_walking_lift_is_off_until_set_and_sent_once_per_walk(monkeypat
     standup.apply_walk_lift(sent.append)
     assert sent == ["i1 -5"]
     with pytest.raises(ValueError):                                                                           # outside the saved range
-        A.set_walk_lift("arm", 90, path=str(prof))
+        A.set_walk_lift("arm", 130, path=str(prof))
     with pytest.raises(ValueError):                                                                           # no poses (the head build): nothing to hold a lift in
         A.set_walk_lift("head", 10, path=str(prof))
     d = json.loads(prof.read_text())

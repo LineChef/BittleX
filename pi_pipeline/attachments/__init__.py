@@ -112,7 +112,7 @@ def use(name: str, path: str | None = None) -> None:
 
 # ---------------------------------------------------------------------------------------------------------------------- gait profiles
 
-WALK_LIFT_RANGE = (-30, 60)      # degrees of the arm's lift servo (joint 1) the walking lift may be set to: 0 is the firmware's walking angle, 60 the rest angle (claw on the floor); the low end is a cautious guess until measured
+WALK_LIFT_RANGE = (-30, 125)     # degrees of the arm's lift servo (joint 1) the walking lift may be set to: 0 is the firmware's walking angle, positive raises the claw (owner, 2026-12-15: 50, then 80); 125 is the skill-frame cap the pose editor and the claw look (120) stay under
 
 def load_profiles(path: str | None = None) -> dict:
     try:
