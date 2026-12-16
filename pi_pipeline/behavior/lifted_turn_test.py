@@ -112,9 +112,14 @@ def run(link, robot, p: dict, *, say=print, sleep=time.sleep) -> str | None:
     path = None
     try:
         label = p["token"] + ("" if p["stock"] else f"_lift{int(p['lift'])}")
+        stood = robot.stand_up_from_rest()                    # the eased stand-up from rest, the one the stand check plays (owner, 2026-12-16: make sure these tests use it); he is laid in rest after every run
+        if stood == "fell":
+            say("the stand-up ended in a fall: nothing was sent")
+            return None
         res = ast.run_skill(robot, label, watch_s=p["watch_s"], say=say, send=send, expect_motion=True)
         arm["after_turn"] = joints()                          # read once the watch is over: a byte on the port ends a gait or a behavior skill, so nothing is read while it plays
         res.update({f"joints_{k}": v for k, v in arm.items()})
+        res["stand_up"] = stood
         res["imu_frames"] = len(robot._roll)
         if yaw.get("before") is not None and robot._yaw is not None:
             res["yaw_turned_deg"] = round(chase._yaw_diff(robot._yaw, yaw["before"]), 1)

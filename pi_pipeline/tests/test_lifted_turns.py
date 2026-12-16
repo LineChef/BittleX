@@ -85,6 +85,9 @@ def test_hand_test_run_sends_lift_then_the_skill_and_rests(monkeypatch, tmp_path
         def _tilt(self, *a):
             return (0.0, 0.0)
 
+        def stand_up_from_rest(self):
+            return "ok"
+
         def stand_up(self):
             return "ok"
 
