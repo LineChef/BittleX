@@ -102,18 +102,7 @@ def build(p, scene, rid=None, old_ids=None):
                 pass
             ids[b["id"]] = bid
             break
-    if tiled:                                                       # the tile course: pybullet lists one batch-made tile, so the grid is drawn here from that tile's place, turn and size
-        t = next(b for b in scene["bodies"] if is_tile(b))
-        dims = next(sh["dims"] for sh in t["shapes"] if sh["type"] == p.GEOM_BOX)
-        pitch = scene.get("tile_pitch") or dims[0] + TILE_GROUT_W
-        R = p.getMatrixFromQuaternion(t["orn"])
-        vs = p.createVisualShape(p.GEOM_BOX, halfExtents=[d / 2 for d in dims], rgbaColor=[0.90, 0.88, 0.82, 1])
-        k = int(TILE_DRAW_M / pitch) + 1
-        for i in range(-2 * k, 2 * k + 1):
-            for j in range(-2 * k, 2 * k + 1):
-                x, y = t["pos"][0] + R[0] * i * pitch + R[1] * j * pitch, t["pos"][1] + R[3] * i * pitch + R[4] * j * pitch
-                if (i or j) and x * x + y * y <= TILE_DRAW_M ** 2:
-                    ids[("tile", i, j)] = p.createMultiBody(0, baseVisualShapeIndex=vs, basePosition=[x, y, t["pos"][2]], baseOrientation=t["orn"])
+    _place_tiles(p, scene, is_tile if tiled else None)
     legs = scene.get("legs")                                        # the run's leg build (wide shoulders, hinged paws): drawn the way the run simulates it (legs_model.py)
     key = json.dumps(legs and {k: legs[k] for k in ("widen_mm", "paw")}, sort_keys=True)
     if rid is not None and getattr(build, "_legs_key", key) != key:       # another run with other legs: load its robot
@@ -129,6 +118,35 @@ def build(p, scene, rid=None, old_ids=None):
             base = legs_model.build(base, np.array(legs["stand_pose"]), widen=legs["widen_mm"], paw=legs["paw"])
         rid = p.loadURDF(base, [0, 0, 0.1], useFixedBase=False)
     return rid, ids
+
+
+def _place_tiles(p, scene, is_tile):
+    """The tile course: pybullet lists one batch-made tile, so the grid is drawn here from that tile's place, turn and size. The tile bodies are made once and kept: each
+    episode only moves them to its grid (making and removing about a hundred bodies every few-second episode made the window crawl). No tile course: they are put out of sight."""
+    pool = getattr(_place_tiles, "pool", None)
+    t = next((b for b in scene["bodies"] if is_tile(b)), None) if is_tile else None
+    spots = []
+    if t is not None:
+        dims = next(sh["dims"] for sh in t["shapes"] if sh["type"] == p.GEOM_BOX)
+        pitch = scene.get("tile_pitch") or dims[0] + TILE_GROUT_W
+        R = p.getMatrixFromQuaternion(t["orn"])
+        k = 2 * (int(TILE_DRAW_M / pitch) + 1)
+        for i in range(-k, k + 1):
+            for j in range(-k, k + 1):
+                x, y = t["pos"][0] + R[0] * i * pitch + R[1] * j * pitch, t["pos"][1] + R[3] * i * pitch + R[4] * j * pitch
+                if (i or j) and x * x + y * y <= TILE_DRAW_M ** 2:
+                    spots.append([x, y, t["pos"][2]])
+        if pool is None or pool["dims"] != dims:
+            for bid in (pool or {}).get("bodies", []):
+                p.removeBody(bid)
+            pool = _place_tiles.pool = {"dims": dims, "bodies": [], "vs": p.createVisualShape(p.GEOM_BOX, halfExtents=[d / 2 for d in dims], rgbaColor=[0.90, 0.88, 0.82, 1])}
+        while len(pool["bodies"]) < len(spots):
+            pool["bodies"].append(p.createMultiBody(0, baseVisualShapeIndex=pool["vs"], basePosition=[0, 0, -10]))
+    for n, bid in enumerate((pool or {}).get("bodies", [])):
+        if n < len(spots):
+            p.resetBasePositionAndOrientation(bid, spots[n], t["orn"])
+        else:
+            p.resetBasePositionAndOrientation(bid, [0, 0, -10], [0, 0, 0, 1])
 
 
 def joint_ids(p, rid, scene):
