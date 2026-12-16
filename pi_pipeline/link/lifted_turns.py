@@ -26,11 +26,11 @@ SPEED_MIN, SPEED_MAX = 1, 125         # the speed byte (int8; 126 would be the m
 MAX_CYCLES = 120                      # the loop count is one byte; the Pi ends the turn long before
 
 
-def leg_frames(token: str, amp: float = 1.0) -> list:
-    """The turn's leg frames (Petoi order, degrees) for `kwkL` or `kwkR`. `amp` scales each joint's swing about its own mean (1.0 = the firmware's frames)."""
+def leg_frames(token: str, amp: float = 1.0, stride: int = 1) -> list:
+    """The turn's leg frames (Petoi order, degrees) for `kwkL` or `kwkR`. `amp` scales each joint's swing about its own mean (1.0 = the firmware's frames); `stride` keeps every Nth frame (the board spends a fixed time per frame, so fewer frames is a shorter cycle: a faster turn)."""
     if token not in TURN_TOKENS:
         raise ValueError(f"not a turn this module lifts: {token!r}")
-    frames = json.loads(FRAMES_PATH.read_text())[BASE]
+    frames = json.loads(FRAMES_PATH.read_text())[BASE][::max(1, int(stride))]
     if TURN_TOKENS[token]:
         frames = [[f[i] for i in SWAP] for f in frames]
     if amp != 1.0:
@@ -50,9 +50,9 @@ def speed_bytes(frames: list, frame_ms: float = FRAME_MS) -> list:
     return out
 
 
-def message(token: str, lift: float, *, cycles: int = 30, frame_ms: float = FRAME_MS, pan: float = 0.0, jaw: float = 0.0, amp: float = 1.0) -> bytes:
+def message(token: str, lift: float, *, cycles: int = 30, frame_ms: float = FRAME_MS, pan: float = 0.0, jaw: float = 0.0, amp: float = 1.0, stride: int = 1) -> bytes:
     """The `K` message: the turn's cycle as a behavior skill looped `cycles` times, every frame with the arm at (pan, lift, jaw)."""
-    legs = leg_frames(token, amp)
+    legs = leg_frames(token, amp, stride)
     arm = [int(round(pan)), int(round(lift)), int(round(jaw)), 0, 0, 0, 0, 0]
     frames = [arm + f for f in legs]
     if not all(-125 <= v <= 125 for f in frames for v in f):
@@ -67,9 +67,9 @@ def message(token: str, lift: float, *, cycles: int = 30, frame_ms: float = FRAM
     return kskill.message(bytes(v & 0xFF for v in out))
 
 
-def nominal_cycle_s(token: str, frame_ms: float = FRAME_MS) -> float:
+def nominal_cycle_s(token: str, frame_ms: float = FRAME_MS, stride: int = 1) -> float:
     """The cycle length these speed bytes aim at (before the servo write time, which the hand test measures)."""
-    legs = leg_frames(token)
+    legs = leg_frames(token, 1.0, stride)
     total_ms = 0.0
     for i, sp in enumerate(speed_bytes(legs, frame_ms)):
         diff = max(abs(a - b) for a, b in zip(legs[i], legs[i - 1]))
