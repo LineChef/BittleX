@@ -77,7 +77,8 @@ TR="$ROOT/rl_training/opencat-gym/trained"
 FILES=("$TR/$POLICY" "$TR/$POLICY.json")
 # every policy an attachment's saved gait names (pi_pipeline/attachments/gait_profiles.json), so switching attachments never needs another deploy
 # (plain json module only: the system python3 has no numpy, and this never imports pi_pipeline)
-EXTRA=$(python3 -c 'import json,sys; d=json.load(open(sys.argv[1])); print("\n".join(sorted({e["policy"] for p in d.values() for e in ([p["current"]] if p.get("current") else []) + p.get("history", []) if e.get("policy")})))' \
+# (plus each profile's floor policies and high-step policy: ARM_TILE sat unsynced on the Pi until 2026-12-16 because only current / history were read)
+EXTRA=$(python3 -c 'import json,sys; d=json.load(open(sys.argv[1])); print("\n".join(sorted({e["policy"] for p in d.values() for e in ([p["current"]] if p.get("current") else []) + p.get("history", []) + list((p.get("floors") or {}).values()) + [{"policy": p.get("hi_step_policy")}] if e.get("policy")})))' \
         "$EXPORT/pi_pipeline/attachments/gait_profiles.json" 2>/dev/null || true)
 for P in $EXTRA; do
   [ "$P" = "$POLICY" ] && continue
