@@ -62,6 +62,8 @@ def build(p, scene, rid=None, old_ids=None):
     arm = any(b.get("part") == "camera" for b in scene["bodies"])
     dressed = DRESSED.format("_arm" if arm else "")
     dressed = dressed if os.path.exists(dressed) else None
+    is_tile = lambda b: b.get("ground") and any(sh["type"] == p.GEOM_BOX and sh["dims"][0] < 1.0 for sh in b["shapes"])      # noqa: E731  (plane.urdf is a 200 m box)
+    tiled = any(is_tile(b) for b in scene["bodies"])                # the tile course: light tiles over dark grout
     for b in scene["bodies"]:
         if b.get("part") == "pod" and dressed:
             continue                                                # drawn by the dressed model, on the cover where it really sits
@@ -90,13 +92,28 @@ def build(p, scene, rid=None, old_ids=None):
                 bid = p.createMultiBody(0, baseVisualShapeIndex=vs, basePosition=b["pos"], baseOrientation=b["orn"])
             else:
                 continue
-            color = PART_RGBA.get(b.get("part")) or ([0.55, 0.55, 0.58, 1] if b.get("ground") else ([0.25, 0.45, 0.75, 1] if b["mass"] > 0 else [0.70, 0.55, 0.40, 1]))
+            ground = [0.55, 0.55, 0.58, 1]
+            if tiled and b.get("ground"):                           # the joints show only if the grout under the tiles is darker than the tiles
+                ground = [0.90, 0.88, 0.82, 1] if is_tile(b) else [0.25, 0.24, 0.22, 1]
+            color = PART_RGBA.get(b.get("part")) or (ground if b.get("ground") else ([0.25, 0.45, 0.75, 1] if b["mass"] > 0 else [0.70, 0.55, 0.40, 1]))
             try:
                 p.changeVisualShape(bid, -1, rgbaColor=color)
             except Exception:  # noqa: BLE001
                 pass
             ids[b["id"]] = bid
             break
+    if tiled:                                                       # the tile course: pybullet lists one batch-made tile, so the grid is drawn here from that tile's place, turn and size
+        t = next(b for b in scene["bodies"] if is_tile(b))
+        dims = next(sh["dims"] for sh in t["shapes"] if sh["type"] == p.GEOM_BOX)
+        pitch = scene.get("tile_pitch") or dims[0] + TILE_GROUT_W
+        R = p.getMatrixFromQuaternion(t["orn"])
+        vs = p.createVisualShape(p.GEOM_BOX, halfExtents=[d / 2 for d in dims], rgbaColor=[0.90, 0.88, 0.82, 1])
+        k = int(TILE_DRAW_M / pitch) + 1
+        for i in range(-2 * k, 2 * k + 1):
+            for j in range(-2 * k, 2 * k + 1):
+                x, y = t["pos"][0] + R[0] * i * pitch + R[1] * j * pitch, t["pos"][1] + R[3] * i * pitch + R[4] * j * pitch
+                if (i or j) and x * x + y * y <= TILE_DRAW_M ** 2:
+                    ids[("tile", i, j)] = p.createMultiBody(0, baseVisualShapeIndex=vs, basePosition=[x, y, t["pos"][2]], baseOrientation=t["orn"])
     legs = scene.get("legs")                                        # the run's leg build (wide shoulders, hinged paws): drawn the way the run simulates it (legs_model.py)
     key = json.dumps(legs and {k: legs[k] for k in ("widen_mm", "paw")}, sort_keys=True)
     if rid is not None and getattr(build, "_legs_key", key) != key:       # another run with other legs: load its robot
@@ -124,6 +141,8 @@ def joint_ids(p, rid, scene):
 
 
 PAYLOAD_RGBA = [1.0, 0.55, 0.1, 0.85]
+TILE_GROUT_W = 0.009525        # the tile course's joint width (opencat_gym_env.TILE_GROUT_W_M): with the one listed tile's size, the grid's pitch
+TILE_DRAW_M = 1.8              # tiles drawn out to this far from the start (the course reaches at least this far)
 ARM_DRAWN = ("jaw_left", "jaw_right", "camera", "lift_servo")      # drawn by arm_shapes.make_body in their own colours, not as boxes
 
 
