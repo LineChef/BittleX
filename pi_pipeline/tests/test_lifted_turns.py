@@ -1,0 +1,104 @@
+"""The raised-claw turn (tile walking profile): the K message the board would play, and the hand test's plan."""
+import pytest
+
+from pi_pipeline.link import kskill, lifted_turns as lt
+from pi_pipeline.behavior import lifted_turn_test as ltt
+
+
+def _decode(msg: bytes):
+    assert msg[:1] == b"K" and msg[-1:] == b"~"
+    raw = [b - 256 if b > 127 else b for b in msg[1:-1]]
+    head, body = raw[:7], raw[7:]
+    frames = [body[i:i + kskill.FRAME_LEN] for i in range(0, len(body), kskill.FRAME_LEN)]
+    return head, frames
+
+
+def test_left_turn_is_the_firmware_frames_with_the_claw_up():
+    head, frames = _decode(lt.message("kwkL", 100, cycles=3))
+    legs = lt.leg_frames("kwkL")
+    n = len(legs)
+    assert head == [-n, 0, 0, 1, 0, n - 1, 3]                  # a behavior skill looping all its frames 3 times
+    assert len(frames) == n
+    for f, leg in zip(frames, legs):
+        assert f[:8] == [0, 100, 0, 0, 0, 0, 0, 0]             # pan 0, lift 100, jaw 0 in every frame
+        assert f[8:16] == leg
+        assert 1 <= f[16] <= 125 and f[17:] == [0, 0, 0]
+
+
+def test_right_turn_mirrors_the_left():
+    left, right = lt.leg_frames("kwkL"), lt.leg_frames("kwkR")
+    for a, b in zip(left, right):
+        assert b == [a[i] for i in lt.SWAP]
+
+
+def test_cycle_aims_at_the_boards_own_turn():
+    assert 0.8 <= lt.nominal_cycle_s("kwkL") <= 1.2              # the board's kwkL: about 1.0 s a cycle
+
+
+def test_refuses_other_skills_and_bad_angles():
+    with pytest.raises(ValueError):
+        lt.leg_frames("kwkF")
+    with pytest.raises(ValueError):
+        lt.message("kwkL", 130)
+
+
+def test_message_fits_and_never_holds_the_terminator():
+    for t in lt.TURN_TOKENS:
+        m = lt.message(t, 125, cycles=200)
+        assert len(m) <= kskill.BUFF_LEN and b"~" not in m[1:-1]
+        assert _decode(m)[0][6] == lt.MAX_CYCLES
+
+
+def test_hand_test_plan():
+    p = ltt.plan("left", 100, 3)
+    assert p["token"] == "kwkL" and p["message"] == lt.message("kwkL", 100, cycles=3)
+    assert p["watch_s"] == pytest.approx(3 * p["nominal_cycle_s"] + 1.0, abs=0.01)
+    s = ltt.plan("right", 100, 3, stock=True)
+    assert s["token"] == "kwkR" and s["message"] is None and s["lift"] is None
+    with pytest.raises(ValueError):
+        ltt.plan("left", 200, 3)
+
+
+def test_hand_test_run_sends_lift_then_the_skill_and_rests(monkeypatch, tmp_path):
+    from pi_pipeline.behavior import ball_chase as chase
+    from pi_pipeline.link import imu_print
+    from pi_pipeline.power import battery
+    sent, rested = [], []
+    monkeypatch.setattr(battery, "motion_gate", lambda link: (True, 80, 8.0))
+    monkeypatch.setattr(imu_print, "board_answers", lambda link: True)
+    monkeypatch.setattr(chase, "ensure_rest", lambda link: rested.append(1))
+    monkeypatch.setattr(ltt, "LOG_DIR", str(tmp_path))
+
+    class Link:
+        def send(self, cmd, **kw):
+            sent.append(cmd)
+
+        def play_data_skill(self, msg):
+            sent.append(msg)
+
+    class Robot:
+        _roll, _pitch, _imu_t, _yaw = [], [], [], 10.0
+        _lk = Link()
+
+        def _tilt(self, *a):
+            return (0.0, 0.0)
+
+        def stand_up(self):
+            return "ok"
+
+        def _tx(self, c):
+            sent.append(c)
+
+        def _fell(self):
+            self._roll.append(1.0)
+            self._pitch.append(1.0)
+            self._yaw += 0.5
+            return False
+
+    link = Robot._lk
+    p = ltt.plan("left", 100, 1)
+    p["watch_s"] = 0.2
+    path = ltt.run(link, Robot(), p, say=lambda *a: None)
+    assert path and rested == [1]
+    i = sent.index("i1 100")
+    assert sent[i + 1] == p["message"]
