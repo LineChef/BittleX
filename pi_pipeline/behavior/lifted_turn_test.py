@@ -84,13 +84,17 @@ def run(link, robot, p: dict, *, say=print, sleep=time.sleep) -> str | None:
         getattr(link, "_end_quiet", lambda **k: None)(flush=False)     # the skill just played is over (or about to be ended by this read): the link holds every `j` back for 10 s after a skill otherwise
         return chase.read_joints(link, timeout_s=0.6)         # the 16 angles the board last commanded (not measured; each read blanks the IMU print for a moment)
 
+    lead_in = not p["stock"] and not p["behavior"]           # the gait turn needs the claw raised first; the behavior turn carries the claw in every frame and starts at once (owner, 2026-12-16: standing before the turn lags the servos)
+
     def send():
-        arm["before_raise"] = joints()
-        if not p["stock"]:
+        if lead_in:
+            arm["before_raise"] = joints()
+        if lead_in:
             link.play_data_skill(lt_mod.raise_message(p["token"], p["lift"], amp=p["amp"]))      # the claw up with a behavior frame (an `i1` or an `o` pose after the stand-up skill never raised it)
             sleep(LIFT_SETTLE_S)
             robot._fell()
-        arm["after_raise"] = joints()
+        if lead_in:
+            arm["after_raise"] = joints()
         yaw["before"] = robot._yaw
         if p.get("claw_only"):
             sleep(p["watch_s"])                                   # the claw pose alone, no turn: does it rise and stay?
@@ -116,7 +120,7 @@ def run(link, robot, p: dict, *, say=print, sleep=time.sleep) -> str | None:
         if stood == "fell":
             say("the stand-up ended in a fall: nothing was sent")
             return None
-        res = ast.run_skill(robot, label, watch_s=p["watch_s"], say=say, send=send, expect_motion=True)
+        res = ast.run_skill(robot, label, watch_s=p["watch_s"], say=say, send=send, expect_motion=True, pre_checks=not p["behavior"])
         arm["after_turn"] = joints()                          # read once the watch is over: a byte on the port ends a gait or a behavior skill, so nothing is read while it plays
         res.update({f"joints_{k}": v for k, v in arm.items()})
         res["stand_up"] = stood
