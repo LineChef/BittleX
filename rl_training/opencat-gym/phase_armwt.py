@@ -35,7 +35,8 @@ CHECKPOINTS = (2_000_000, 5_000_000, 10_000_000, 15_000_000)
 SCORE_EPISODES, SCORE_JOBS = 40, 3                                  # 3 jobs while the 20M trains (it has the other cores)
 LEVEL = {"G2E_FAC_ROLL": "200", "G2E_FAC_ROLL_RATE": "10", "G2E_FAC_PITCH": "200", "G2E_FAC_PITCH_RATE": "10"}
 TILE_ONLY = {"G2E_FR_SHARE_SET": "rubble:0.0,boxes:0.0,snag:0.0,rough:0.0,ledge:0.0,slope:0.0,cutback:0.10"}
-RECIPE = {**A.RECIPE, **A.ADOPTED_EXTRA, **T.COURSE, **LEVEL, **TILE_ONLY, "G2E_LR_SCALE": "0.25", "G2E_LR_FLOOR": "0.0"}
+EPISODES = {"G2E_EPISODE_LENGTH": "1000", "G2E_HAZARD_EP_LEN": "1000"}       # 12.5 s episodes, about four tiles of walking (owner: "more opportunity to walk across the tile"; ARMW's flat episodes ran to 7.5 s)
+RECIPE = {**A.RECIPE, **A.ADOPTED_EXTRA, **T.COURSE, **LEVEL, **TILE_ONLY, **EPISODES, "G2E_LR_SCALE": "0.25", "G2E_LR_FLOOR": "0.0"}
 # The fresh run (owner, 2026-12-15: "start a fresh 20m train on the same course so we can compare the results"): the same world and rewards from random weights, at the recipe's own
 # fresh-run learning rate (lr_half: 0.5, decaying to zero), after the first run ends. Its reports are fresh_2M ... fresh_20M, next to the first run's.
 VARIANTS = {"warm": dict(tag=TAG, start=START_FROM, lr="0.25", prefix="", what=f"from ARMW ({START_FROM})"),

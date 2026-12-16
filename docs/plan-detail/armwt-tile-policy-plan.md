@@ -12,6 +12,7 @@ Nothing is exported, promoted or deployed by it. Runner: `rl_training/opencat-gy
 - Level body: the roll terms doubled and the same pair added for pitch (2x ARMW's, the middle choice; no screens).
 - Length: one 20M, with reports at 2, 5, 10, 15 and 20M that only show how the policy is doing; reviewed the next day to choose the final run's length and any other change.
 - A second 20M, fresh (owner, the same evening): the same world and rewards from random weights instead of ARMW's, started when the first ends, so the two can be compared; its learning rate is the recipe's fresh-run rate (0.5, decaying to zero); its reports are `fresh_2M` to `fresh_20M` (`phase_armwt.py run fresh`).
+- Episodes: 12.5 s each, about four tiles of walking (owner, the same evening: "more opportunity to walk across the tile"; ARMW's flat episodes ran to 7.5 s). The first start of the run from ARMW used 7.5 s and was stopped at about 1M steps and restarted; its files are in `trained/aside_armwt_ep600/`.
 - Other settings (approved as proposed): tile grip lower than hardwood and drawn per episode, the claw pose from the arm's geometry (no measurement), a lower learning rate.
 
 ## The course (`tile_course.py`, `G2E_TILE_FLOOR`)
