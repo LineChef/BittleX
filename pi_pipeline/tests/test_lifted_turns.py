@@ -102,3 +102,11 @@ def test_hand_test_run_sends_lift_then_the_skill_and_rests(monkeypatch, tmp_path
     assert path and rested == [1]
     i = sent.index("i1 100")
     assert sent[i + 1] == p["message"]
+
+
+def test_yaw_rate_is_the_net_turn_over_the_time_the_yaw_moved():
+    from pi_pipeline.behavior.lifted_turn_test import yaw_rate
+    trace = [(0.0, 10.0), (0.5, 10.0), (1.0, 20.0), (2.0, 40.0), (3.0, 40.0)]
+    r = yaw_rate(trace)
+    assert r["yaw_net_deg"] == 30.0 and r["yaw_span_s"] == 1.5 and r["yaw_rate_dps"] == 20.0
+    assert yaw_rate([(0.0, 5.0), (1.0, 5.0)]) == {}

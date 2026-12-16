@@ -9,6 +9,7 @@ The voice service must be off (`g2stop voice`): this opens the serial port itsel
 """
 from __future__ import annotations
 
+import threading
 import time
 
 from . import arm_skill_test as ast
@@ -36,6 +37,26 @@ def plan(turn: str, lift: float, cycles: int, stock: bool = False, frame_ms: flo
     return {"token": token, "stock": stock, "frame_ms": fm, "lift": None if stock else lift, "cycles": cycles, "nominal_cycle_s": cyc_s, "watch_s": round(cycles * cyc_s + 1.0, 2), "message": msg}
 
 
+def yaw_rate(trace: list) -> dict:
+    """From (seconds, yaw degrees) samples: the net turn, the time from the first yaw change to the last, and the pace (deg/s) over that. Empty when the yaw never changed."""
+    if len(trace) < 2:
+        return {}
+    first = trace[0][1]
+    moving = [(t, y) for t, y in trace if abs(y - first) > 0.5]
+    if not moving:
+        return {}
+    t0 = trace[0][0]
+    for i in range(1, len(trace)):
+        if abs(trace[i][1] - first) > 0.5:
+            t0 = trace[i - 1][0]
+            break
+    final = moving[-1][1]
+    t1 = next(t for t, y in moving if abs(y - final) <= 0.5)       # when the yaw first reached where it ended
+    net = abs(final - first)
+    span = max(t1 - t0, 0.1)
+    return {"yaw_net_deg": round(net, 1), "yaw_span_s": round(span, 2), "yaw_rate_dps": round(net / span, 1)}
+
+
 def run(link, robot, p: dict, *, say=print, sleep=time.sleep) -> str | None:
     """One watched run on the hardware. Always leaves G2 at rest. Returns the log path (None when nothing was logged)."""
     from . import ball_chase as chase
@@ -49,6 +70,7 @@ def run(link, robot, p: dict, *, say=print, sleep=time.sleep) -> str | None:
         say("refused: no IMU frames from the BiBoard: is it powered on? Nothing was sent.")
         return None
     yaw = {}
+    yaw_trace: list = []
 
     def send():
         if not p["stock"]:
@@ -56,6 +78,15 @@ def run(link, robot, p: dict, *, say=print, sleep=time.sleep) -> str | None:
             sleep(LIFT_SETTLE_S)
             robot._fell()
         yaw["before"] = robot._yaw
+        t_send = time.monotonic()
+
+        def sample():
+            while time.monotonic() - t_send < p["watch_s"] + 0.5:
+                if robot._yaw is not None:
+                    yaw_trace.append((round(time.monotonic() - t_send, 3), round(robot._yaw, 1)))
+                time.sleep(0.05)
+
+        threading.Thread(target=sample, daemon=True).start()
         if p["stock"]:
             link.send(p["token"], read_reply=False, settle=0.0)
         else:
@@ -68,10 +99,13 @@ def run(link, robot, p: dict, *, say=print, sleep=time.sleep) -> str | None:
         res["imu_frames"] = len(robot._roll)
         if yaw.get("before") is not None and robot._yaw is not None:
             res["yaw_turned_deg"] = round(chase._yaw_diff(robot._yaw, yaw["before"]), 1)
+        res.update(yaw_rate(list(yaw_trace)))
+        res["yaw_trace"] = list(yaw_trace)
         meta = {k: v for k, v in p.items() if k != "message"}
         meta.update(pack_pct=pct, pack_v=volts)
         path = ast.write_log(res, meta, log_dir=LOG_DIR)
         say(f"RESULT {label}: body {res['verdict']}, turned {res.get('yaw_turned_deg', '?')} deg, roll {res['max_roll_dev']} pitch {res['max_pitch_dev']} deg, "
+            f"pace {res.get('yaw_rate_dps', '?')} deg/s over {res.get('yaw_span_s', '?')} s, "
             f"{res['imu_frames']} IMU frames{'; logged ' + path if path else ''}")
     except KeyboardInterrupt:
         say("ended")
