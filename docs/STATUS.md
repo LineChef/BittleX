@@ -101,10 +101,11 @@ What happens next
 Data from normal runs comes first; a targeted test runs only where the logs cannot answer the question.
 
 1. Charge the pack first (it read 43% at the end of the Dec 13 night session; the low alarm is 50%). Everything through the Dec 13 changes is deployed; nothing waits.
-2. One full circle-search round on camera: G2 on his feet about 2 feet from the tub, facing it, the puck out of view beside or behind it. Measured: "searching for the puck" between the walk-up and the turn with no board move after it; after the pick-up turn, a 6-inch back-up when the tub is not in view after the turn, then a tub reading; the `estimate_check` error. Ends early on a fall.
-3. Read the pictures before the 3:00 AM Dec 13 fall (first circle pivot after a lost puck, about 25 s after the stand-up) and the pictures of the slow line-ups (many too-close back-ups) from that night; the Dec 13 point-blank finder change already covers the tub-saturation case.
-4. Basket sessions back to back with `g2basketchain`, measuring the funnel with `g2funnel` before and after each change.
-5. After any unexplained move or fall: `g2cmds` for board-started moves first, then the fall record (`g2case`).
-6. After each leg calibration: `g2standcheck` blocks to see which stands hold and which sag.
+2. The raised-claw turn on tile (tile walking profile, built, never played on G2): one watched left turn with the claw at 100, G2 standing on tile, hands near (`python -m pi_pipeline.behavior.lifted_turn_test --turn left`, voice service off), then the stock turn with `--stock` for comparison; logged to `~/g2_runs/lifted_turns/`. Nothing else plays it until it works.
+3. One full circle-search round on camera: G2 on his feet about 2 feet from the tub, facing it, the puck out of view beside or behind it. Measured: "searching for the puck" between the walk-up and the turn with no board move after it; after the pick-up turn, a 6-inch back-up when the tub is not in view after the turn, then a tub reading; the `estimate_check` error. Ends early on a fall.
+4. Read the pictures before the 3:00 AM Dec 13 fall (first circle pivot after a lost puck, about 25 s after the stand-up) and the pictures of the slow line-ups (many too-close back-ups) from that night; the Dec 13 point-blank finder change already covers the tub-saturation case.
+5. Basket sessions back to back with `g2basketchain`, measuring the funnel with `g2funnel` before and after each change.
+6. After any unexplained move or fall: `g2cmds` for board-started moves first, then the fall record (`g2case`).
+7. After each leg calibration: `g2standcheck` blocks to see which stands hold and which sag.
 
 Longer-term plans are in the [Roadmap](project-plan.md).

@@ -1,0 +1,111 @@
+"""ARMWT: ARMW trained on for the tile floor (owner, 2026-12-15): one 20M from ARMW's finished weights on the tile course only, the claw raised as G2 carries it, a level body paid more.
+
+The world (tile_course.py): ARMW's (the arm, the 0.2 in wide shoulders on the stock feet, Petoi's arm walk at its pace, residual 15 deg) on square tiles 12 in on a side, perfectly flat, grout
+joints 3/8 in wide and 1.5 mm deep, the grid shifted and turned each episode, tile grip 0.5 to 0.85 (an estimate: less than the hardwood's 1.0 +- 0.3). No other floor or hazard: the servo
+cutback (overheating) stays, as it is not a floor. The claw where G2's learned walk carries it (i1 100 on G2 = 20 deg in the simulator, picked by eye; G2E_ARM_LIFT_DEG).
+The rewards: ARMW's recipe with the roll terms doubled (roll 100 -> 200, roll rate 5 -> 10) and the same pair added for pitch (owner: "keep the body as level as possible"; 2x is the owner-approved
+middle choice, no screens). Learning rate: the consolidation schedule at 0.25 (ARMW's 20M ran at 0.4), decaying to zero, as the weights are already trained.
+Reports only at 2, 5, 10, 15 and 20M (owner: "checkpoints that just show how the policy is doing"): each scored on the tile course, claw raised, against ARMW (40 calm walks: falls, speed, heading, rocking,
+paw lift). The run never stops early; nothing is picked, exported, promoted or deployed: the owner reviews the reports and decides the final run's length.
+
+    python phase_armwt.py run       # ARMW's tile baseline -> the 20M -> a report at each checkpoint
+    python phase_armwt.py status
+
+Log trained/phase_armwt.log, state trained/armwt_state.json, halt trained/armwt_halt, reports trained/armwt_report/."""
+
+import json
+import os
+import sys
+import time
+
+sys.path.insert(0, ".")
+import phase_armw as A                                              # sets G2_PAYLOAD_PROFILE=arm, G2_BUILD=arm_wide for this process and its children
+import g2_profile
+import phase_v5 as V5
+import run_pipeline as RP
+import tile_course as T
+
+LOG, HALT, STATE, REPORT_DIR = "trained/phase_armwt.log", "trained/armwt_halt", "trained/armwt_state.json", "trained/armwt_report"
+V5.LOG, V5.HALT, V5.STATE, V5.REPORT_DIR = LOG, HALT, STATE, REPORT_DIR
+TAG = "armwt_s4"
+START_FROM = "trained/armw_s4_avg5_ppo"                             # ARMW as deployed (Release_CandidateARMW_ppo.onnx was exported from it)
+STEPS, MINUTES = "20e6", 130                                        # ARMW's 20M took about 118 min; the tile floor adds contacts
+CHECKPOINTS = (2_000_000, 5_000_000, 10_000_000, 15_000_000)
+SCORE_EPISODES, SCORE_JOBS = 40, 3                                  # 3 jobs while the 20M trains (it has the other cores)
+LEVEL = {"G2E_FAC_ROLL": "200", "G2E_FAC_ROLL_RATE": "10", "G2E_FAC_PITCH": "200", "G2E_FAC_PITCH_RATE": "10"}
+TILE_ONLY = {"G2E_FR_SHARE_SET": "rubble:0.0,boxes:0.0,snag:0.0,rough:0.0,ledge:0.0,slope:0.0,cutback:0.10"}
+RECIPE = {**A.RECIPE, **A.ADOPTED_EXTRA, **T.COURSE, **LEVEL, **TILE_ONLY, "G2E_LR_SCALE": "0.25", "G2E_LR_FLOOR": "0.0"}
+
+
+def log(msg):
+    line = f"[armwt {time.strftime('%I:%M %p')}] {msg}"
+    print(line, flush=True)
+    with open(LOG, "a") as f:
+        f.write(line + "\n")
+
+
+V5.log = log
+halt, load_state, save_state, clock_in = V5.halt, V5.load_state, V5.save_state, V5.clock_in
+
+
+def train_env() -> dict:
+    """The 20M's whole environment (what RP.launch hands train.py)."""
+    env = g2_profile.env_for_job({"kind": "final", "tag": TAG, "fresh": True, "levers": list(A.BASE6) + [A.FINAL_LEVER], "extra": RECIPE})
+    env.update(RECIPE)                                              # the recipe wins over the stage lever (its course shares and learning rate)
+    env["G2E_SEED"] = "42"
+    env["G2E_CHAIN_SEED"] = "42"                                    # a chained run ignores G2E_SEED
+    env.pop("G2E_PLATEAU_STOP", None)                               # never stops early (owner: reports only)
+    return {k: v for k, v in env.items() if v != ""}
+
+
+def report(key, policy, st):
+    f = f"{REPORT_DIR}/{key}.json"
+    if not os.path.exists(f):
+        r = T.score(policy, SCORE_EPISODES, jobs=SCORE_JOBS)
+        json.dump(r, open(f, "w"), indent=1)
+    r = json.load(open(f))
+    log("REPORT " + T.line(key, r))
+    st.setdefault("reported", [])
+    if key not in st["reported"]:
+        st["reported"].append(key)
+        save_state(st)
+    return r
+
+
+def run():
+    if os.path.exists(HALT):
+        raise SystemExit(f"{HALT} exists: {open(HALT).read().strip()}  (resolve it, then rm {HALT})")
+    os.makedirs(REPORT_DIR, exist_ok=True)
+    st = load_state()
+    log(f"BASELINE: ARMW on the tile course, claw at {T.ARM_LIFT_DEG} deg (simulator), {SCORE_EPISODES} calm walks")
+    report("armw", START_FROM, st)
+    if not os.path.exists(f"trained/{TAG}_ppo.zip") and not RP.training(TAG):
+        if os.path.exists(f"trained/{TAG}_console.log"):
+            halt(f"HALT: {TAG} stopped without finishing (trained/{TAG}_console.log): fix, move its files aside, rm {HALT}, restart")
+        log(f"START: 20M from ARMW ({START_FROM}) on the tile course, about {MINUTES} min, done about {clock_in(MINUTES)}")
+        RP.launch(TAG, train_env(), steps=STEPS, base=False, chain_from=START_FROM)
+    for step in CHECKPOINTS:
+        key = f"{step // 10**6}M"
+        if key in st.get("reported", []):
+            continue
+        ok, why = RP.wait_for_ckpt(TAG, step)
+        if not ok:
+            halt(f"HALT: {TAG} stopped before {key}: {why}")
+        report(key, RP.ckpt(TAG, step)[:-4], st)
+    ok, why = RP.wait_for_finish(TAG)
+    if not ok:
+        halt(f"HALT: {TAG} did not finish: {why}")
+    report("20M", f"trained/{TAG}_ppo", st)
+    log("ARMWT COMPLETE: reports in " + REPORT_DIR + " (nothing exported, promoted or deployed)")
+
+
+def status():
+    st = load_state()
+    print("  20M:", "done" if os.path.exists(f"trained/{TAG}_ppo.zip") else ("training" if RP.training(TAG) else "-"), "| reported:", st.get("reported", []))
+    if os.path.exists(HALT):
+        print("HALTED:", open(HALT).read().strip())
+
+
+if __name__ == "__main__":
+    cmd = sys.argv[1] if len(sys.argv) > 1 else "status"
+    {"run": run, "status": status, "env": lambda: print(json.dumps(train_env(), indent=1, sort_keys=True))}[cmd]()

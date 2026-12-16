@@ -538,6 +538,22 @@ ARM_PARTS = [
 ARM_LOWER_DZ = float(os.environ.get("G2E_ARM_LOWER_DZ", "0.009") or 0.0)
 ARM_PARTS = [(n, m, h, (x, y, z + (ARM_LOWER_DZ / 2 if n == "arm_link" else ARM_LOWER_DZ if n not in ("neck_bracket", "lift_servo") else 0.0)))
              for n, m, h, (x, y, z) in ARM_PARTS]
+# The claw's carrying height (2026-12-15, the tile policy: G2's learned walk carries the claw at lift 100, `i1 100`): G2E_ARM_LIFT_DEG swings every part below the lift servo (joint 1) about
+# the servo's axis (y, through its centre) as the real joint does: 0 = the walking pose above (the arm hanging, lift about 0 on G2), positive = forward and up (90 = the arm straight forward).
+# Each swung part is placed AND turned (ARM_PART_ORN, its orientation in the body frame), at spawn and in its weld. 0 = unchanged (every earlier policy).
+ARM_LIFT_DEG = float(os.environ.get("G2E_ARM_LIFT_DEG", "0") or 0.0)
+ARM_PART_ORN = {}
+if ARM_PARTS and ARM_LIFT_DEG:
+    _a = np.deg2rad(ARM_LIFT_DEG)
+    _piv = next(pos for n, _m, _h, pos in ARM_PARTS if n == "lift_servo")
+    _swung = []
+    for n, m, h, (x, y, z) in ARM_PARTS:
+        if n not in ("neck_bracket", "lift_servo"):
+            dx, dz = x - _piv[0], z - _piv[2]
+            x, z = _piv[0] + dx * np.cos(_a) - dz * np.sin(_a), _piv[2] + dx * np.sin(_a) + dz * np.cos(_a)
+            ARM_PART_ORN[n] = tuple(p.getQuaternionFromEuler([0.0, -_a, 0.0]))       # a turn about +y by -a carries "down" (-z) to "forward" (+x) for a = 90 deg
+        _swung.append((n, m, h, (x, y, z)))
+    ARM_PARTS = _swung
 # The claw's collision shape (2026-11-01): G2E_CLAW_REAL=1 swaps the two thin jaw bars for the claw's real outline from the user's photos (arm_shapes.py: 1.9 in wide, 0.6 in tall,
 # the round base and the pointed jaws, as the viewer draws them), each half a convex hull on the same body, mass and bottom edge. On in the arm builds (build_limits.json, 2026-11-01); the env's own default stays off so every other build is unchanged. ARM1 / ARM1X / ARM2 trained with the bars.
 CLAW_REAL = os.environ.get("G2E_CLAW_REAL", "0") == "1"
@@ -881,6 +897,17 @@ SURFACE_TRANSITION_PROB = _g2e("SURFACE_TRANSITION_PROB", SURFACE_TRANSITION_PRO
 SURFACE_TRANSITION_STEP_M = _g2e("SURFACE_TRANSITION_STEP_M", SURFACE_TRANSITION_STEP_M)
 RUG_SLIDE_PROB     = _g2e("RUG_SLIDE_PROB", RUG_SLIDE_PROB)
 RUG_SLIDE_FRICTION = _g2e("RUG_SLIDE_FRICTION", RUG_SLIDE_FRICTION)
+# The tile course (2026-12-15, the tile policy): TILE_FLOOR replaces every floor and hazard with square tiles, flat, 12 in on a side (pitch), grout joints 3/8 in wide and 1.5 mm deep;
+# the grid is shifted and turned at random each episode (G2 meets the joints at every angle). Tile grip is drawn per episode from TILE_MU_LO..TILE_MU_HI (an estimate: glazed tile grips
+# less than the 1.0 +- 0.3 of the hardwood floor). Off by default; TILE_VISUAL draws the tiles in renders (collision-only otherwise).
+TILE_FLOOR = _g2e("TILE_FLOOR", False)
+TILE_PITCH_M = _g2e("TILE_PITCH_M", 0.3048)
+TILE_GROUT_W_M = _g2e("TILE_GROUT_W_M", 0.009525)
+TILE_GROUT_D_M = _g2e("TILE_GROUT_D_M", 0.0015)
+TILE_MU_LO = _g2e("TILE_MU_LO", 0.5)
+TILE_MU_HI = _g2e("TILE_MU_HI", 0.85)
+TILE_HALF_SPAN_M = _g2e("TILE_HALF_SPAN_M", 1.6)          # tiles out to at least 1.8 m from the start (an episode covers under 0.5 m, a 12.5 s scoring walk about 1.3 m)
+TILE_VISUAL = _g2e("TILE_VISUAL", False)
 SNAG_OBSTACLE_PROB = _g2e("SNAG_OBSTACLE_PROB", SNAG_OBSTACLE_PROB)
 SNAG_OBSTACLE_N    = _g2e("SNAG_OBSTACLE_N", SNAG_OBSTACLE_N)
 SNAG_ROUND         = _g2e("SNAG_ROUND", True)       # 2026-10-31 (user: for all training, snags were broken): a snag is a round cord (a cylinder of the snag's height across the lane); 0 = the old square-edged bar
@@ -1208,6 +1235,8 @@ FAC_UPRIGHT = _g2e("FAC_UPRIGHT", FAC_UPRIGHT)
 FAC_STABILITY = _g2e("FAC_STABILITY", FAC_STABILITY)
 FAC_ROLL = _g2e("FAC_ROLL", 0.0)                        # ARM1S: penalty weight on roll^2 (rad), ramped with the other penalties; 0 = off
 FAC_ROLL_RATE = _g2e("FAC_ROLL_RATE", 0.0)                # ARM1S: penalty weight on roll rate^2 (rad/s); 0 = off
+FAC_PITCH = _g2e("FAC_PITCH", 0.0)                      # the tile policy (2026-12-15, a level body): the same on pitch^2 (rad), front-to-back rocking; 0 = off
+FAC_PITCH_RATE = _g2e("FAC_PITCH_RATE", 0.0)            # ... and on pitch rate^2 (rad/s); 0 = off
 IMITATION_SHARPNESS = _g2e("IMITATION_SHARPNESS", IMITATION_SHARPNESS)   # ARM1S: stricter match to the base walk (default 2.0)
 HEIGHT_FLOOR = _g2e("HEIGHT_FLOOR", 0.0)
 FAC_SLIP = _g2e("FAC_SLIP", FAC_SLIP)                  # carpet probes (2026-10-20): scrubbing paws drag the body on a grippy carpet
@@ -2270,6 +2299,8 @@ class OpenCatGymEnv(gym.Env):
         upright_penalty = FAC_UPRIGHT * _load_stab * tilt ** 2
         if FAC_ROLL > 0 or FAC_ROLL_RATE > 0:     # the sway itself: roll angle and roll rate, on top of the max-tilt term
             upright_penalty += FAC_ROLL * float(state_ang_euler[0]) ** 2 + FAC_ROLL_RATE * float(state_vel_clip[0]) ** 2
+        if FAC_PITCH > 0 or FAC_PITCH_RATE > 0:   # front-to-back rocking, the same way (state_ang_euler / state_vel_clip index 1 = pitch)
+            upright_penalty += FAC_PITCH * float(state_ang_euler[1]) ** 2 + FAC_PITCH_RATE * float(state_vel_clip[1]) ** 2
         residual_cost = FAC_RESIDUAL_COST * _posture_k * float(np.mean(np.asarray(action) ** 2)) if RESIDUAL_MODE else 0.0
         if RESIDUAL_MODE and FAC_RESID_CALM_BONUS > 0:
             calm_factor = max(0.0, 1.0 - tilt / IMITATION_TILT_FADE)
@@ -2775,6 +2806,25 @@ class OpenCatGymEnv(gym.Env):
         if t:
             p.applyExternalTorque(self.robot_id, -1, [0.0, 0.0, t], p.LINK_FRAME)
 
+    def _build_tiles(self):
+        """The tile course (TILE_FLOOR): square tiles TILE_PITCH_M apart, flat, their tops at z = 0, the joints between them TILE_GROUT_W_M wide; the grout is a plane
+        TILE_GROUT_D_M below (self._grout_id), seen through the joints. The grid is shifted and turned at random each episode. Each tile is its own static body (one shape:
+        pybullet keeps at most 16 shapes in one body), all in self._tile_ids and counted as floor everywhere. Returns the first tile (the episode's ground body)."""
+        self._grout_id = p.loadURDF("plane.urdf", [0, 0, -TILE_GROUT_D_M])
+        half, th = (TILE_PITCH_M - TILE_GROUT_W_M) / 2.0, 0.004
+        n = int(np.ceil(TILE_HALF_SPAN_M / TILE_PITCH_M))
+        cells = [(i * TILE_PITCH_M, j * TILE_PITCH_M) for i in range(-n, n + 1) for j in range(-n, n + 1)]
+        off = np.random.uniform(0.0, TILE_PITCH_M, 2)
+        self._tile_yaw = float(np.random.uniform(0.0, np.pi / 2))
+        q = p.getQuaternionFromEuler([0.0, 0.0, self._tile_yaw])
+        c, s_ = np.cos(self._tile_yaw), np.sin(self._tile_yaw)
+        pos = [[float(off[0] + c * x - s_ * y), float(off[1] + s_ * x + c * y), -th] for x, y in cells]
+        cs = p.createCollisionShape(p.GEOM_BOX, halfExtents=[half, half, th])
+        vs = p.createVisualShape(p.GEOM_BOX, halfExtents=[half, half, th], rgbaColor=[0.90, 0.88, 0.82, 1.0]) if TILE_VISUAL else -1
+        ids = p.createMultiBody(0, cs, vs, baseOrientation=q, batchPositions=pos)
+        self._tile_ids = set(ids if isinstance(ids, (list, tuple)) else [ids])
+        return min(self._tile_ids)
+
     @staticmethod
     def _payload_body(mass, half, pos, orn=None, collide_with=None, verts=None):
         """A welded payload body. "box": real inertia from a non-colliding box; "legacy":
@@ -2854,6 +2904,12 @@ class OpenCatGymEnv(gym.Env):
             self._frontier_plan()
             self._d_terrain = self._d_ledge = self._d_slope = 0.0
             self._d_fault = float(self._fz.get("cutback", 0.0))
+        if TILE_FLOOR:                            # the tile course: no frontier hazard is placed (only the servo cutback, which is not a floor, stays as the plan drew it)
+            _cb = (self._fz or {}).get("cutback")
+            self._fz = {"cutback": _cb} if _cb is not None else {}
+            if _cb is None or (self._fr_focus is not None and self._fr_focus[0] != "cutback"):
+                self._fr_role, self._fr_focus = "anchor", None
+            self._d_terrain = self._d_ledge = self._d_slope = 0.0
         self._x_scale = 1.0
         if HAZARD_EP_LEN > 0:                     # a hazard-focus episode runs longer, over a proportionally longer stretch of obstacles
             _hz = (self._fr_focus is not None and self._fr_focus[0] != "cutback") if self._fz is not None else (self._focus in ("terrain", "ledge", "slope"))
@@ -2865,6 +2921,7 @@ class OpenCatGymEnv(gym.Env):
         self._begin_long_run()
         p.resetSimulation()
         self._hf_info = None
+        self._grout_id, self._tile_ids = None, set()
         # Disable rendering during loading.
         p.configureDebugVisualizer(p.COV_ENABLE_RENDERING,0)
         p.setGravity(0,0,-9.81)
@@ -2873,7 +2930,7 @@ class OpenCatGymEnv(gym.Env):
         # CLIFF_PROB > 0 alone triggers it -- decoupled from the CLIFF obs flag so
         # a blind policy can be run on a drop-off course (Phase E-4c), the edge
         # scan read externally via env._cliff_scan(). CLIFF_PROB defaults 0 -> inert.
-        self._cliff_this_ep = bool(CLIFF_PROB > 0 and self._dr > 0 and np.random.rand() < CLIFF_PROB)
+        self._cliff_this_ep = bool(CLIFF_PROB > 0 and self._dr > 0 and not TILE_FLOOR and np.random.rand() < CLIFF_PROB)
         # Slope: tilt the ground plane a few degrees, random roll & pitch (coverage loop).
         self._slope_rp = (0.0, 0.0)
         self._slope_targeted = False
@@ -2936,7 +2993,9 @@ class OpenCatGymEnv(gym.Env):
         # Both heightfield branches below now apply self._slope_rp (already
         # computed above, fixed or random) to the whole field's orientation
         # instead of discarding it, so this restriction is gone.
-        _carpet = (CARPET > 0 and self._dr > 0 and not self._slope_targeted
+        if TILE_FLOOR:                            # the tiles are perfectly flat
+            self._slope_rp, self._slope_targeted = (0.0, 0.0), False
+        _carpet = (CARPET > 0 and self._dr > 0 and not self._slope_targeted and not TILE_FLOOR
                    and np.random.rand() < CARPET_PROB)
         _tf = None                     # CATEGORY_FORCE on "terrain": which terrain generators run (at least one), drawn up front; None = each draws its own chance below
         if self._fz is not None:                  # FRONTIER: the plan decided
@@ -2972,13 +3031,15 @@ class OpenCatGymEnv(gym.Env):
         # surface choice like everything else here. See B17 in behavior-ideas.md.
         _surface_transition = (not _carpet and not _rough and self._d_ledge > 0
                                and np.random.rand() < SURFACE_TRANSITION_PROB)
-        _carpet_floor = (not _carpet and not _rough and not _surface_transition
+        _carpet_floor = (not _carpet and not _rough and not _surface_transition and not TILE_FLOOR
                          and CARPET_SOFT > 0 and self._dr > 0
                          and SLOPE_FIXED_RP is None and np.random.rand() < CARPET_PROB)
-        _slide_rug_floor = (not _carpet and not _rough and not _surface_transition and not _carpet_floor
+        _slide_rug_floor = (not _carpet and not _rough and not _surface_transition and not _carpet_floor and not TILE_FLOOR
                             and RUG_SLIDE_PROB > 0 and self._dr > 0
                             and SLOPE_FIXED_RP is None and np.random.rand() < RUG_SLIDE_PROB)
-        if _carpet:
+        if TILE_FLOOR:
+            plane_id = self._build_tiles()
+        elif _carpet:
             _n = 190                                  # fine grid -> foot-scale bumps
             _raw = np.random.uniform(-1, 1, (_n, _n))
             # multi-octave, weighted toward the MEDIUM and FINE bands so the whole
@@ -3069,6 +3130,10 @@ class OpenCatGymEnv(gym.Env):
                 GROUND_FRICTION + np.random.uniform(-RANDOM_FRICTION, RANDOM_FRICTION) * self._dr))
         elif GROUND_FRICTION != 1.0:
             p.changeDynamics(plane_id, -1, lateralFriction=GROUND_FRICTION)
+        if TILE_FLOOR:                            # tile and grout grip alike, drawn per episode (replaces the hardwood draw above)
+            self._tile_mu = float(np.random.uniform(TILE_MU_LO, TILE_MU_HI))
+            for _gid in (*self._tile_ids, self._grout_id):
+                p.changeDynamics(_gid, -1, lateralFriction=self._tile_mu)
         if _carpet_floor:
             # Flat, compliant, carpet-typical friction -- overrides the generic
             # RANDOM_FRICTION draw just above for this episode. Compliance
@@ -3086,14 +3151,14 @@ class OpenCatGymEnv(gym.Env):
             # bumpy CARPET heightfield or the high-friction flat carpet floor above.
             p.changeDynamics(plane_id, -1,
                 lateralFriction=float(RUG_SLIDE_FRICTION * self._dr + 1.0 * (1 - self._dr)))
-        if DEFORM_GROUND > 0 and self._dr > 0:
+        if DEFORM_GROUND > 0 and self._dr > 0 and not TILE_FLOOR:
             k = DEFORM_GROUND * self._dr
             p.changeDynamics(plane_id, -1,
                              contactStiffness=float(np.random.uniform(3e4, 1e5) * (1 - 0.7 * k) + 1e5 * (1 - k)),
                              contactDamping=float(np.random.uniform(500, 3000) * (1 + k)),
                              restitution=float(np.random.uniform(0.0, 0.15 * k)))
         self._pad_on, self._pad = False, None
-        if (CARPET_PAD_K > 0 and not _carpet and not _rough and not _surface_transition and not self._cliff_this_ep
+        if (CARPET_PAD_K > 0 and not TILE_FLOOR and not _carpet and not _rough and not _surface_transition and not self._cliff_this_ep
                 and np.random.rand() < CARPET_PAD_PROB):
             _pq = p.getQuaternionFromEuler([self._slope_rp[0], self._slope_rp[1], 0])
             _draw = lambda lo, hi: float(np.random.uniform(lo, hi)) if hi > lo else float(lo)          # noqa: E731
@@ -3125,7 +3190,7 @@ class OpenCatGymEnv(gym.Env):
                 self._carpet_speed = float(np.random.uniform(1.0 - CARPET_SPEED_DROP, 1.0))
                 if self._cmd_fwd > 0.02:
                     self._cmd_fwd *= self._carpet_speed
-        if SLIP_PATCH > 0 and self._dr > 0 and np.random.rand() < SLIP_PATCH:
+        if SLIP_PATCH > 0 and self._dr > 0 and not TILE_FLOOR and np.random.rand() < SLIP_PATCH:
             sx, sy = np.random.uniform(0.10, 0.45), np.random.uniform(-0.15, 0.15)
             patch = p.createMultiBody(
                 0, p.createCollisionShape(p.GEOM_BOX, halfExtents=[0.06, 0.09, 0.005]),
@@ -3260,8 +3325,13 @@ class OpenCatGymEnv(gym.Env):
                     if CLAW_REAL and _name in ("jaw_left", "jaw_right"):
                         import arm_shapes
                         _hull = arm_shapes.jaw_hull(_name.split("_")[1])
-                    _b = self._payload_body(_m * ms, _half, *_spawn(aoff), collide_with=self.robot_id, verts=_hull)
-                    _ac = p.createConstraint(self.robot_id, -1, _b, -1, p.JOINT_FIXED, [0, 0, 0], aoff, [0, 0, 0])
+                    _po = ARM_PART_ORN.get(_name)            # the claw raised (ARM_LIFT_DEG): the part is turned as well as moved
+                    _sp, _so = _spawn(aoff)
+                    if _po is not None:
+                        _so = list(p.multiplyTransforms([0, 0, 0], _so or [0, 0, 0, 1], [0, 0, 0], _po)[1])
+                    _b = self._payload_body(_m * ms, _half, _sp, _so, collide_with=self.robot_id, verts=_hull)
+                    _ac = p.createConstraint(self.robot_id, -1, _b, -1, p.JOINT_FIXED, [0, 0, 0], aoff, [0, 0, 0],
+                                             **({"parentFrameOrientation": list(_po)} if _po is not None else {}))
                     p.changeConstraint(_ac, maxForce=PAYLOAD_WELD_FORCE)
                     for _o in self._arm_ids:   # the parts touch each other; only the floor and obstacles count
                         p.setCollisionFilterPair(_b, _o, -1, -1, 0)
@@ -3488,7 +3558,7 @@ class OpenCatGymEnv(gym.Env):
     def _index_hazards(self):
         """V5 (crossing bonus, hazard-aware relaxation): the solid objects in G2's way this episode, from the physics bodies (the same rule as exposure_probe.py: at least
         2 mm tall, not behind the start), their far edges for the crossing bonus, and the ledge. Bookkeeping only: nothing here changes the physics."""
-        skip = {self.robot_id, getattr(self, "_plane_id", -999), self._ledge_id, *self._welded_ids()}
+        skip = {self.robot_id, getattr(self, "_plane_id", -999), getattr(self, "_grout_id", None) or -999, *getattr(self, "_tile_ids", ()), self._ledge_id, *self._welded_ids()}
         self._obj_ids, self._obj_far = set(), []
         for _i in range(p.getNumBodies()):
             bid = p.getBodyUniqueId(_i)
@@ -3653,7 +3723,7 @@ class OpenCatGymEnv(gym.Env):
                         shapes.append({"type": int(sd[2]), "dims": [float(x) for x in sd[3]], "file": (sd[4].decode() if isinstance(sd[4], bytes) else str(sd[4])),
                                        "lpos": [float(x) for x in sd[5]], "lorn": [float(x) for x in sd[6]]})
                 bodies.append({"id": int(bid), "mass": float(mass), "pos": list(pos), "orn": list(orn), "shapes": shapes,
-                               "ground": bid == getattr(self, "_plane_id", None), "part": getattr(self, "_part_names", {}).get(bid)})
+                               "ground": bid == getattr(self, "_plane_id", None) or bid in getattr(self, "_tile_ids", ()) or bid == getattr(self, "_grout_id", None), "part": getattr(self, "_part_names", {}).get(bid)})
             frames = f"frames_{os.getpid()}_{self._live_ep}.jsonl"
             scene = {"tag": self._live_tag, "ep": f"{os.getpid()}_{self._live_ep}", "frames": frames, "t": time.time(), "role": getattr(self, "_fr_role", None),
                      "hazards": {k: round(float(v), 4) for k, v in (self._fz or {}).items()}, "slope_deg": [round(float(np.degrees(x)), 2) for x in self._slope_rp],
@@ -3705,7 +3775,7 @@ class OpenCatGymEnv(gym.Env):
         negligible even over a 20M run -- so it always runs. Scattered obstacles
         get a warmer tone than the ground so they read as obstacles in a replay."""
         skip = {self.robot_id, *self._welded_ids()}
-        ground = {getattr(self, "_plane_id", -999)}
+        ground = {getattr(self, "_plane_id", -999), getattr(self, "_grout_id", None) or -999, *getattr(self, "_tile_ids", ())}
         for _i in range(p.getNumBodies()):
             bid = p.getBodyUniqueId(_i)
             if bid in skip:
