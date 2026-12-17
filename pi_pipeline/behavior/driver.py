@@ -562,10 +562,10 @@ class BehaviorDriver:
         if self._roam_began_at is not None:
             elapsed = now - self._roam_began_at
             i = s.milestone_due(elapsed)
-            if i is not None and (good_moment or elapsed - s.milestone_time(i) >= s.milestone_wait_s(i)):
+            if i is not None and (i == len(s.milestones) - 1 or s.share_ok(elapsed)) and (good_moment or elapsed - s.milestone_time(i) >= s.milestone_wait_s(i)):
                 s.began(now)
                 return s.milestone_taken(i)
-        if good_moment and s.ready(now):
+        if good_moment and s.ready(now) and (self._roam_began_at is None or s.share_ok(now - self._roam_began_at)):
             s.began(now)
             return "after_bow"
         return None

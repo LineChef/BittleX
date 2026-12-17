@@ -70,17 +70,30 @@ class Survey:
 
     # Four scheduled pictures per roam (owner, 2026-10-18): at 25, 50, 75 and 99 percent of the roam, whatever the cooldown and the gate say.
     MILESTONES = (0.25, 0.50, 0.75, 0.99)
+    # Owner, 2026-12-17: a 5-minute roam spent most of its time in survey stops (6 stops of 30 to 40 s, about a fifth of it walking). So the scheduled pictures scale with the roam, one per
+    # `MILESTONE_EVERY_S` seconds (at most four, at least one: 300 s gets three, 400 s or more the usual four), and every stop but the last picture waits until the stops so far have taken no more
+    # than `MAX_SHARE` of the roam time gone by (a stop is counted at its planned length, `shot_lead_s`).
+    MILESTONE_EVERY_S = 100.0
+    MAX_SHARE = 1.0 / 3.0
+    milestones: tuple = MILESTONES
+    spent_s: float = 0.0
     MILESTONE_WAIT_S = 15.0       # a milestone waits this long for a good moment (a finished wall turn, the end of a leg) before he stops where he is
     roam_s: float = 0.0
     _taken: set = frozenset()
 
     def set_roam(self, roam_s: float) -> None:
         """Arm the milestone pictures for a roam of `roam_s` seconds (0 = no cap: no milestones)."""
-        self.roam_s, self._taken = float(roam_s or 0.0), set()
+        self.roam_s, self._taken, self.spent_s = float(roam_s or 0.0), set(), 0.0
+        n = max(1, min(len(self.MILESTONES), int(self.roam_s // self.MILESTONE_EVERY_S))) if self.roam_s > 0 else len(self.MILESTONES)
+        self.milestones = self.MILESTONES if n == len(self.MILESTONES) else tuple(min(0.99, (k + 1) / n) for k in range(n))
+
+    def share_ok(self, elapsed: float) -> bool:
+        """True when the stops so far have taken no more than `MAX_SHARE` of the `elapsed` roam seconds (the last scheduled picture ignores this)."""
+        return self.spent_s <= self.MAX_SHARE * max(0.0, elapsed)
 
     def milestone_time(self, i: int) -> float:
         """Seconds into the roam at which milestone `i` should be STARTED: the survey takes `shot_lead_s` to reach its picture, and the picture is due at the milestone."""
-        return self.MILESTONES[i] * self.roam_s - self.shot_lead_s
+        return self.milestones[i] * self.roam_s - self.shot_lead_s
 
     @property
     def shot_lead_s(self) -> float:
@@ -89,18 +102,18 @@ class Survey:
     def milestone_due(self, elapsed: float) -> int | None:
         if self.roam_s <= 0:
             return None
-        for i in range(len(self.MILESTONES)):
-            if i not in self._taken and elapsed >= self.milestone_time(i):
-                return i
-        return None
+        due = [i for i in range(len(self.milestones)) if i not in self._taken and elapsed >= self.milestone_time(i)]
+        if not due:
+            return None
+        return due[-1] if due[-1] == len(self.milestones) - 1 else due[0]          # the last picture first when it is due, so a held-back earlier one cannot block it
 
     def milestone_wait_s(self, i: int) -> float:
         """How long milestone `i` may wait for a good moment: `MILESTONE_WAIT_S`, less when the roam is about to end (the 99 percent picture must not run past the end)."""
-        return max(0.0, min(self.MILESTONE_WAIT_S, (1.0 - self.MILESTONES[i]) * self.roam_s - self.shot_lead_s - 2.0))
+        return max(0.0, min(self.MILESTONE_WAIT_S, (1.0 - self.milestones[i]) * self.roam_s - self.shot_lead_s - 2.0))
 
     def milestone_taken(self, i: int) -> str:
-        self._taken.add(i)
-        return f"after_bow_m{int(round(self.MILESTONES[i] * 100))}"
+        self._taken.update(range(i + 1))              # the earlier ones the share cap held back are dropped when a later one is taken
+        return f"after_bow_m{int(round(self.milestones[i] * 100))}"
 
     def idle_s(self, now: float | None = None) -> float:
         """Seconds since the last survey stop began (a session's first survey counts from `cooldown_s - first_delay_s` ago, so it can come early in a roam)."""
@@ -109,6 +122,7 @@ class Survey:
 
     def began(self, now: float | None = None) -> None:
         self._last = self._clock() if now is None else now
+        self.spent_s += self.shot_lead_s
 
 
 def _turn_s(cfg: SurveyConfig, deg: float, right: bool) -> float:

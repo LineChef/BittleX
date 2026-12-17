@@ -441,7 +441,7 @@ def test_four_milestone_pictures_are_scheduled_at_25_50_75_and_99_percent_of_the
     """Owner, 2026-10-18: one survey picture at 25, 50, 75 and 99 percent of the exploration, so there are always four."""
     from pi_pipeline.explore_session import apply_roam_limits
     d, c = mk()
-    apply_roam_limits(d, 200.0)                                     # as the session does: the roam lasts as long as --roam-s says (this also arms the milestones)
+    apply_roam_limits(d, 400.0)                                     # as the session does: the roam lasts as long as --roam-s says (this also arms the milestones)
     d.survey.cfg.cooldown_s = 1e9                                   # the usual cooldown must not matter for them
     d.tick(DriverInputs(arm_explore=True, frame=[]))
     walking(d)
@@ -450,9 +450,9 @@ def test_four_milestone_pictures_are_scheduled_at_25_50_75_and_99_percent_of_the
     lead = d.survey.shot_lead_s
     kinds = []
     for n, (pct, kind) in enumerate(((0.25, "after_bow_m25"), (0.50, "after_bow_m50"), (0.75, "after_bow_m75"), (0.99, "after_bow_m99"))):
-        c.t = t0 + pct * 200.0 - lead - 1.0
+        c.t = t0 + pct * 400.0 - lead - 1.0
         assert not [e for e in d.tick(DriverInputs(frame=[])).effects if e.kind is EffectKind.SKILL]      # not yet due
-        c.t = t0 + pct * 200.0 - lead + 0.1
+        c.t = t0 + pct * 400.0 - lead + 0.1
         out = d.tick(DriverInputs(frame=[])).effects                                                      # due, but no good moment yet: it waits (the last one cannot: the roam is ending)
         if n < 3:
             assert not [e for e in out if e.kind is EffectKind.SKILL]
@@ -464,7 +464,7 @@ def test_four_milestone_pictures_are_scheduled_at_25_50_75_and_99_percent_of_the
             c.adv(0.25)
             shots += [e.payload for e in d.tick(DriverInputs(frame=[])).effects if e.kind is EffectKind.CAPTURE]
         kinds += [p[1] for p in shots]
-        c.t = t0 + 200.0 * pct + 35.0
+        c.t = t0 + 400.0 * pct + 35.0
     assert kinds == ["after_bow_m25", "after_bow_m50", "after_bow_m75", "after_bow_m99"]
 
 
@@ -473,14 +473,46 @@ def test_a_milestone_takes_a_good_moment_at_once_and_no_milestones_without_a_roa
     d.survey.set_roam(0.0)
     assert d.survey.milestone_due(10_000.0) is None
     from pi_pipeline.explore_session import apply_roam_limits
-    apply_roam_limits(d, 100.0)
+    apply_roam_limits(d, 400.0)
     d.survey.cfg.cooldown_s = 1e9
     walking(d)
     d.tick(DriverInputs(arm_explore=True, frame=[]))
-    c.t = d._roam_began_at + 100 * 0.25 - d.survey.shot_lead_s + 0.5
+    c.t = d._roam_began_at + 400 * 0.25 - d.survey.shot_lead_s + 0.5
     leg_done(d)                                                      # a leg just ended and milestone 1 is due: start now, no waiting
     t = d.tick(DriverInputs(frame=[]))
     assert [e.payload for e in t.effects if e.kind is EffectKind.SKILL] == ["ksit"]
+
+
+def test_the_scheduled_pictures_scale_with_the_roam_one_per_100_seconds_and_the_last_is_at_99_percent():
+    """Owner, 2026-12-17: a 5-minute roam got four stops and walked about a fifth of the time."""
+    from pi_pipeline.behavior.survey import Survey
+    s = Survey()
+    for roam, want in ((400.0, (0.25, 0.5, 0.75, 0.99)), (900.0, (0.25, 0.5, 0.75, 0.99)), (300.0, (1 / 3, 2 / 3, 0.99)), (200.0, (0.5, 0.99)), (100.0, (0.99,)), (30.0, (0.99,))):
+        s.set_roam(roam)
+        assert s.milestones == want, roam
+
+
+def test_a_stop_waits_until_the_stops_so_far_took_no_more_than_a_third_of_the_roam_time_but_the_last_picture_does_not():
+    from pi_pipeline.behavior.survey import Survey
+    s = Survey()
+    s.set_roam(300.0)
+    assert s.share_ok(1.0)                                   # nothing spent yet
+    s.began(0.0)
+    lead = s.shot_lead_s
+    assert not s.share_ok(lead * 3 - 1.0) and s.share_ok(lead * 3 + 0.1)
+    d, c = mk()
+    from pi_pipeline.explore_session import apply_roam_limits
+    apply_roam_limits(d, 300.0)
+    d.survey.cfg.cooldown_s = 0.0
+    d.survey.began(0.0)                                      # one stop already counted
+    d.tick(DriverInputs(arm_explore=True, frame=[]))
+    walking(d)
+    d.tick(DriverInputs(frame=[]))
+    t0 = d._roam_began_at
+    assert d._survey_shot(t0 + 5.0, good_moment=True) is None            # too soon after a stop that long
+    assert d._survey_shot(t0 + d.survey.shot_lead_s * 3 + 1.0, good_moment=True) == "after_bow"
+    d.survey.spent_s = 1e6
+    assert d._survey_shot(t0 + 299.0 * 0.99, good_moment=True) == "after_bow_m99"      # the last scheduled picture ignores the cap
 
 
 def test_the_sharper_of_three_frames_is_kept_and_milestone_pictures_are_never_dropped_as_duplicates(tmp_path):
