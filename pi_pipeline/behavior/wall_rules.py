@@ -39,6 +39,8 @@ LOG_PATH = "~/.local/share/g2/wall_turns.jsonl"
 THREE_POINT_BACK_DEG = 90.0
 THREE_POINT_BACK_MAX_S = 8.0
 THREE_POINT_BACK_TIMED_S = 4.0
+THREE_POINT_STOP_TOKEN = "kbalance"   # the walker's 3-point turn first stops the running gait into the stand ...
+THREE_POINT_STOP_S = 1.0              # ... and waits this long before the turning back-up (run 5, Dec 17: the back gait sent into a running turn, while the board ran its own `up`, tipped him over)
 
 
 def three_point_on() -> bool:

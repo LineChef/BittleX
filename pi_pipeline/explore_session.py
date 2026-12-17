@@ -471,7 +471,9 @@ def _run_session(args, shared: SharedParts | None = None) -> str:
             from .personality import body
             body.note_fall()
             log.warning("G2 fell: stopping the roam (it goes on only if the self-righting rolls him back onto his belly)")
-            fall_at["t"] = time.monotonic()
+            if fall_at["t"] is None:
+                fall_at["t"] = time.monotonic()               # the FIRST fall of this episode: a second reading while he is still down (run 5, Dec 17: 3 s later) moved it past the self-righting's start, so the
+                                                              # righting was not matched to the fall and the session ended although he rolled back (owner: a righted fall goes on with the roam)
             if fall_at["token"] is None:
                 fall_at["token"] = rt.driver.estop.freeze_token
             fell.set()

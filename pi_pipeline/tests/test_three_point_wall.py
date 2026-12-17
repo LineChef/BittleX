@@ -44,23 +44,50 @@ def test_the_switch_brings_the_turn_in_place_back(monkeypatch):
     assert not any(isinstance(x, ThreePointTurn) for x in payloads(t, EffectKind.TURN))
 
 
-def test_the_walker_backs_up_turning_until_90_degrees_then_turns_forward(monkeypatch):
+def test_the_walker_stops_first_then_backs_up_turning_until_90_degrees_then_turns_forward(monkeypatch):
+    monkeypatch.setattr(wall_rules, "THREE_POINT_STOP_S", 0.2)
     lk = FakeLink()
     w = WalkerSink(lk, turn_threshold=0.15)
     yaw = [0.0]
     w.yaw_fn = lambda: yaw[0]
     w.three_point(math.radians(45))
-    assert lk.sent[-1] == "kbkL" and w.turning()
-    for k in range(40):
+    assert lk.sent[-1] == "kbalance" and w.turning()          # the running gait is stopped into the stand first
+    deadline = time.time() + 3.0
+    while "kbkL" not in lk.sent and time.time() < deadline:
+        time.sleep(0.02)
+    while "kwkR" not in lk.sent and time.time() < deadline:
         time.sleep(0.03)
         yaw[0] = min(100.0, yaw[0] + 4.0)                     # turning right while backing up
-        if "kwkR" in lk.sent:
-            break
-    deadline = time.time() + 2.0
-    while "kwkR" not in lk.sent and time.time() < deadline:
-        time.sleep(0.02)
-    assert lk.sent.index("kbkL") < lk.sent.index("kwkR")       # then the forward arc turn toward the same side
+    assert lk.sent.index("kbalance") < lk.sent.index("kbkL") < lk.sent.index("kwkR")
     assert w.last_back_turn_deg is not None and w.last_back_turn_deg >= 80.0
+
+
+def test_a_fall_during_the_3_point_turn_ends_it_and_sends_nothing_more(monkeypatch):
+    monkeypatch.setattr(wall_rules, "THREE_POINT_STOP_S", 0.1)
+    lk = FakeLink()
+    lk.fall_latched_at = None
+    w = WalkerSink(lk, turn_threshold=0.15)
+    w.yaw_fn = lambda: 0.0
+    w.three_point(math.radians(45))
+    deadline = time.time() + 2.0
+    while "kbkL" not in lk.sent and time.time() < deadline:
+        time.sleep(0.02)
+    lk.fall_latched_at = 123.0                                # he fell during the back half
+    time.sleep(0.4)
+    assert "kwkR" not in lk.sent and not w.turning()
+    lk2 = FakeLink()
+    lk2.fall_latched_at = 5.0
+    w2 = WalkerSink(lk2, turn_threshold=0.15)
+    w2.three_point(math.radians(45))
+    assert lk2.sent == []                                     # already down: nothing at all
+
+
+def test_a_second_fall_reading_keeps_the_first_falls_time():
+    """Run 5, Dec 17: a second reading 3 s later moved the fall time past the self-righting's start, so the righting was not matched and the roam ended."""
+    import inspect
+    from pi_pipeline import explore_session
+    src = inspect.getsource(explore_session)
+    assert 'if fall_at["t"] is None:\n                fall_at["t"] = time.monotonic()' in src
 
 
 def test_the_chase_answers_a_wall_with_the_3_point_turn_and_its_back_half_ends_on_the_gyro():
