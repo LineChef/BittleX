@@ -56,3 +56,19 @@ Behaviour:
 Candidate embedders: besides `dinov2_small.onnx` (the Pi's), the Mac also holds `dinov2_base.onnx` (SigLIP and CLIP were tried, scored lower on the picture library and were deleted; their presets stay in the code and need the file put back; provenance and preprocessing in `docs/vision/downloaded-models.md`). They work through the same selection (`G2_EMBEDDER=onnx:<file>` or the gallery's recorded key) and the Mac service serves them by file name from `G2_MODELS_DIR`; none is deployed to the Pi.
 
 Constraints: the service is open to the local network with no sign-in and answers only embedding requests; it makes no outside calls. Run it only on a trusted home network. Verification: `pi_pipeline/tests/test_mac_embedder.py` runs the real service on localhost (parity, fallbacks, log, default off).
+Speech recognition on the Mac
+-----------------------------
+
+The wake word and the speech-to-text recogniser can run on the Mac's Vosk instead of the Pi's. Only the recogniser moves: the wake phrases, the look-alike words, the confidence floors, the stop-word rules, the command grammar and the endpointing stay on the Pi in one copy. The Mac answers Vosk's own JSON for each 0.25 s block of audio.
+
+Prerequisites: the embedding service steps above (the same service and port), and the Mac's checkout on the same commit as the Pi for `pi_pipeline/voice`.
+
+1. Time it from the Pi: `g2macembed speechbench`. It prints the time to recognise one audio block on the Pi itself and through the Mac (median and slowest one in twenty). A median well under 250 ms keeps up with the microphone.
+2. It is on whenever `G2_POSE2PAW=1` and `G2_MAC_EMBED` are set; `G2_MAC_SPEECH=0` in the Pi's environment turns speech off alone. Restart the voice service after a change.
+
+Behaviour:
+- With the Mac answering at start-up, the Pi's Vosk model is not loaded. If it is not answering then, the model loads as before.
+- A block that fails or runs past `G2_MAC_SPEECH_BUDGET_S` makes the Pi load its model (a few seconds), replay the last seconds of the current utterance and carry on locally. The Mac is skipped for `G2_MAC_SPEECH_COOLDOWN_S`.
+- The command-grammar recogniser keeps its audio and sends it to the Mac in one go when the utterance ends.
+- `python -m pi_pipeline.perf_log summary` shows per-block round trips (`stt_block`) and each switch to the Pi (`stt`, with why).
+

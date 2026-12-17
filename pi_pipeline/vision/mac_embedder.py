@@ -78,24 +78,24 @@ def commits_match(a: str, b: str) -> bool:
     return bool(a) and bool(b) and (a.startswith(b) or b.startswith(a))
 
 
-def vision_tree(commit: str, root: Path | None = None) -> str:
-    """The git tree id of pi_pipeline/vision at `commit` ('' when git or the commit is not here)."""
+def vision_tree(commit: str, root: Path | None = None, subtree: str = "pi_pipeline/vision") -> str:
+    """The git tree id of `subtree` (default pi_pipeline/vision; the speech service passes pi_pipeline/voice) at `commit` ('' when git or the commit is not here)."""
     if not (commit or "").strip():
         return ""
-    return git_out(root or Path(__file__).resolve().parent.parent.parent, "rev-parse", f"{commit.strip()}:pi_pipeline/vision")
+    return git_out(root or Path(__file__).resolve().parent.parent.parent, "rev-parse", f"{commit.strip()}:{subtree}")
 
 
-def vision_dirty(root: Path | None = None) -> bool:
-    """True when pi_pipeline/vision has uncommitted changes in this checkout: the Mac would run files its HEAD does not describe, so the service refuses (the Pi embeds the picture itself)."""
-    return bool(git_out(root or Path(__file__).resolve().parent.parent.parent, "status", "--porcelain", "--", "pi_pipeline/vision"))
+def vision_dirty(root: Path | None = None, subtree: str = "pi_pipeline/vision") -> bool:
+    """True when `subtree` (default pi_pipeline/vision) has uncommitted changes in this checkout: the Mac would run files its HEAD does not describe, so the service refuses (the Pi does the work itself)."""
+    return bool(git_out(root or Path(__file__).resolve().parent.parent.parent, "status", "--porcelain", "--", subtree))
 
 
-def same_code(ours: str, theirs: str) -> bool:
+def same_code(ours: str, theirs: str, subtree: str = "pi_pipeline/vision") -> bool:
     """The Mac may answer when the caller's commit is ours, or differs only outside pi_pipeline/vision (a docs-only or other-module commit leaves the embedders unchanged, so the deploy rules
     do not ship it and the Pi's commit lags HEAD). Anything that changes the embedders makes the trees differ and the Mac refuses."""
     if commits_match(ours, theirs):
         return True
-    a, b = vision_tree(ours), vision_tree(theirs)
+    a, b = vision_tree(ours, subtree=subtree), vision_tree(theirs, subtree=subtree)
     return bool(a) and a == b
 
 

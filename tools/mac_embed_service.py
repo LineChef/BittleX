@@ -10,10 +10,12 @@ the Mac's models dir gets 404. GET /health answers the checkout's commit. Nothin
 from __future__ import annotations
 
 import argparse
+import json
 import os
 import sys
 import threading
 import time
+import uuid
 from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
 from pathlib import Path
 from urllib.parse import parse_qs, urlparse
@@ -27,6 +29,41 @@ from pi_pipeline.vision.embedder import _make_local_embedder, spec_for  # noqa: 
 MAX_BODY = 2_000_000
 _cache: dict = {}
 _lock = threading.Lock()
+
+# Speech recognition (/stt/*, docs/research/pose2paw-offload-to-mac-2026-12-17.md item 2): one Vosk recogniser per session, the same model and the grammar the Pi's caller sends; answers are Vosk's own JSON, no decisions here.
+VOSK_MODEL = os.environ.get("G2_MAC_VOSK_MODEL") or str(Path(__file__).resolve().parent.parent / "models" / "vosk")
+SESSION_IDLE_S = 120.0
+_sessions: dict = {}                                 # id -> [recogniser, last used]
+_sess_lock = threading.Lock()
+
+
+def _sweep_sessions() -> None:
+    cut = time.monotonic() - SESSION_IDLE_S
+    for k in [k for k, v in _sessions.items() if v[1] < cut]:
+        _sessions.pop(k, None)
+
+
+def stt_open(rate: int, grammar, words: bool) -> str:
+    from vosk import KaldiRecognizer
+    from pi_pipeline.voice.vosk_model import get_model
+    m = get_model(VOSK_MODEL)
+    rec = KaldiRecognizer(m, rate, grammar) if grammar else KaldiRecognizer(m, rate)
+    if words:
+        rec.SetWords(True)
+    sid = uuid.uuid4().hex[:12]
+    with _sess_lock:
+        _sweep_sessions()
+        _sessions[sid] = [rec, time.monotonic()]
+    return sid
+
+
+def stt_get(sid: str):
+    with _sess_lock:
+        v = _sessions.get(sid)
+        if v is None:
+            return None
+        v[1] = time.monotonic()
+        return v[0]
 
 
 def get_embedder(key: str):
@@ -57,8 +94,51 @@ class Handler(BaseHTTPRequestHandler):
             return self._reply(200, (mac_embedder.git_head() or "unknown").encode())
         self._reply(404, b"not found")
 
+    def _stt(self, u):
+        q = parse_qs(u.query)
+        n = int(self.headers.get("Content-Length") or 0)
+        if n < 0 or n > MAX_BODY * 4:
+            return self._reply(400, b"bad size")
+        body = self.rfile.read(n) if n else b""
+        what = u.path[len("/stt/"):]
+        if what == "open":
+            ours, theirs = mac_embedder.git_head(), (q.get("commit") or [""])[0]
+            if not mac_embedder.same_code(ours, theirs, "pi_pipeline/voice"):
+                return self._reply(409, f"commit mismatch: mac {ours[:8]} caller {theirs[:8]}".encode())
+            if mac_embedder.vision_dirty(subtree="pi_pipeline/voice"):
+                return self._reply(409, b"uncommitted changes in pi_pipeline/voice on the Mac")
+            if not os.path.exists(VOSK_MODEL):
+                return self._reply(404, b"no speech model")
+            try:
+                a = json.loads(body or b"{}")
+                sid = stt_open(int(a.get("rate") or 16000), a.get("grammar"), bool(a.get("words")))
+            except Exception as ex:                  # noqa: BLE001 -- the Pi recognises it itself
+                return self._reply(422, str(ex).encode()[:200])
+            return self._reply(200, json.dumps({"id": sid}).encode(), "application/json")
+        sid = (q.get("id") or [""])[0]
+        if what == "close":
+            with _sess_lock:
+                _sessions.pop(sid, None)
+            return self._reply(200, b"ok")
+        rec = stt_get(sid)
+        if rec is None:
+            return self._reply(404, b"no such session")
+        t0 = time.monotonic()
+        if what == "audio":
+            acc = bool(rec.AcceptWaveform(body)) if body else False
+            out = {"accept": acc, "result": rec.Result() if acc else None, "partial": rec.PartialResult()}
+            self._compute_ms = (time.monotonic() - t0) * 1000
+            return self._reply(200, json.dumps(out).encode(), "application/json")
+        if what == "final":
+            out = rec.FinalResult()
+            self._compute_ms = (time.monotonic() - t0) * 1000
+            return self._reply(200, out.encode(), "application/json")
+        self._reply(404, b"not found")
+
     def do_POST(self):
         u = urlparse(self.path)
+        if u.path.startswith("/stt/"):
+            return self._stt(u)
         if u.path != "/embed":
             return self._reply(404, b"not found")
         q = parse_qs(u.query)

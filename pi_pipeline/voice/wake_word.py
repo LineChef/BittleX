@@ -180,7 +180,7 @@ class VoskWakeWord:
         import sounddevice as sd
         from vosk import KaldiRecognizer
 
-        from .vosk_model import get_model
+        from .mac_speech import source_for
 
         p = Path(model_path)
         if not p.exists():
@@ -190,7 +190,8 @@ class VoskWakeWord:
         self._phrases = _parse_phrases(phrase)
         if not self._phrases:
             raise ValueError("no wake phrase given (G2_WAKE_WORD is empty)")
-        self._model = get_model(str(p))      # shared with the speech-to-text recogniser
+        self._model = None
+        self._source = source_for(str(p), sample_rate)      # the Mac first when G2_MAC_SPEECH is on, else the Pi's Vosk model (shared with the speech-to-text recogniser; voice/mac_speech.py)
         # restrict the recogniser to the wake phrases + [unk] -> very low CPU
         self._grammar = json.dumps([*self._phrases, *[d for d in DECOYS if d not in self._phrases], "[unk]"])      # + the look-alikes (DECOYS), so they are written as themselves
         self._stop_grammar = json.dumps([*stop_words(), "[unk]"])      # during a wake-word pause (voice/wake_pause.py): only the stop words
@@ -325,6 +326,9 @@ class VoskWakeWord:
         return p
 
     def _new_recognizer(self, grammar: str | None = None):
+        src = getattr(self, "_source", None)
+        if src is not None:
+            return src.new(grammar or self._grammar, words=True)       # per-word confidence in the results (the wake gate)
         rec = self._Recognizer(self._model, self._rate, grammar or self._grammar)
         try:
             rec.SetWords(True)                         # per-word confidence in the results (the wake gate)

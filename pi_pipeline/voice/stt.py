@@ -45,7 +45,7 @@ class VoskSTT:
         import sounddevice as sd
         from vosk import KaldiRecognizer
 
-        from .vosk_model import get_model
+        from .mac_speech import source_for
 
         p = Path(model_path)
         if not p.exists():
@@ -56,7 +56,8 @@ class VoskSTT:
         self._rate = sample_rate
         self._silence_blocks = max(1, int(silence_s * sample_rate / 4000))
         self.last_speech_t: float | None = None   # monotonic time the partial transcript last changed (~ end of speech)
-        self._model = get_model(str(p))      # shared with the wake-word detector
+        self._model = None
+        self._source = source_for(str(p), sample_rate)      # the Mac first when G2_MAC_SPEECH is on, else the Pi's Vosk model (shared with the wake-word detector; voice/mac_speech.py)
         self._Recognizer = KaldiRecognizer
         # a second recognizer limited to the stop / shut-down phrases hears the same audio; see pick_command_hypothesis
         self._grammar: str | None = None
@@ -65,9 +66,14 @@ class VoskSTT:
             self._grammar = json.dumps([*grammar_phrases(), "[unk]"])
 
     def listen(self, timeout_s: float | None = None) -> str:
-        rec = self._Recognizer(self._model, self._rate)
+        src = getattr(self, "_source", None)
         grammar = getattr(self, "_grammar", None)
-        grec = self._Recognizer(self._model, self._rate, grammar) if grammar else None
+        if src is not None:
+            rec = src.new()
+            grec = src.new(grammar, final_only=True) if grammar else None      # only its final answer is read: the Mac gets that audio in one go at the end
+        else:
+            rec = self._Recognizer(self._model, self._rate)
+            grec = self._Recognizer(self._model, self._rate, grammar) if grammar else None
         q: "queue.Queue[bytes]" = queue.Queue()
 
         def finish(full: str) -> str:

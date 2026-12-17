@@ -41,7 +41,7 @@ def mac(monkeypatch):
     """A real service on a free localhost port, its commit pinned to 'abc123'."""
     svc = _service_module()
     monkeypatch.setattr(mac_embedder, "git_head", lambda: "abc123")        # the service's commit
-    monkeypatch.setattr(mac_embedder, "vision_dirty", lambda root=None: False)   # the checkout under test may have edits of its own
+    monkeypatch.setattr(mac_embedder, "vision_dirty", lambda root=None, subtree="": False)   # the checkout under test may have edits of its own
     monkeypatch.setattr(mac_embedder, "code_commit", lambda: "abc123")      # the Pi client's commit (this machine has a stale .deployed_commit file)
     srv = svc.make_server("127.0.0.1", 0)
     threading.Thread(target=srv.serve_forever, daemon=True).start()
@@ -175,7 +175,7 @@ def _git_repo(tmp_path):
 def test_docs_only_commit_still_matches_but_an_embedder_change_does_not(tmp_path, monkeypatch):
     r, c1, c2, c3 = _git_repo(tmp_path)
     real = mac_embedder.vision_tree
-    monkeypatch.setattr(mac_embedder, "vision_tree", lambda c, root=None: real(c, r))
+    monkeypatch.setattr(mac_embedder, "vision_tree", lambda c, root=None, subtree="pi_pipeline/vision": real(c, r, subtree))
     assert mac_embedder.same_code(c2, c1)           # a docs-only commit: the Pi lagging behind is fine
     assert not mac_embedder.same_code(c3, c1)       # the embedder code differs: refuse
     assert not mac_embedder.same_code(c3, "")       # no commit from the caller: refuse
@@ -183,7 +183,7 @@ def test_docs_only_commit_still_matches_but_an_embedder_change_does_not(tmp_path
 
 
 def test_service_answers_a_caller_lagging_by_a_docs_commit(mac, monkeypatch, tmp_path):
-    monkeypatch.setattr(mac_embedder, "vision_tree", lambda c, root=None: "tree1" if c in ("abc123", "lag111") else "")
+    monkeypatch.setattr(mac_embedder, "vision_tree", lambda c, root=None, subtree="": "tree1" if c in ("abc123", "lag111") else "")
     e = mac_embedder.MacEmbedder(HistogramEmbedder(), url=mac)
     e.commit = "lag111"
     e.embed(_jpeg())
@@ -253,7 +253,7 @@ def test_perf_log_off_writes_nothing(monkeypatch, tmp_path):
 
 
 def test_dirty_vision_folder_makes_the_mac_refuse(mac, monkeypatch, tmp_path):
-    monkeypatch.setattr(mac_embedder, "vision_dirty", lambda root=None: True)
+    monkeypatch.setattr(mac_embedder, "vision_dirty", lambda root=None, subtree="": True)
     monkeypatch.setenv("G2_POSE2PAW", "1")
     monkeypatch.setenv("G2_MAC_EMBED", mac)
     make_embedder("histogram").embed(_jpeg())

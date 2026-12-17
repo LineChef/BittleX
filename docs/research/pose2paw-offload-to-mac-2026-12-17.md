@@ -97,3 +97,11 @@ Pose2Paw drives Quaddle's four angles; Bittle has a shoulder and a knee per leg 
 - The claw lift stays between 60 and 120 (120 is the claw look's height; lower nears the floor). The pan moves only while the claw is raised.
 - The jaw is not driven until the `jaw_range` angles are measured.
 - The tuning values are module constants in the file, not switches.
+
+## Built so far (item 2, speech recognition and the wake word, 2026-12-17, not committed or deployed)
+
+- Owner's choices: the same small Vosk on the Mac first (a stronger model only if that works, behind its own download yes); the Pi loads its Vosk only when the Mac fails.
+- The seam is the recogniser, not the detectors: `pi_pipeline/voice/mac_speech.py` has `SwitchingRecognizer` (the `KaldiRecognizer` interface) and `RecognizerSource`, which `VoskWakeWord` and `VoskSTT` both take their recognisers from. Every decision stays in `wake_word.py` / `stt.py`; the Mac's `/stt/*` routes in `tools/mac_embed_service.py` return Vosk's own JSON. Mode rule R26 keeps it to one place.
+- On by default with the master switch and a Mac address (owner, same day); `G2_MAC_SPEECH=0` turns speech off alone. Per 0.25 s block one HTTP call on a kept-open connection; budget 0.8 s, cooldown 30 s; on a failure the Pi loads its model and replays the last ~12 s of the utterance. The command-grammar recogniser sends its audio once at the end.
+- Dev-machine check: the same transcript as the local Vosk on a spoken sentence; about 41 ms median per block on localhost. Nine tests in `test_mac_speech.py`.
+- Still to do: `g2macembed speechbench` from the Pi (Wi-Fi block time against the Pi's own Vosk), a bench session with `G2_MAC_SPEECH=1` (wake word, a command, the Mac asleep mid-utterance, the memory freed with `g2mem`), the wake-trigger log compared with before; then a stronger model.
