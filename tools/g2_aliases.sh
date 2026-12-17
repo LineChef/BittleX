@@ -372,6 +372,8 @@ g2live() {
   [[ "$pat" =~ ^[A-Za-z0-9\ \|:_.-]+$ ]] || { echo "pattern: letters, digits, space | : _ . - only" >&2; return 2; }
   ssh -tt "$G2_PI" "journalctl -u g2-voice -f -n 0 -o cat --no-pager" | grep --line-buffered -v 'VoskAPI' | grep --line-buffered -E "$pat" | cut -c1-220
 }
+# g2perf [--hours N]  -- monitor the pipelines that run on the Mac (embeddings, speech recognition, voice): calls, medians, slowest one in twenty, how often the Mac answered and why the Pi did instead (default the last 24 hours; read-only).
+g2perf() { : "${G2_PI:?set G2_PI to user@host of the Pi}"; ssh "$G2_PI" "cd ~/bittleX && PYTHONPATH=. pi_pipeline/.venv/bin/python -m pi_pipeline.perf_log report $*"; }
 # g2snag test SETUP [--distance IN] [--seconds S] | result RUN_ID snagged|clear [note] | flag [SECONDS_AGO] [note] | report [--hours H]  -- the snag watch (log only, every mode).
 #   `test rug_edge --distance 8`: one snag test run (voice service off; G2 on his feet facing the set-up, hands near): eased stand-up, the roam's walk into it, rest; every frame carries the run's
 #   label. `result` records your verdict on a run; `flag` (or `flag 10` for 10 s ago) saves the frames around a snag seen in any other mode; `report` shows the runs and flags beside normal moves.

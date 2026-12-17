@@ -156,12 +156,20 @@ class PiperTTS:
             except Exception:  # noqa: BLE001 -- MacSpeechDown (logged, cooldown started) or anything else: the Pi's own voice answers
                 audio = rate = None
         if audio is None:
+            import time as _t
+            t0, cold = _t.monotonic(), self._voice is None
             self._load()                                                  # a released voice (or one never loaded while the Mac answered) comes back first
             chunks = list(self._voice.synthesize(pronounce(text)))
             if not chunks:
                 return None, self._rate
             audio = np.concatenate([c.audio_int16_array for c in chunks])
             rate = chunks[0].sample_rate
+            if self._mac is not None:                                     # the Pi's own time beside the Mac's (perf_log tts rows): only while the offload is on
+                try:
+                    from .. import perf_log
+                    perf_log.record("tts", "pi", (_t.monotonic() - t0) * 1000, chars=len(text), audio_s=len(audio) / max(rate, 1), cold=cold, why="mac_down")
+                except Exception:  # noqa: BLE001 -- the log never stops the voice
+                    pass
         if len(audio) == 0:
             return None, self._rate
         if self._style != "plain":

@@ -5,6 +5,7 @@ the work ("pi" or "mac"), `pose2paw` (the master switch's state, so a Pi-only ru
 fields (`compute_ms` = the model's own time, `transport_ms` = the rest, `why` = why the Pi answered, `key`, `bytes`). The embedder is the first feature; a new offloaded feature calls `record` the same way.
 
 `python -m pi_pipeline.perf_log summary [--hours N] [--path FILE]` prints count, median and slowest-one-in-twenty (p95) per feature, machine and Pose2Paw state.
+`python -m pi_pipeline.perf_log report [--hours N]` (default 24 h) prints the monitor view: per pipeline the calls, medians, the Mac's share of the answers and the switches to the Pi with their reasons (`g2perf`).
 """
 from __future__ import annotations
 
@@ -63,6 +64,51 @@ def summary(rows: list[dict]) -> list[dict]:
     return out
 
 
+def _calls(r: dict) -> int:
+    return int(r["n"]) if isinstance(r.get("n"), int) else 1
+
+
+def report(rows: list[dict]) -> list[str]:
+    """Plain-text monitor lines for the offloaded pipelines (embeddings, speech recognition, voice): per feature and machine the calls, median, slowest one in twenty and the Mac's compute/transport split, then how much the Mac answered and why the Pi did instead.
+    Streaming rows (`stt_block`, one per minute) are counted by the blocks they hold; their median is the median of the minute medians and their p95 the worst minute's."""
+    import numpy as np
+    out: list[str] = []
+    if not rows:
+        return ["no rows in the performance log for this period"]
+    span_h = max((max(r.get("t", 0) for r in rows) - min(r.get("t", 0) for r in rows)) / 3600.0, 1e-9)
+    by: dict[tuple, list[dict]] = {}
+    for r in rows:
+        by.setdefault((r.get("feature", "?"), r.get("machine", "?")), []).append(r)
+    for (feat, mach), rs in sorted(by.items()):
+        calls = sum(_calls(r) for r in rs)
+        tot = [r["total_ms"] for r in rs if "total_ms" in r]
+        line = f"{feat:11s} {mach:3s} calls {calls:6d}"
+        if tot and feat not in ("tts_switch",):
+            p95s = [r["p95_ms"] for r in rs if "p95_ms" in r]
+            line += f"  median {np.percentile(tot, 50):7.1f} ms  p95 {max(p95s) if p95s else np.percentile(tot, 95):7.1f} ms"
+        for k in ("compute_ms", "transport_ms"):
+            v = [r[k] for r in rs if k in r]
+            if v:
+                line += f"  {k[:-3]} {np.percentile(v, 50):6.1f}"
+        slow = sum(int(r.get("slow", 0)) for r in rs)
+        if feat == "stt_block":
+            line += f"  over 500 ms: {slow}"
+        out.append(line)
+    for feat, label in (("embed", "pictures"), ("tts", "sentences")):
+        m = sum(_calls(r) for r in by.get((feat, "mac"), []))
+        pi = sum(_calls(r) for r in by.get((feat, "pi"), []))
+        if m + pi:
+            out.append(f"{label}: the Mac answered {m} of {m + pi} ({100.0 * m / (m + pi):.0f}%)")
+    for feat, label in (("stt", "speech recognition"), ("tts_switch", "voice")):
+        rs = by.get((feat, "pi"), [])
+        if rs:
+            why: dict[str, int] = {}
+            for r in rs:
+                why[r.get("why") or "?"] = why.get(r.get("why") or "?", 0) + 1
+            out.append(f"{label}: {len(rs)} switches to the Pi ({', '.join(f'{k} {v}' for k, v in sorted(why.items()))}), {len(rs) / span_h:.1f} an hour")
+    return out
+
+
 def read(path: Path | None = None, hours: float | None = None) -> list[dict]:
     p = path or log_path()
     rows: list[dict] = []
@@ -86,7 +132,13 @@ def main(argv=None) -> int:
     s = sub.add_parser("summary")
     s.add_argument("--hours", type=float, default=None)
     s.add_argument("--path", default=None)
+    r_ = sub.add_parser("report")
+    r_.add_argument("--hours", type=float, default=24.0)
+    r_.add_argument("--path", default=None)
     a = ap.parse_args(argv)
+    if a.cmd == "report":
+        print("\n".join(report(read(Path(a.path).expanduser() if a.path else None, a.hours))))
+        return 0
     for r in summary(read(Path(a.path).expanduser() if a.path else None, a.hours)):
         print(json.dumps(r))
     return 0

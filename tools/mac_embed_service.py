@@ -5,7 +5,7 @@
 
 POST /embed?key=<embedder key>&commit=<caller's commit> with a JPEG body answers the picture's vector as little-endian float32 bytes. It only calls the repo's own `make_embedder` (no second copy of
 the maths, no decisions); the Pi's client is pi_pipeline/vision/mac_embedder.py. A request whose commit is not this checkout's, and differs from it inside pi_pipeline/vision (a docs-only commit does not count), gets 409 (the Pi then embeds the picture itself), as does a request while this checkout's pi_pipeline/vision has uncommitted changes; a key whose model file is not in
-the Mac's models dir gets 404. POST /tts?model=<voice file>&commit=<commit> with the sentence as the body answers a 4-byte sample rate then int16 samples (Piper, the same voice file as the Pi's). GET /health answers the checkout's commit. Nothing leaves the home network: no outside calls are made. Stdlib only.
+the Mac's models dir gets 404. POST /tts?model=<voice file>&commit=<commit> with the sentence as the body answers an 8-byte header (sample rate, synthesis time) then int16 samples (Piper, the same voice file as the Pi's). GET /health answers the checkout's commit. Nothing leaves the home network: no outside calls are made. Stdlib only.
 """
 from __future__ import annotations
 
@@ -83,15 +83,17 @@ def get_voice(name: str):
 
 
 def synth(name: str, text: str) -> bytes:
-    """The sentence as a 4-byte little-endian sample rate then little-endian int16 samples (the same chunks `PiperTTS._synth` joins on the Pi)."""
+    """The sentence as an 8-byte header (little-endian int32 sample rate, then the Mac's own synthesis time in tenths of a millisecond) and little-endian int16 samples (the same chunks `PiperTTS._synth` joins on the Pi)."""
     import numpy as np
     voice = get_voice(name)
+    t0 = time.monotonic()
     with _voice_lock:
         chunks = list(voice.synthesize(text))
     if not chunks:
         return b""
     audio = np.concatenate([c.audio_int16_array for c in chunks]).astype("<i2")
-    return np.int32(chunks[0].sample_rate).astype("<i4").tobytes() + audio.tobytes()
+    head = np.array([chunks[0].sample_rate, int((time.monotonic() - t0) * 10000)], dtype="<i4")
+    return head.tobytes() + audio.tobytes()
 
 
 def get_embedder(key: str):

@@ -113,7 +113,7 @@ class MacSpeech:
             vals, self._rtts, self._rtt_since = self._rtts, [], time.monotonic()
         try:
             import numpy as np
-            perf_log.record("stt_block", "mac", float(np.percentile(vals, 50)), n=len(vals), p95_ms=float(np.percentile(vals, 95)), max_ms=max(vals))
+            perf_log.record("stt_block", "mac", float(np.percentile(vals, 50)), n=len(vals), p95_ms=float(np.percentile(vals, 95)), max_ms=max(vals), slow=sum(1 for v in vals if v > 500.0))
         except Exception:  # noqa: BLE001 -- the log never stops the voice
             pass
 

@@ -86,3 +86,6 @@ Prerequisites: the embedding service (the same service and port) and the same Pi
 Behaviour:
 - With the Mac answering a test sentence at start-up, the Pi does not load its voice. If it is not answering then, the voice loads as before.
 - A sentence that fails or runs past `G2_MAC_TTS_BUDGET_S` is synthesised on the Pi (it loads its voice first, about 10 s), and the Mac is skipped for `G2_MAC_TTS_COOLDOWN_S`. Lines already in the speech cache play at once either way.
+
+Monitoring:
+- `g2perf [--hours N]` (on the Mac, read-only) prints one view of all three Mac pipelines (pictures, speech recognition, voice): calls, median and slowest one in twenty per machine, the Mac's compute and Wi-Fi share of each call, blocks over 500 ms, how often the Mac answered and why the Pi did instead (`timeout`, `unreachable`, `commit_mismatch`, `mac_down`). `g2live macspeech` and `g2live mactts` follow the switches as they happen.

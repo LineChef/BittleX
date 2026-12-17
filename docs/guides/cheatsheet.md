@@ -172,6 +172,7 @@ Data and review
 - `g2bg start`: the Mac's 30-minute background jobs
 - `g2cmds --board`: what the BiBoard did on its own
 - `g2live macspeech`: follow the Pi's voice log live
+- `g2perf --hours 6`: how the Mac pipelines performed
 - `g2snag test rug_edge --distance 8`: walk into a rug edge to record a snag
 - `g2snag report`: snag test runs and flagged snags beside normal moves
 - `g2nav report`: floor, under-furniture and boredom readings of the explorations
@@ -420,6 +421,7 @@ Every command on this page (generated; `python tools/gen_cheatsheet_index.py` re
 - `g2nav`: [Data and review](#data-and-review)
 - `g2pcam`: [Camera model](#camera-model)
 - `g2pcam-pull`: [Camera model](#camera-model)
+- `g2perf`: [Data and review](#data-and-review)
 - `g2pickbisect`: [Most used](#most-used)
 - `g2pics`: [Most used](#most-used), [Data and review](#data-and-review)
 - `g2picscurate`: [Data and review](#data-and-review)

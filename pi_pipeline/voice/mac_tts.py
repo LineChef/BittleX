@@ -5,7 +5,7 @@ audio of the sentence first, and loads its own Piper voice (about 155 MB, about 
 (the request names it; the Mac refuses a name it does not hold or a different `pi_pipeline/voice` commit) and answers the samples and their rate.
 
 On with the Pose2Paw master switch and a Mac address (the same address as speech recognition), unless `G2_MAC_TTS=0`. A call that fails or runs past `G2_MAC_TTS_BUDGET_S` (default 4 s) falls back to the Pi for
-`G2_MAC_TTS_COOLDOWN_S` (default 30 s). Log: one `perf_log` row per sentence (`tts`, machine `mac`, the round trip) and one per fallback (machine `pi`, why).
+`G2_MAC_TTS_COOLDOWN_S` (default 30 s). Log: one `perf_log` row per sentence (`tts`, machine `mac`, the round trip) and one per switch to the Pi (`tts_switch`, why); the Pi's own synthesis time while the offload is on is a `tts` row with machine `pi` (`cold` = its voice had to load first).
 """
 from __future__ import annotations
 
@@ -57,14 +57,14 @@ class MacSynth:
         except MacSpeechDown as e:
             self._down(str(e))
             raise
-        if len(data) < 4 or len(data) % 2:      # an even length: 4 bytes of rate and 16-bit samples
+        if len(data) < 8 or len(data) % 2:      # an even length: 8 bytes of header and 16-bit samples
             self._down("bad_answer")
             raise MacSpeechDown("bad_answer")
-        rate = int(np.frombuffer(data[:4], dtype="<i4")[0])                      # the answer is the rate (4 bytes) then the samples
-        audio = np.frombuffer(data[4:], dtype="<i2").copy()
+        rate, compute = (int(v) for v in np.frombuffer(data[:8], dtype="<i4"))   # the answer is the rate and the Mac's own synthesis time (tenths of a ms), then the samples
+        audio = np.frombuffer(data[8:], dtype="<i2").copy()
         ms = (time.monotonic() - t0) * 1000
         try:
-            perf_log.record("tts", "mac", ms, chars=len(text), samples=int(len(audio)))
+            perf_log.record("tts", "mac", ms, compute_ms=compute / 10.0, transport_ms=max(0.0, ms - compute / 10.0), chars=len(text), audio_s=len(audio) / max(rate, 1))
         except Exception:  # noqa: BLE001 -- the log never stops the voice
             pass
         return audio, rate
@@ -73,7 +73,7 @@ class MacSynth:
         self.speech._skip_until = time.monotonic() + self.speech.cooldown_s
         log.warning("the Mac's voice is not answering (%s): the Pi synthesises speech itself for %.0f s", why, self.speech.cooldown_s)
         try:
-            perf_log.record("tts", "pi", 0.0, why=why)
+            perf_log.record("tts_switch", "pi", 0.0, why=why)
         except Exception:  # noqa: BLE001
             pass
 
