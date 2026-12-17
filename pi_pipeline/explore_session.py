@@ -301,6 +301,9 @@ def _run_session(args, shared: SharedParts | None = None) -> str:
         def _load_vosk():
             try:
                 from .voice import vosk_model
+                from .voice.mac_speech import speech_url
+                if speech_url():                                            # the Mac recognises speech; the recogniser source loads the model itself only if the Mac does not answer
+                    return
                 vosk_model.get_model(settings.vosk_model_path)              # cached: the listener below takes the same object
             except Exception:  # noqa: BLE001 -- the listener reports its own load failure
                 log.debug("vosk prefetch failed", exc_info=True)

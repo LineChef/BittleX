@@ -76,6 +76,9 @@ def main() -> None:
         def _preload_vosk() -> None:                                  # the speech model takes 5.6 s to load on the Pi and used to start only after the serial link, the attachment checks and the memory were done (the service took 47 s to be ready, 2026-11-12); the model cache is shared, so the wake word takes this same object
             try:
                 from . import vosk_model
+                from .mac_speech import speech_url
+                if speech_url():                                      # the Mac recognises speech; the recogniser source loads the model itself only if the Mac does not answer
+                    return
                 vosk_model.get_model(settings.vosk_model_path)
             except Exception:  # noqa: BLE001 -- the wake word loads it itself and reports the failure
                 logging.getLogger("g2.vosk").debug("preload failed", exc_info=True)
