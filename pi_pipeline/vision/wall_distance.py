@@ -96,9 +96,21 @@ class WallEstimate:
     turn: str | None                    # "left" / "right": toward the more open side; None when nothing is close
     reason: str
     clamped: bool = False               # the nearest base sits at or below the calibration's closest row: the distance is that closest value (a floor), not a measurement
+    narrow: list = field(default_factory=list)   # thin dark objects (chair legs) with their distances, from `narrow_objects`; logged only, nothing steers on it
 
 
 def estimate(img, calibration: Calibration, *, near_cm: float = 30.0, localizer: ForegroundLocalizer | None = None) -> WallEstimate:
+    """The wall estimate of one picture (`_estimate`) plus the narrow dark objects in it (`narrow_objects`, log only): every caller, the exploration's `WallLog` and the chase's `wall_seen`, gets both."""
+    est = _estimate(img, calibration, near_cm=near_cm, localizer=localizer)
+    try:
+        from .narrow_objects import narrow_objects
+        est.narrow = [o.as_row() for o in narrow_objects(img, calibration)]
+    except Exception:  # noqa: BLE001 - a log-only extra never stops a wall look
+        est.narrow = []
+    return est
+
+
+def _estimate(img, calibration: Calibration, *, near_cm: float = 30.0, localizer: ForegroundLocalizer | None = None) -> WallEstimate:
     rows, floor_visible = base_rows(img, localizer)
     if not floor_visible:
         return WallEstimate(0.0, [0.0] * GROUPS, True, None, "blocked: almost the whole picture differs from the floor")
@@ -170,7 +182,7 @@ def log_dry_run(est: WallEstimate, path: str = LOG_PATH, *, extra: dict | None =
         Path(path).parent.mkdir(parents=True, exist_ok=True)
         inch = lambda c: None if c is None else round(c / IN_TO_CM, 1)  # noqa: E731
         row = {"t": time.strftime("%Y-%m-%d %H:%M:%S"), "state": state_of(est), "nearest_in": inch(est.nearest_cm), "group_in": [inch(c) for c in est.group_cm],
-               "nearest_cm": est.nearest_cm, "group_cm": est.group_cm, "blocked": est.blocked, "turn": est.turn, "reason": est.reason, "clamped": est.clamped, **(extra or {})}
+               "nearest_cm": est.nearest_cm, "group_cm": est.group_cm, "blocked": est.blocked, "turn": est.turn, "reason": est.reason, "clamped": est.clamped, "narrow": est.narrow, **(extra or {})}
         with open(path, "a") as f:
             f.write(json.dumps(row) + "\n")
     except OSError:

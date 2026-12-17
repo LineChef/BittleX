@@ -159,6 +159,8 @@ def violations() -> list[dict]:
                 add("R23", n, "a second Mac-first embedder: vision/embedder.make_embedder wraps every embedder with G2_MAC_EMBED on (the one Mac try and Pi fallback)", True)
             if rel != "pose2paw_switch.py" and "G2_POSE2PAW" in line and re.search(r"environ|getenv", line) and not line.lstrip().startswith("#"):
                 add("R24", n, "a second reader of the Pose2Paw master switch: call pose2paw_switch.enabled() (the one flag that turns all Pose2Paw work on or off)", True)
+            if rel not in ("vision/narrow_objects.py", "vision/wall_distance.py") and re.search(r"\bnarrow_objects\(", line) and not line.lstrip().startswith(("#", "def ", "from ", "import ")):
+                add("R25", n, "a second narrow-object read: every wall look gets its thin dark objects from vision/wall_distance.estimate (WallEstimate.narrow), the one place both the exploration's WallLog and the chase read the wall", True)
             if rel != WALL_RULES_HOME and not line.lstrip().startswith("#"):
                 m = WALL_NUM.match(line)
                 if m and not (rel == WALL_LEARNED_HOME and m.group(1) in ("WALL_TURN_RAD", "WALL_BLOCKED_RAD", "WALL_STOP_IN", "WALL_TURN_HOLD_S", "WALL_STALE_S")):
