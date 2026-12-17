@@ -85,6 +85,11 @@ def vision_tree(commit: str, root: Path | None = None) -> str:
     return git_out(root or Path(__file__).resolve().parent.parent.parent, "rev-parse", f"{commit.strip()}:pi_pipeline/vision")
 
 
+def vision_dirty(root: Path | None = None) -> bool:
+    """True when pi_pipeline/vision has uncommitted changes in this checkout: the Mac would run files its HEAD does not describe, so the service refuses (the Pi embeds the picture itself)."""
+    return bool(git_out(root or Path(__file__).resolve().parent.parent.parent, "status", "--porcelain", "--", "pi_pipeline/vision"))
+
+
 def same_code(ours: str, theirs: str) -> bool:
     """The Mac may answer when the caller's commit is ours, or differs only outside pi_pipeline/vision (a docs-only or other-module commit leaves the embedders unchanged, so the deploy rules
     do not ship it and the Pi's commit lags HEAD). Anything that changes the embedders makes the trees differ and the Mac refuses."""

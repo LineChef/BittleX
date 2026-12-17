@@ -35,6 +35,8 @@ case "${1:-status}" in
     echo "Pose2Paw OFF: every picture is embedded on the Pi (new processes now; the voice service at its next start)" ;;
   status)
     bash "$ROOT/tools/g2_mac_embed.sh" status
-    ssh "$G2_PI" "f=$ENVF; echo \"Pi .env: G2_POSE2PAW=1 lines \$(grep -c '^G2_POSE2PAW=1\$' \$f), G2_MAC_EMBED lines \$(grep -c '^G2_MAC_EMBED=' \$f), naming \$(grep '^G2_MAC_EMBED=' \$f | sed 's|^G2_MAC_EMBED=http://||' | cut -d: -f1)\"" ;;
+    ssh "$G2_PI" "f=$ENVF; echo \"Pi .env: G2_POSE2PAW=1 lines \$(grep -c '^G2_POSE2PAW=1\$' \$f), G2_MAC_EMBED lines \$(grep -c '^G2_MAC_EMBED=' \$f), naming \$(grep '^G2_MAC_EMBED=' \$f | sed 's|^G2_MAC_EMBED=http://||' | cut -d: -f1)\""
+    echo "perf log, last 2 h (Pi rows with Pose2Paw on show why the Pi answered and the commit_mismatch share):"
+    ssh "$G2_PI" "cd ~/bittleX && PYTHONPATH=. pi_pipeline/.venv/bin/python -m pi_pipeline.perf_log summary --hours 2" 2>&1 | tail -8 ;;
   *) echo "usage: g2_pose2paw.sh on|off|status" >&2; exit 2 ;;
 esac

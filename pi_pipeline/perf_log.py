@@ -53,6 +53,12 @@ def summary(rows: list[dict]) -> list[dict]:
             v = [r[k] for r in rs if k in r]
             if v:
                 row["median_" + k] = round(float(np.percentile(v, 50)), 1)
+        if mach == "pi" and p2p:                       # Pose2Paw on but the Pi answered: why (commit_mismatch = the two machines' code drifted apart)
+            why: dict[str, int] = {}
+            for r in rs:
+                why[r.get("why") or "?"] = why.get(r.get("why") or "?", 0) + 1
+            row["fallbacks"] = why
+            row["commit_mismatch_share"] = round(why.get("commit_mismatch", 0) / len(rs), 3)
         out.append(row)
     return out
 

@@ -41,6 +41,7 @@ def mac(monkeypatch):
     """A real service on a free localhost port, its commit pinned to 'abc123'."""
     svc = _service_module()
     monkeypatch.setattr(mac_embedder, "git_head", lambda: "abc123")        # the service's commit
+    monkeypatch.setattr(mac_embedder, "vision_dirty", lambda root=None: False)   # the checkout under test may have edits of its own
     monkeypatch.setattr(mac_embedder, "code_commit", lambda: "abc123")      # the Pi client's commit (this machine has a stale .deployed_commit file)
     srv = svc.make_server("127.0.0.1", 0)
     threading.Thread(target=srv.serve_forever, daemon=True).start()
@@ -249,3 +250,19 @@ def test_perf_log_off_writes_nothing(monkeypatch, tmp_path):
     monkeypatch.setenv("G2_PERF_LOG", "off")
     make_embedder("histogram").embed(_jpeg())
     assert not (tmp_path / "perf_log.jsonl").exists()
+
+
+def test_dirty_vision_folder_makes_the_mac_refuse(mac, monkeypatch, tmp_path):
+    monkeypatch.setattr(mac_embedder, "vision_dirty", lambda root=None: True)
+    monkeypatch.setenv("G2_POSE2PAW", "1")
+    monkeypatch.setenv("G2_MAC_EMBED", mac)
+    make_embedder("histogram").embed(_jpeg())
+    assert _lines(tmp_path)[-1]["machine"] == "pi" and _lines(tmp_path)[-1]["why"] == "commit_mismatch"
+
+
+def test_perf_summary_shows_the_mismatch_share():
+    from pi_pipeline import perf_log
+    rows = [{"feature": "embed", "machine": "pi", "pose2paw": True, "total_ms": 5, "why": "commit_mismatch"},
+            {"feature": "embed", "machine": "pi", "pose2paw": True, "total_ms": 5, "why": "timeout"}]
+    r = perf_log.summary(rows)[0]
+    assert r["commit_mismatch_share"] == 0.5 and r["fallbacks"] == {"commit_mismatch": 1, "timeout": 1}

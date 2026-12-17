@@ -4,7 +4,7 @@
     python tools/mac_embed_service.py [--host 0.0.0.0] [--port 8765]
 
 POST /embed?key=<embedder key>&commit=<caller's commit> with a JPEG body answers the picture's vector as little-endian float32 bytes. It only calls the repo's own `make_embedder` (no second copy of
-the maths, no decisions); the Pi's client is pi_pipeline/vision/mac_embedder.py. A request whose commit is not this checkout's, and differs from it inside pi_pipeline/vision (a docs-only commit does not count), gets 409 (the Pi then embeds the picture itself); a key whose model file is not in
+the maths, no decisions); the Pi's client is pi_pipeline/vision/mac_embedder.py. A request whose commit is not this checkout's, and differs from it inside pi_pipeline/vision (a docs-only commit does not count), gets 409 (the Pi then embeds the picture itself), as does a request while this checkout's pi_pipeline/vision has uncommitted changes; a key whose model file is not in
 the Mac's models dir gets 404. GET /health answers the checkout's commit. Nothing leaves the home network: no outside calls are made. Stdlib only.
 """
 from __future__ import annotations
@@ -70,6 +70,8 @@ class Handler(BaseHTTPRequestHandler):
         body = self.rfile.read(n)
         if not mac_embedder.same_code(ours, theirs):
             return self._reply(409, f"commit mismatch: mac {ours[:8]} caller {theirs[:8]}".encode())
+        if mac_embedder.vision_dirty():
+            return self._reply(409, b"uncommitted changes in pi_pipeline/vision on the Mac")
         e = get_embedder(key)
         if e is None:
             return self._reply(404, b"no such model")
