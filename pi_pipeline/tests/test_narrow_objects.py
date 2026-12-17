@@ -27,7 +27,7 @@ def test_a_thin_dark_leg_is_found_with_its_base_row_and_distance():
 
 def test_a_lower_base_reads_closer():
     far = narrow_objects(_pic([(110, 122, 0, 85)]), CAL)[0].cm
-    near = narrow_objects(_pic([(110, 122, 0, 110)]), CAL)[0].cm
+    near = narrow_objects(_pic([(110, 122, 0, 100)]), CAL)[0].cm
     assert near < far
 
 
@@ -40,3 +40,14 @@ def test_wide_short_and_empty_shapes_are_not_narrow_objects():
 def test_every_wall_estimate_carries_the_narrow_objects():
     est = estimate(_pic([(110, 122, 0, 100)]), CAL)
     assert isinstance(est, WallEstimate) and len(est.narrow) == 1 and set(est.narrow[0]) == {"x", "w", "row", "in"}
+
+
+def test_a_base_at_the_closest_calibrated_row_is_flagged_not_measured():
+    o = narrow_objects(_pic([(110, 122, 0, 112)]), CAL)[0]
+    assert o.floor and o.cm is None and o.as_row()["floor"] is True
+
+
+def test_a_shape_at_the_picture_edge_is_ignored_and_a_dark_room_still_works():
+    assert narrow_objects(_pic([(0, 12, 0, 100)]), CAL) == []
+    dim = (np.asarray(_pic([(110, 122, 0, 100)]), float) * 0.3).astype(np.uint8)       # a dim room: everything a third as bright
+    assert len(narrow_objects(Image.fromarray(dim), CAL)) == 1

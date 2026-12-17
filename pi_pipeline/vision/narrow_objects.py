@@ -8,7 +8,9 @@ from __future__ import annotations
 
 from dataclasses import dataclass
 
-DARK_FRAC = 0.72         # a pixel is "dark" below this share of the floor brightness (legs read 50 to 65 against a floor near 95)
+DARK_FRAC = 0.80         # a pixel is part of a leg when it is below this share of BOTH side backgrounds (local contrast, so a dark floor or a dim room still works)
+MIN_DROP = 10            # and at least this many brightness levels (of 255) darker than both, so sensor noise in a black picture is not a leg
+SIDE_NEAR, SIDE_FAR = 14, 26   # the side backgrounds are the medians of the pixels SIDE_NEAR to SIDE_FAR to the left and to the right (a shape up to 2 * SIDE_NEAR wide fits between them)
 MIN_HEIGHT = 0.20        # a run must be this share of the picture tall (a leg rises, a floor smudge does not)
 MIN_W, MAX_W = 3, 28     # pixels wide (of 240): thinner is noise, wider is a wall or a seat
 JAW_FRAC = 0.85          # rows below this share are the claw's jaws, never an obstacle
@@ -20,10 +22,14 @@ class NarrowObject:
     x: float             # centre across the picture, 0 (left) to 1 (right)
     width_px: int
     base_row: float      # picture row of its lower end, 0 (top) to 1 (bottom)
-    cm: float | None     # distance by the wall calibration (None when no calibration)
+    cm: float | None     # distance by the wall calibration (None when no calibration or when the base is at the calibration's closest row)
+    floor: bool = False  # the base is at or below the calibration's closest row: closer than that, distance unknown (a floor, not a measurement)
 
     def as_row(self) -> dict:
-        return {"x": round(self.x, 2), "w": self.width_px, "row": round(self.base_row, 3), "in": None if self.cm is None else round(self.cm / IN_TO_CM, 1)}
+        row = {"x": round(self.x, 2), "w": self.width_px, "row": round(self.base_row, 3), "in": None if self.cm is None else round(self.cm / IN_TO_CM, 1)}
+        if self.floor:
+            row["floor"] = True
+        return row
 
 
 def narrow_objects(img, calibration=None) -> list[NarrowObject]:
@@ -31,9 +37,14 @@ def narrow_objects(img, calibration=None) -> list[NarrowObject]:
     import numpy as np
     g = np.asarray(img.convert("L"), dtype=float)
     h, w = g.shape
-    ref = float(np.median(g[int(h * 0.6):int(h * JAW_FRAC)]))
-    dark = g < ref * DARK_FRAC
+    dark = np.zeros((h, w), bool)
+    for x in range(SIDE_FAR, w - SIDE_FAR):                        # a shape touching the picture's side is cut off: it cannot be judged thin, so the outer SIDE_FAR columns are not searched
+        left = np.median(g[:, x - SIDE_FAR:x - SIDE_NEAR], axis=1)
+        right = np.median(g[:, x + SIDE_NEAR + 1:x + SIDE_FAR + 1], axis=1)
+        bg = np.minimum(left, right)
+        dark[:, x] = (g[:, x] < bg * DARK_FRAC) & (bg - g[:, x] >= MIN_DROP)
     dark[int(h * JAW_FRAC):] = False
+    closest_row = None if calibration is None or not calibration.points else max(r for r, _d in calibration.points)
     runs = []
     for x in range(w):
         col, found, r = dark[:, x], None, int(h * JAW_FRAC) - 1
@@ -59,5 +70,6 @@ def narrow_objects(img, calibration=None) -> list[NarrowObject]:
             x += 1
         if MIN_W <= x - x0 <= MAX_W:
             base = (float(np.median(runs[x0:x])) + 1) / h
-            out.append(NarrowObject((x0 + x) / 2 / w, x - x0, base, None if calibration is None else calibration.distance_cm(base)))
+            floor = closest_row is not None and base >= closest_row - 0.005
+            out.append(NarrowObject((x0 + x) / 2 / w, x - x0, base, None if calibration is None or floor else calibration.distance_cm(base), floor))
     return out
