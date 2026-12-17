@@ -72,3 +72,17 @@ Behaviour:
 - The command-grammar recogniser keeps its audio and sends it to the Mac in one go when the utterance ends.
 - `python -m pi_pipeline.perf_log summary` shows per-block round trips (`stt_block`) and each switch to the Pi (`stt`, with why).
 
+
+Voice synthesis on the Mac
+--------------------------
+
+G2's voice (Piper) can synthesise each sentence on the Mac. Only the synthesis moves: the pronunciation rule, the voice effect, the speech cache, the global volume and the playback stay on the Pi in one copy.
+
+Prerequisites: the embedding service (the same service and port) and the same Piper voice file in the Mac's `models/piper` folder as the Pi uses; the Mac's checkout on the same commit as the Pi for `pi_pipeline/voice`.
+
+1. It is on whenever `G2_POSE2PAW=1` and `G2_MAC_EMBED` are set; `G2_MAC_TTS=0` in the Pi's environment turns the voice offload off alone. Restart the Mac service (`g2macembed restart`) and the voice service.
+2. Check: the log line "speech synthesis goes to the Mac first" at start-up, and `python -m pi_pipeline.perf_log summary` showing `tts` rows with machine `mac`.
+
+Behaviour:
+- With the Mac answering a test sentence at start-up, the Pi does not load its voice. If it is not answering then, the voice loads as before.
+- A sentence that fails or runs past `G2_MAC_TTS_BUDGET_S` is synthesised on the Pi (it loads its voice first, about 10 s), and the Mac is skipped for `G2_MAC_TTS_COOLDOWN_S`. Lines already in the speech cache play at once either way.

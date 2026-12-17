@@ -30,6 +30,7 @@ only call it. This script fails when a mode builds its own.
     R23 a second Mac-first embedder: `MacEmbedder(` anywhere but vision/mac_embedder.py and vision/embedder.py (make_embedder wraps every embedder the one way, so every caller gets the Mac try and the Pi fallback; owner, 2026-12-17)
     R24 a second reader of the Pose2Paw master switch: `G2_POSE2PAW` anywhere but pose2paw_switch.py (every Pose2Paw piece calls pose2paw_switch.enabled(), so one flag reverts them all; owner, 2026-12-17)
     R26 a second Mac-first speech recogniser: `SwitchingRecognizer(` anywhere but voice/mac_speech.py (RecognizerSource.new hands every recogniser, wake word and speech-to-text alike, the Mac try and the Pi fallback; owner, 2026-12-17)
+    R27 a second Mac-first voice: `MacSynth(` anywhere but voice/mac_tts.py (PiperTTS._synth is the one place that asks the Mac to synthesise and falls back to the Pi's own voice; owner, 2026-12-17)
     R7  a `MODE-SPECIFIC(...)` exception in the code that docs/specification/mode-exceptions.md does not list (the owner's explicit request, with the date)
     R13 a second wall rule: a wall turn / stop / hit / repeat number defined in a mode file (the ball chase, the goals, any file but behavior/wall_rules.py) or a numeric HIT_* / repeat constant or a second
         repeat history (`def _steer_repeats`, `WALL_STUCK_LOOKS`, `CHASE_WALL_*`, `WALL_SIDESTEP_*`, `WALL_THREE_POINT`, `NO_WALL_TURN_*`) in behavior/driver.py or behavior/ball_chase.py (owner, 2026-12-10: one global
@@ -160,6 +161,8 @@ def violations() -> list[dict]:
                 add("R23", n, "a second Mac-first embedder: vision/embedder.make_embedder wraps every embedder with G2_MAC_EMBED on (the one Mac try and Pi fallback)", True)
             if rel != "voice/mac_speech.py" and re.search(r"\bSwitchingRecognizer\(", line) and not line.lstrip().startswith(("#", "class ")):
                 add("R26", n, "a second Mac-first speech recogniser: voice/mac_speech.RecognizerSource.new gives every recogniser (wake word, speech-to-text) the one Mac try and Pi fallback", True)
+            if rel != "voice/mac_tts.py" and re.search(r"\bMacSynth\(", line) and not line.lstrip().startswith(("#", "class ")):
+                add("R27", n, "a second Mac-first voice: voice/tts.PiperTTS._synth asks the Mac to synthesise through mac_tts.client_for (the one Mac try and Pi fallback)", True)
             if rel != "pose2paw_switch.py" and "G2_POSE2PAW" in line and re.search(r"environ|getenv", line) and not line.lstrip().startswith("#"):
                 add("R24", n, "a second reader of the Pose2Paw master switch: call pose2paw_switch.enabled() (the one flag that turns all Pose2Paw work on or off)", True)
             if rel not in ("vision/narrow_objects.py", "vision/wall_distance.py") and re.search(r"\bnarrow_objects\(", line) and not line.lstrip().startswith(("#", "def ", "from ", "import ")):

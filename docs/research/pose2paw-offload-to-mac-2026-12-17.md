@@ -107,3 +107,5 @@ Pose2Paw drives Quaddle's four angles; Bittle has a shoulder and a knee per leg 
 - Still to do: `g2macembed speechbench` from the Pi (Wi-Fi block time against the Pi's own Vosk), a bench session with `G2_MAC_SPEECH=1` (wake word, a command, the Mac asleep mid-utterance, the memory freed with `g2mem`), the wake-trigger log compared with before; then a stronger model.
 
 - Items 6 (live logs) and 7 (Mac-side dev runs): item 6 is `g2live` (read-only follow of the voice log). Item 7 waits for a hardware session, starting with a listen-only check of the board's WebSocket; nothing is built.
+
+- Item 3 (speech synthesis) built: `voice/mac_tts.py` (client and probe), the `/tts` route in the Mac service, `PiperTTS._synth` asks the Mac first and loads the Pi's voice only on a failure, `G2_MAC_TTS` (on with Pose2Paw), `perf_log` rows `tts`, mode rule R27, tests in `test_mac_tts.py`.

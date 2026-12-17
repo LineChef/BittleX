@@ -92,6 +92,9 @@ Exploration and walls
 - `G2_MAC_SPEECH_URL`: Default: the `G2_MAC_EMBED` address. The Mac service's address for speech, when it differs from the embedding one
 - `G2_MAC_SPEECH_BUDGET_S`: Default: 1.5. Seconds the Mac gets to answer one 0.25 s audio block before the Pi takes over that recogniser
 - `G2_MAC_SPEECH_COOLDOWN_S`: Default: 30. After a failure the Mac is not asked for speech for this many seconds
+- `G2_MAC_TTS`: Default: on. Only matters while `G2_POSE2PAW` is on and a Mac address is set. On, the Mac synthesises each spoken sentence with the same Piper voice file and the Pi does not load its own voice (about 155 MB) unless the Mac stops answering. `0` turns it off alone
+- `G2_MAC_TTS_BUDGET_S`: Default: 4. Seconds the Mac gets to synthesise one sentence before the Pi loads its voice and does it itself
+- `G2_MAC_TTS_COOLDOWN_S`: Default: 30. After a failure the Mac is not asked to synthesise for this many seconds
 - `G2_MAC_EMBED_PORT`: Default: 8765. Only matters while `G2_POSE2PAW` is on. The port of the service `g2macembed` starts on the Mac
 - `G2_FLOOR_MARK`: Default: `~/.local/share/g2/floor_mark`. Written by `g2nav label LABEL`: the next three walking looks within 30 s become examples of that floor
 - `G2_EXPLORE_REQUEST`: Default: on. G2 asks "Can I go exploring?" after idling in the voice service and walks only on a yes. `0` turns the asking off

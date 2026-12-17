@@ -85,11 +85,14 @@ class PiperTTS:
         self._lock = threading.RLock()
         self._voice = None
         self._last_used = 0.0
-        self._load()
+        from .mac_tts import client_for, model_rate
+        self._mac = client_for(self._path)                              # the Mac synthesises first when it answers (voice/mac_tts.py); the Pi then does not load its voice (about 155 MB)
+        if self._mac is None:
+            self._load()
         from ..util import mem_budget
         mem_budget.register("speech", self.release, self.idle_for)       # a big model loading elsewhere may release this one while it is idle (util/mem_budget.py)
         self._sd = sd
-        self._rate = self._voice.config.sample_rate
+        self._rate = self._voice.config.sample_rate if self._voice is not None else (model_rate(self._path) or self._mac.rate)
         self._style = style or ("current" if robot_effect else "plain")   # a name from effects.VOICES
         self._cache_tag = f"{p.name}:{self._style}"                       # the speech cache is keyed by voice file + style (voice/speech_cache.py)
 
@@ -136,7 +139,7 @@ class PiperTTS:
     def warm(self) -> None:
         """Load the voice again in the background (the end of a session), so the next conversation reply does not wait for it."""
         import threading
-        if self._voice is None:
+        if self._voice is None and not (self._mac is not None and self._mac.available()):      # while the Mac answers there is nothing to warm
             threading.Thread(target=lambda: self._load(), name="piper-warm", daemon=True).start()
 
     def is_cached(self, text: str) -> bool:
@@ -146,12 +149,21 @@ class PiperTTS:
     def _synth(self, text: str):
         import numpy as np
         self._touch()
-        self._load()                                                      # a released voice comes back first
-        chunks = list(self._voice.synthesize(pronounce(text)))
-        if not chunks:
+        audio = rate = None
+        if self._mac is not None and self._mac.available():
+            try:
+                audio, rate = self._mac.synth(pronounce(text))
+            except Exception:  # noqa: BLE001 -- MacSpeechDown (logged, cooldown started) or anything else: the Pi's own voice answers
+                audio = rate = None
+        if audio is None:
+            self._load()                                                  # a released voice (or one never loaded while the Mac answered) comes back first
+            chunks = list(self._voice.synthesize(pronounce(text)))
+            if not chunks:
+                return None, self._rate
+            audio = np.concatenate([c.audio_int16_array for c in chunks])
+            rate = chunks[0].sample_rate
+        if len(audio) == 0:
             return None, self._rate
-        audio = np.concatenate([c.audio_int16_array for c in chunks])
-        rate = chunks[0].sample_rate
         if self._style != "plain":
             from .effects import apply_style
             audio = apply_style(self._style, audio, rate)

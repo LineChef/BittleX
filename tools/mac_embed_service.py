@@ -5,7 +5,7 @@
 
 POST /embed?key=<embedder key>&commit=<caller's commit> with a JPEG body answers the picture's vector as little-endian float32 bytes. It only calls the repo's own `make_embedder` (no second copy of
 the maths, no decisions); the Pi's client is pi_pipeline/vision/mac_embedder.py. A request whose commit is not this checkout's, and differs from it inside pi_pipeline/vision (a docs-only commit does not count), gets 409 (the Pi then embeds the picture itself), as does a request while this checkout's pi_pipeline/vision has uncommitted changes; a key whose model file is not in
-the Mac's models dir gets 404. GET /health answers the checkout's commit. Nothing leaves the home network: no outside calls are made. Stdlib only.
+the Mac's models dir gets 404. POST /tts?model=<voice file>&commit=<commit> with the sentence as the body answers a 4-byte sample rate then int16 samples (Piper, the same voice file as the Pi's). GET /health answers the checkout's commit. Nothing leaves the home network: no outside calls are made. Stdlib only.
 """
 from __future__ import annotations
 
@@ -64,6 +64,34 @@ def stt_get(sid: str):
             return None
         v[1] = time.monotonic()
         return v[0]
+
+
+PIPER_DIR = Path(os.environ.get("G2_MAC_PIPER_DIR") or Path(__file__).resolve().parent.parent / "models" / "piper")
+_voices: dict = {}
+_voice_lock = threading.Lock()
+
+
+def get_voice(name: str):
+    """The Piper voice file `name` (a plain file name in the Piper folder), loaded once; None if the Mac does not hold it."""
+    if not name or name != Path(name).name or not name.endswith(".onnx") or not (PIPER_DIR / name).exists():
+        return None
+    with _voice_lock:
+        if name not in _voices:
+            from piper.voice import PiperVoice
+            _voices[name] = PiperVoice.load(str(PIPER_DIR / name))
+    return _voices[name]
+
+
+def synth(name: str, text: str) -> bytes:
+    """The sentence as a 4-byte little-endian sample rate then little-endian int16 samples (the same chunks `PiperTTS._synth` joins on the Pi)."""
+    import numpy as np
+    voice = get_voice(name)
+    with _voice_lock:
+        chunks = list(voice.synthesize(text))
+    if not chunks:
+        return b""
+    audio = np.concatenate([c.audio_int16_array for c in chunks]).astype("<i2")
+    return np.int32(chunks[0].sample_rate).astype("<i4").tobytes() + audio.tobytes()
 
 
 def get_embedder(key: str):
@@ -135,8 +163,32 @@ class Handler(BaseHTTPRequestHandler):
             return self._reply(200, out.encode(), "application/json")
         self._reply(404, b"not found")
 
+    def _tts(self, u):
+        q = parse_qs(u.query)
+        n = int(self.headers.get("Content-Length") or 0)
+        if n <= 0 or n > 4000:
+            return self._reply(400, b"bad size")
+        text = self.rfile.read(n).decode("utf-8", "replace")
+        ours, theirs = mac_embedder.git_head(), (q.get("commit") or [""])[0]
+        if not mac_embedder.same_code(ours, theirs, "pi_pipeline/voice"):
+            return self._reply(409, f"commit mismatch: mac {ours[:8]} caller {theirs[:8]}".encode())
+        if mac_embedder.vision_dirty(subtree="pi_pipeline/voice"):
+            return self._reply(409, b"uncommitted changes in pi_pipeline/voice on the Mac")
+        name = (q.get("model") or [""])[0]
+        if get_voice(name) is None:
+            return self._reply(404, b"no such voice")
+        t0 = time.monotonic()
+        try:
+            out = synth(name, text)
+        except Exception as ex:                      # noqa: BLE001 -- the Pi synthesises it itself
+            return self._reply(422, str(ex).encode()[:200])
+        self._compute_ms = (time.monotonic() - t0) * 1000
+        return self._reply(200, out, "application/octet-stream")
+
     def do_POST(self):
         u = urlparse(self.path)
+        if u.path == "/tts":
+            return self._tts(u)
         if u.path.startswith("/stt/"):
             return self._stt(u)
         if u.path != "/embed":
@@ -179,6 +231,12 @@ def main(argv=None) -> int:
     if os.path.exists(VOSK_MODEL):                       # load the speech model now: the first /stt/open would otherwise take seconds and time the Pi's start-up probe out
         from pi_pipeline.voice.vosk_model import get_model
         get_model(VOSK_MODEL)
+    if PIPER_DIR.exists():                              # the same for the voice: the Pi's start-up probe is a real sentence
+        for f in sorted(PIPER_DIR.glob("*.onnx")):
+            try:
+                get_voice(f.name)
+            except Exception as ex:                    # noqa: BLE001 -- a voice that will not load is refused per request
+                print(f"voice {f.name} not loaded: {ex}", flush=True)
     srv = make_server(a.host, a.port)
     print(f"Mac embedding service on {a.host}:{a.port}, commit {mac_embedder.git_head()[:8] or 'unknown'}", flush=True)
     try:
