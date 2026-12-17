@@ -171,6 +171,8 @@ Data and review
 - `g2calauto`: run the calibration step now
 - `g2bg start`: the Mac's 30-minute background jobs
 - `g2cmds --board`: what the BiBoard did on its own
+- `g2snag flag`: note a claw snag now; `g2snag report` compares it with normal moves
+- `g2nav report`: floor, under-furniture and boredom readings of the explorations
 - `g2api 24`: API calls and cost, last 24 h
 - `g2crash 3`: why the voice service crashed
 
@@ -409,6 +411,7 @@ Every command on this page (generated; `python tools/gen_cheatsheet_index.py` re
 - `g2memory`: [Data and review](#data-and-review)
 - `g2mic`: [Most used](#most-used), [Voice and mic](#voice-and-mic)
 - `g2micon`: [Voice and mic](#voice-and-mic)
+- `g2nav`: [Data and review](#data-and-review)
 - `g2pcam`: [Camera model](#camera-model)
 - `g2pcam-pull`: [Camera model](#camera-model)
 - `g2pickbisect`: [Most used](#most-used)
@@ -435,6 +438,7 @@ Every command on this page (generated; `python tools/gen_cheatsheet_index.py` re
 - `g2send`: [Claw and camera](#claw-and-camera)
 - `g2serial`: [Bring-up and hardware](#bring-up-and-hardware)
 - `g2shutdown`: [Stop and safety](#stop-and-safety)
+- `g2snag`: [Data and review](#data-and-review)
 - `g2ssh`: [Most used](#most-used), [Setup](#setup)
 - `g2standcheck`: [Most used](#most-used)
 - `g2standup`: [Most used](#most-used)

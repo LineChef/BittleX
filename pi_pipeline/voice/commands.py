@@ -386,6 +386,15 @@ _LEARNED_QUERY = ("what have you learned", "what did you learn", "what have you 
 _FLOOR_QUERY = ("what floor am i on", "what floor are you on", "what floor is this", "which floor", "what is the floor", "whats the floor", "what surface")
 
 
+_ROOM_QUERY = ("where are you", "where are you now", "where are you right now", "which room are you in", "what room are you in", "which room is this", "what room is this",
+               "what room am i in", "which room am i in")
+
+
+def asks_room(text: str) -> bool:
+    """"where are you?" / "what room are you in?": answered on the Pi from his own room guess (memory/room_map.where_answer), no API call. Whole phrases only ("where are you going" is not one)."""
+    return _normalize(text) in _ROOM_QUERY
+
+
 def parse_floor_command(text: str) -> str | None:
     """'the floor is tile' / 'we are on the hardwood floor' / 'this is a tile floor' / 'set the floor to carpet' -> 'tile' / 'hardwood' / 'carpet'; None when it is not one."""
     n = _normalize(text)
@@ -493,7 +502,7 @@ def asks_battery(text: str) -> bool:
 def match_local_command(text: str) -> str | None:
     """Return ``"halt"``, ``"resume"``, ``"mic_status"``, ``"mic_off"``, ``"mic_on"``, ``"fall_clear"``, ``"shutdown"``, ``"come"``, ``"gait"``, ``"walk"``, ``"explore"``, ``"practice"``, ``"goal"``, ``"punt"``, ``"lob"``,
     ``"unexplore"``, ``"end_explore"``, ``"forget"``, ``"sleep"``, ``"dismiss"``, ``"chirps_on"``, ``"chirps_off"``, ``"voice_language"``,
-    ``"narration_level"``, ``"character"``, ``"floor"``, ``"floor_query"``, ``"battery_query"``, ``"recap_query"``, ``"learned_query"``, ``"converse"``, ``"end_converse"``, or ``None``. Checked in that order
+    ``"narration_level"``, ``"character"``, ``"floor"``, ``"floor_query"``, ``"room_query"``, ``"battery_query"``, ``"recap_query"``, ``"learned_query"``, ``"converse"``, ``"end_converse"``, or ``None``. Checked in that order
     -- an emergency stop wins over everything."""
     n = _normalize(text)
     if not n:
@@ -559,6 +568,8 @@ def match_local_command(text: str) -> str | None:
         return "battery_query"
     if asks_floor(text):
         return "floor_query"
+    if asks_room(text):
+        return "room_query"
     if asks_recap(text):
         return "recap_query"
     if asks_learned(text):

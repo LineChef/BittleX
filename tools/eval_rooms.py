@@ -44,7 +44,7 @@ def load(root: Path):
     items, undecodable, untimed = [], 0, 0
     for f in sorted(list((root / "survey").glob("*/*.jpg")) + list((root / "named").glob("*/*.jpg"))):
         room = rooms.get(f.name)
-        if not room:
+        if not room or f.parent.name.startswith("greenball"):        # the ball close-ups show floor, not the room (2026-12-17: 219 of 320 tagged pictures; with them the vote was 62%, without 75% on DINOv2)
             continue
         try:
             Image.open(f).load()

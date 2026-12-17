@@ -86,11 +86,24 @@ Where to look afterwards
 - `~/g2_runs/auto/<date>/`: the policy walk logs (CSV plus a JSON sidecar).
 - `~/.local/share/g2/noise.jsonl`: every command sent to the BiBoard, with the source that sent it.
 
+Getting through the house
+-------------------------
+
+Code: `behavior/nav_look.py` (each walking look), `vision/floor_reader.py`, `memory/room_map.py`, `gait/snag_watch.py`. These readings are logged first; the reactions to a rug, to furniture overhead and the automatic tile switch stay off until the logs show the readings are right (`G2_NAV_ACT=1` turns them on).
+
+- Snags: the snag watch reads every motion frame in every mode (the voice service, the goals, exploration, drills and tools) and logs one line per move: heading jitter, the change of heading, pitch and roll against the move's start, and the accelerometer's spread. A candidate signal over its line saves the last 10 s of frames. `g2snag flag` while the claw is snagged (or `g2snag flag 10` for 10 s ago) saves the frames around that moment; `g2snag report` shows the flagged moments beside normal moves of the same kind. It moves nothing.
+- Floor ahead: each walking look's floor band is compared with examples of each floor and read as the floor with most of its seven nearest examples, once two floors have 15 examples each. Examples come from walking looks under a fresh floor label (one every 20 s at most) and from `g2nav label rug` (the next three looks while he faces a rug). With the reactions on, a rug in two of the last three readings starts the bump sequence (back up, turn around), and tile in two readings in a row sets the floor label to tile, so every walk and turn plays the tile walk with the raised claw; leaving the tile sets it back.
+- Under furniture: a look whose top third is darker than 45 and under 0.40 of the floor band's brightness is a dark-top reading (normal views stay above 0.46). With the reactions on, two in a row start the bump sequence.
+- Moving on: each look is compared with the looks of the roam. When five of the last six looks match a look over a minute old (similarity 0.80 or more) after two minutes of roaming, he is bored for 60 s: every new leg turns, toward a doorway when the object gallery recognises one in the look, otherwise toward the direction he has faced least lately, and runs twice as long. `G2_EXPLORE_BOREDOM=0` turns it off.
+- Which room: each survey stop's room is guessed from the room gallery (the pictures tagged with a room in `g2pics`, sent by `g2places` as vectors without the ball close-ups, and the stops taken while a room was told). The last three stops vote; the same room on top twice in a row is a sure guess. Measured on the tagged pictures with `tools/eval_rooms.py`: right 69 percent of the time on another day's visit with the histogram embedder.
+- Room map: when the sure room changes within one roam, the two rooms are linked in the places memory; `python -m pi_pipeline.memory place map` lists the links, and the room summaries name the rooms each one connects to. "Where are you?" is answered on the Pi from the latest guess (under 15 minutes old), else the room he was told.
+- Logs: `g2nav report` (floor readings, dark-top readings, boredom, reactions, floor examples on hand), `g2snag report`, and the `room_guess` field of each line in `place_stops.jsonl`.
+
 Known limits
 ------------
 
 The wall estimator is a prototype: readings are good to 2 to 4 in between 8 and 24 in and only say far from near beyond that; glossy floor and bright patches can fool it; the camera is rolled about 4 degrees
-(not corrected, by decision), so left and right are a little biased; the left 45 degree wall was never seen clearly; there is no edge or step detector. The pictures behind it are a prototype set (some
+(not corrected, by decision), so left and right are a little biased; the left 45 degree wall was never seen clearly; there is no edge or step detector. Rugs and the gap under furniture are read but not yet acted on (see Getting through the house). The pictures behind it are a prototype set (some
 overexposed) to be retaken. Test it with a person next to G2.
 
 A roam can stall at a wall that the estimator keeps reading at the same distance, and the legs can sag during a long walk. The motion-sensor stream was being switched off by pose reads and claw looks, which blinded the fall guard, the sag check and the turn measurement; it now stays on, and roam turns report the angle the sensor counted. A fall ends the session. The BiBoard also starts an `up` of its own before some attention stand-ups, which raises the hind legs first, and its cause is not proven.

@@ -2,7 +2,8 @@
 
     python -m pi_pipeline.memory facts                 # list durable facts (importance, core, reflections marked)
     python -m pi_pipeline.memory pin 3                 # make fact #3 core (always injected); unpin 3 undoes it
-    python -m pi_pipeline.memory place [NAME|clear|list]   # tell G2 which room he is in (or: say "you're in the kitchen"); list = what he knows about each room
+    python -m pi_pipeline.memory place [NAME|clear|list|map|where]   # tell G2 which room he is in (or: say "you're in the kitchen"); list = what he knows about each room;
+                                                                     # map = which rooms connect (memory/room_map.py); where = his own guess of the room
     python -m pi_pipeline.memory sightings [N]         # what G2 saw when he looked (text, date only)
     python -m pi_pipeline.memory consolidate [--apply] # the idle-time tidy-up: dry run by default
     python -m pi_pipeline.memory usage                 # which facts shape G2's replies (injected / declared / matched counts)
@@ -116,6 +117,16 @@ def main() -> None:
         elif args.name == "clear":
             places.clear_current()
             print("  cleared")
+        elif args.name == "map":
+            print("  " + places.map_text().replace("\n", "\n  "))
+        elif args.name == "where":
+            from .room_map import where_answer
+            print("  " + where_answer())
+        elif args.name == "gallery":                      # JSON on stdin: the tagged room pictures' vectors (tools/g2_places_sync.py; no pictures)
+            import json as _json
+            import sys as _sys
+            from .room_map import import_gallery
+            print(f"  room gallery: {import_gallery(_json.load(_sys.stdin))} views")
         elif args.name == "import":                       # JSON on stdin: the room tags set in g2pics, as counts (tools/g2_places_sync.py)
             import json as _json
             import sys as _sys

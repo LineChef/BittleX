@@ -58,6 +58,7 @@ class PlaceLog:
         self.n = 0
         self._prev: tuple[float, float | None] | None = None      # (time, yaw) of the previous stop
         self.path = self._root / FILE_NAME
+        self._rooms = None                     # memory/room_map.RoomTracker: this roam's room guesses and the links between rooms (made at the first stop)
 
     def _wall(self) -> dict | None:
         try:
@@ -68,6 +69,19 @@ class PlaceLog:
             return None
         d = dict(vars(w)) if hasattr(w, "__dict__") else dict(w)
         return {k: v for k, v in d.items() if isinstance(v, (int, float, str, bool, list, tuple, type(None)))}
+
+    def _room_guess(self, emb):
+        """The room guess for this stop (memory/room_map.py): None without an embedding or a room gallery of two rooms."""
+        if emb is None:
+            return None
+        try:
+            if self._rooms is None:
+                from ..memory.room_map import RoomTracker
+                self._rooms = RoomTracker(self.path)
+            return self._rooms.stop(emb, self.session)
+        except Exception:  # noqa: BLE001
+            log.debug("room guess failed", exc_info=True)
+            return None
 
     def record_stop(self, path: str | None, meta: dict | None = None, jpeg: bytes | None = None) -> dict | None:
         """Append the record for the survey picture at `path` (None: a near-duplicate that was not kept; then `jpeg` is what the camera returned). Returns it, or None when it could not be written."""
@@ -96,7 +110,8 @@ class PlaceLog:
             self.n += 1
             rec = {"session": self.session, "n": self.n, "time": time.strftime("%Y-%m-%d %H:%M:%S", time.localtime(now)), "picture": rel,
                    "embedder": "histogram" if emb is not None else None, "embedding": emb, "wall": self._wall(),
-                   "detections": (meta or {}).get("detections", []), "yaw": yaw, "since_prev_s": since, "yaw_change": yaw_change, "room": _current_room()}
+                   "detections": (meta or {}).get("detections", []), "yaw": yaw, "since_prev_s": since, "yaw_change": yaw_change, "room": _current_room(),
+                   "room_guess": self._room_guess(emb)}
             self._root.mkdir(parents=True, exist_ok=True)
             with self.path.open("a") as f:
                 f.write(json.dumps(rec) + "\n")

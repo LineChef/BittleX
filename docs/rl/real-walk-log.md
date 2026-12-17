@@ -780,3 +780,8 @@ Camera restart investigation, 2026-12-03 (about 10:55 AM to 2:00 PM, G2 lying on
 - Kernel log: no USB event since the Pi's boot at 9:38 AM; the module's USB bridge never disconnected through the restarts.
 - Shipped: the restart handling in `vision/snapshot.py` and `vision/feed.py` (no writes while it boots, two re-asks at most, set up again after a restart, reset through RTS, RTS pulsed on every open). Bench check: 15 forced faults, 52 of 52 pictures, next picture 0.3 to 4.8 s after each.
 - Open: the restart cause. The one change not checked when they stopped was physical (G2 handled for the charger, the camera's view moved).
+
+Tile walks with the arm and the raised claw, 2026-12-15 and 2026-12-16 (kitchen tile, floor label tile, watched explorations):
+- Walk: the ARM_TILE learned walk played on every straight walk on the tile label, with the claw raised to the arm profile's walking height (50 degrees); the claw had snagged on the tile at the firmware walking angle before it was raised.
+- Turns: every arc turn (`kwkL` / `kwkR`) played the raised-claw turn on the tile label. The owner confirmed by eye that the claw stayed raised on both the walks and the turns.
+- Open: the logs show five of five turns ended within about a second by the board's own stand, set off by a byte the Pi sent while the turn skill played; tile heading drift is not measured yet.

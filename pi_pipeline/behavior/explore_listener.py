@@ -113,6 +113,9 @@ class ExploreListener:
                 return self._reply(f"Okay, the floor is {label}.{gait_mode.floor_note(label)}")
             label, _age = autolog.get_surface_info()
             return self._reply(f"I have the floor down as {label}." if label != "unknown" else "I don't know what floor I'm on.")
+        if cmd == "room_query":                       # "where are you?": the same answer as in the voice service (memory/room_map.where_answer)
+            from ..memory.room_map import where_answer
+            return self._reply(where_answer())
         if cmd == "end_explore":
             if self._on_stop:
                 self._on_stop()                       # closes the session; the voice service comes back

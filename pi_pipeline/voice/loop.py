@@ -974,6 +974,13 @@ class VoiceLoop:
             self._set_session()
             self._cue.set("idle")
             return
+        if cmd == "room_query":                           # "where are you?": his own guess from the last survey stops (memory/room_map.py), no API call
+            from ..memory.room_map import where_answer
+            self._cue.set("speaking")
+            self._speak(where_answer())
+            self._set_session()
+            self._cue.set("idle")
+            return
         if cmd in ("floor", "floor_query"):
             from ..telemetry import autolog
             self._cue.set("speaking")

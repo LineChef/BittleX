@@ -645,6 +645,14 @@ class BehaviorDriver:
         self._contact_t = time.monotonic()
         logging.getLogger("g2.wall.hit").info("IMU contact signal: %s", ev)
 
+    _obstacle_why: str | None = None             # a navigation look asked for the hit sequence (behavior/nav_look.py: a rug ahead, under furniture), taken on the next explore tick
+
+    def note_obstacle(self, why: str) -> None:
+        """A navigation look (behavior/nav_look.py, only with its act switch on) says he must not go on: a rug ahead the claw would snag on, or furniture overhead. The next tick runs the
+        same hit sequence a bump does (back up, turn around toward the open side). Called from the look thread."""
+        self._obstacle_why = str(why)
+        logging.getLogger("g2.wall.hit").info("navigation look: %s", why)
+
     def _hit_wall(self, i: DriverInputs, now: float, force: str | None = None) -> list | None:
         """He has walked into a wall (the last wall look is fresh and says blocked, or a wall 6 in or closer on three or more groups): say "ooooof", back up, then turn around toward the
         open side (user, 2026-10-10). A prototype from vision alone; a stall / jam signal is still to come. Runs as a choreography so nothing else acts until it is done.
@@ -695,7 +703,8 @@ class BehaviorDriver:
         return self._choreo.pump(now)
 
     def _from_explore(self, i: DriverInputs, now: float) -> list:
-        hit = self._hit_wall(i, now)
+        why, self._obstacle_why = self._obstacle_why, None
+        hit = self._hit_wall(i, now, force=why) if why else self._hit_wall(i, now)
         if hit is not None:
             return hit
         steer = self._wall_reflex(i, now)

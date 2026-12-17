@@ -64,6 +64,8 @@ class Explorer:
         self._target = ""
         self._legs = 0
         self._reason = "init"
+        self._bored_until = 0.0                 # boredom (behavior/nav_look.py): until then every new leg turns and runs BORED_LEG_X times longer
+        self._bored_bearing: float | None = None   # where a doorway was seen when he got bored (radians, + = right), turned to on the next leg
 
     @property
     def last_reason(self) -> str:
@@ -79,6 +81,20 @@ class Explorer:
     def cap_leg(self, secs: float) -> None:
         """End the current leg after at most `secs` seconds from its start (never longer than it already was)."""
         self._leg_cap = secs if self._leg_cap is None else min(self._leg_cap, secs)
+
+    BORED_LEG_X = 2.0                           # a bored leg is twice as long: farther from the area he keeps seeing (owner, 2026-12-17: an incentive to go from room to room)
+
+    def note_bored(self, now: float, secs: float, bearing: float | None = None) -> None:
+        """He keeps seeing the same views (behavior/nav_look.py): for `secs`, every new leg turns (toward `bearing`, a doorway seen, once; else the stalest heading) and runs longer."""
+        self._bored_until = max(self._bored_until, now + secs)
+        if bearing is not None:
+            self._bored_bearing = float(bearing)
+
+    def bored(self, now: float) -> bool:
+        return now < self._bored_until
+
+    def _leg_secs(self, now: float) -> float:
+        return self.p.explore_leg_secs * (self.BORED_LEG_X if self.bored(now) else 1.0)
 
     def hold_for(self, now: float, secs: float) -> None:
         """Stand still for `secs`: the wake word was heard and G2 should listen without his servos running."""
@@ -96,6 +112,8 @@ class Explorer:
         self._target = ""
         self._legs = 0
         self._reason = "reset"
+        self._bored_until = 0.0
+        self._bored_bearing = None
 
     def _bearing(self, det) -> float:
         return (det.center_x - 0.5) * 2.0 * self.cfg.fov_half_rad
@@ -152,15 +170,20 @@ class Explorer:
             self._leg_start = now
             self._leg_cap = None
             self._legs += 1
-            if self._rng.random() >= self.p.wander_turn_prob:      # most legs carry straight on; a wall ahead still turns him (the driver's wall steering is separate)
+            bored = self.bored(now)
+            if bored and self._bored_bearing is not None:          # a doorway was seen when he got bored: head for it
+                turn, self._bored_bearing = self._bored_bearing, None
+                return self._d(ExploreAction.TURN, turn=turn,
+                               reason=f"new leg, bored: toward the doorway ({self._legs}/{self.cfg.max_legs})")
+            if not bored and self._rng.random() >= self.p.wander_turn_prob:      # most legs carry straight on; a wall ahead still turns him (the driver's wall steering is separate)
                 return self._d(ExploreAction.TURN, turn=0.0,
                                reason=f"new leg, straight ({self._legs}/{self.cfg.max_legs})")
             heading = self.nov.stalest_heading(now)
             self.nov.see_heading(heading, now)
             turn = heading * self.p.wander_turn_bias
             return self._d(ExploreAction.TURN, turn=turn,
-                           reason=f"new leg ({self._legs}/{self.cfg.max_legs})")
-        if now - self._leg_start >= min(self.p.explore_leg_secs, self._leg_cap if self._leg_cap is not None else 1e9):
+                           reason=f"new leg{', bored' if bored else ''} ({self._legs}/{self.cfg.max_legs})")
+        if now - self._leg_start >= min(self._leg_secs(now), self._leg_cap if self._leg_cap is not None else 1e9):
             self._leg_start = None
             return self._d(ExploreAction.HOLD, reason="leg done")
         return self._d(ExploreAction.WANDER, reason="on leg")

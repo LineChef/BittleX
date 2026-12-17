@@ -169,6 +169,36 @@ def import_tagged(stats: dict) -> int:
         return 0
 
 
+def add_link(a: str, b: str) -> None:
+    """He walked from room `a` to room `b` (memory/room_map.py: the sure room guess changed within one roam). Counted both ways: the map has no direction. Never raises."""
+    try:
+        na, nb = norm(a), norm(b)
+        if not na or not nb or na == nb:
+            return
+        d = load()
+        for x, y in ((na, nb), (nb, na)):
+            lk = _entry(d, x).setdefault("links", {})
+            lk[y] = int(lk.get(y, 0)) + 1
+        save(d)
+    except Exception:  # noqa: BLE001
+        pass
+
+
+def links(d: dict | None = None) -> dict:
+    """{room: {other room: times he walked between them}}."""
+    d = d if d is not None else load()
+    return {n: dict(e.get("links") or {}) for n, e in d.items() if e.get("links")}
+
+
+def map_text(d: dict | None = None) -> str:
+    """The rooms and how they connect, one line per pair, most walked first."""
+    lk = links(d)
+    pairs = sorted({tuple(sorted((a, b))): n for a, o in lk.items() for b, n in o.items()}.items(), key=lambda kv: -kv[1])
+    if not pairs:
+        return "No rooms connected yet: a link is made when an exploration walks from one room he is sure of to another."
+    return "\n".join(f"the {a} <-> the {b}: walked {n} time{'s' if n != 1 else ''}" for (a, b), n in pairs)
+
+
 def _items(e: dict) -> dict:
     out = dict(e.get("items") or {})
     for k, v in ((e.get("tagged") or {}).get("items") or {}).items():
@@ -195,6 +225,9 @@ def summary(name: str, e: dict | None = None) -> str:
     views = int(e.get("views", 0)) + int((e.get("tagged") or {}).get("views", 0))
     if views:
         bits.append(f"I know it from {views} pictures")
+    lk = sorted((e.get("links") or {}).items(), key=lambda kv: -kv[1])
+    if lk:
+        bits.append("it connects to " + ", ".join(f"the {k}" for k, _ in lk))
     return f"The {name}: " + "; ".join(bits) + "." if bits else ""
 
 
@@ -216,4 +249,11 @@ def recall_block(user_text: str, limit: int = 3) -> str:
     lines = [s for s in (summary(n, d[n]) for n in named[:limit]) if s]
     if cur and (named or _PLACE_Q.search(t)):
         lines.insert(0, f"You were last told you are in the {cur}.")
+    try:
+        from .room_map import latest_guess
+        g = latest_guess()
+        if g and (named or _PLACE_Q.search(t)):
+            lines.insert(0, f"Your own guess from your last pictures: the {g['room']} ({'sure' if g.get('sure') else 'not sure'}).")
+    except Exception:  # noqa: BLE001
+        pass
     return "\n".join(lines)

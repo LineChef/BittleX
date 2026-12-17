@@ -361,6 +361,12 @@ g2turn3() {
 }
 # g2cmds [--board] [--hours N] [--last N]  -- what the Pi sent to the BiBoard and what the board did on its own. A move the board started itself (its voice module: you, said without "G2", or a TV in the room) shows as BOARD (NOT FROM THE PI) (the `not_from_pi` flag); BOARD (on its own) is timing only and misses moves while the Pi is busy.
 g2cmds() { : "${G2_PI:?set G2_PI to user@host of the Pi}"; ssh "$G2_PI" "cd ~/bittleX && PYTHONPATH=. pi_pipeline/.venv/bin/python -m pi_pipeline.link.command_log $*"; }
+# g2snag flag [SECONDS_AGO] [note] | report [--hours H]  -- the snag watch (log only, every mode): `flag` while the claw is snagged or he pushes against something (or `flag 10` for 10 s ago) saves
+#   the motion frames around that moment; `report` shows the flagged snags beside normal moves of the same kind, signal by signal, to find what a snag looks like before a response is built.
+g2snag() { : "${G2_PI:?set G2_PI to user@host of the Pi}"; ssh "$G2_PI" "cd ~/bittleX && PYTHONPATH=. pi_pipeline/.venv/bin/python -m pi_pipeline.gait.snag_watch ${*:-report}"; }
+# g2nav label rug|tile|hardwood | report [--hours H]  -- the navigation looks of an exploration (floor reader, under-furniture check, boredom): `label rug` while he faces a rug saves the next walking
+#   looks' floor patches as rug examples; `report` shows the floor readings, the dark-top readings and the boredom turns.
+g2nav() { : "${G2_PI:?set G2_PI to user@host of the Pi}"; ssh "$G2_PI" "cd ~/bittleX && PYTHONPATH=. pi_pipeline/.venv/bin/python -m pi_pipeline.behavior.nav_look ${*:-report}"; }
 # g2sync [status|run|now TASK]  -- every copy from the Pi to this Mac in one job (goal data, pictures, walk logs, wall pictures, the memory DB, the logs), each on its own schedule.
 #   status: when each last worked and STALE if too old. run: the ones that are due. now TASK (or now all): that one now. The background loop (g2_bg_jobs.sh) runs it every 30 min.
 g2sync() {

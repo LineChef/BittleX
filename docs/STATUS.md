@@ -10,7 +10,7 @@ G2 is a Petoi Bittle X quadruped with a Raspberry Pi on his back: he walks, talk
 At a glance
 -----------
 
-- Walking: works on hardwood. Tile and carpet are not solved.
+- Walking: works on hardwood. On tile the arm's learned tile walk has run on G2 with the claw raised on walks and turns; heading drift on tile and carpet are not solved.
 - Voice conversation and memory: work (wake word, local commands, Claude replies, facts and conversations kept between sessions).
 - Exploration: works in a small room; a roam can still bump a wall several times.
 - Ball punt goal: works some of the time; falls during turns are the main problem.
@@ -43,13 +43,14 @@ What works
 What is deployed
 ----------------
 
-- Walking policy: V7 (`DEFAULT_POLICY` in `pi_pipeline/gait/residual_policy.py`), trained from scratch for 20 million steps on the pod and head payload; the arm's own policies play where the learned walk is chosen with the arm fitted: ARM_TILE (ARMW trained on further for the tile floor, simulator only so far) on tile, ARMW for the spoken high step. Earlier policies stay on the Pi as fallbacks.
+- Walking policy: V7 (`DEFAULT_POLICY` in `pi_pipeline/gait/residual_policy.py`), trained from scratch for 20 million steps on the pod and head payload; the arm's own policies play where the learned walk is chosen with the arm fitted: ARM_TILE (ARMW trained on further for the tile floor; walked on G2 on tile on Dec 15 and 16, the claw raised on walks and turns) on tile, ARMW for the spoken high step. Earlier policies stay on the Pi as fallbacks.
 - Basket goal: the full round described on [The basket](goals/basket.md), including the circle search, the carried tub estimate after a pick-up and the near-tub back-up, the confirm's two-picture rules and the owner's make verdict. `g2basketchain` runs sessions back to back.
 - Pi software: the voice service starts in about 33 s; Piper and Vosk are released during goal sessions to save memory, and the goal's fixed lines are pre-made at idle.
 - Deployed Dec 13 and untested on G2: after the post-pick turn, a tub not in view gets a 6-inch back-up and another look every time (no step forward; an edge-cut reading does not cancel it).
 - Deployed Dec 13 and untested on G2: the claw-down tub finder reads a tub point-blank at the claw (a band up to 400 px wide, was 200) and a far tub whose band sits a few rows higher in the picture (floor-row limit 55, was 58); on the Dec 12 and 13 pictures 12 of 566 readings changed, all by eye real tubs, no negative reads a tub. A line-up reading cut off by the picture's edge inside the 8-inch buffer backs up at once instead of nudging first.
 - Dec 13, 2:50 to 3:30 AM on G2: the changes below ran in about 10 sessions: 3 made, 2 missed, 1 fall (the first circle pivot after a lost puck, cause open), several stopped by the owner during the circle; line-ups were slow.
 - Deployed Dec 13: a puck seen and then lost (after the back-up and one re-look) no longer starts pivot scans or looks beside the tub in place; he walks to the tub, turns it beside him and runs the circle search, the same as a first look with no puck (up to 3 circles, then the round ends as puck not found). The pick-up drill keeps its scan. The arc search always goes clockwise (owner, Dec 13): the line-up's arc scan no longer turns left when the tub was last seen on the left.
+- Committed and waiting for the next deploy: house navigation, log first ([Exploration mode](guides/exploration-mode.md)). The snag watch logs the motion sensor's signals of every move in every mode, and the moments flagged with `g2snag flag`, to find what a claw snag looks like; it moves nothing. Each exploration look reads the floor ahead (hardwood, tile, rug, once it has examples of two floors; `g2nav label rug` makes rug examples), a dark top of the picture (under furniture) and how familiar the view is; boredom (the same views for a while) makes the next legs turn and run twice as long, toward a doorway the gallery recognises. Rug and furniture reactions and the automatic tile switch stay off (`G2_NAV_ACT=1`) until the logs show the readings are right. Each survey stop guesses the room, a sure change of room within a roam links the two rooms in the room map, and "where are you?" is answered on the Pi.
 - Committed and waiting for the next deploy (at the start of the next hardware session): all 101 "Power level N percent." lines pre-made at idle, the line-up's `estimate_check` log of the carried tub against its first reading, and the stand check tool (`g2standcheck`).
 
 Tested on the real robot
@@ -61,6 +62,7 @@ Tested on the real robot
 - The lob: about 25 inches with the claw cradling the puck fully ([Throw results](hardware/throw-results.md)).
 - Basket goal: makes on the first throw from a tub reading of 16.0 to 17.0 inches; after a miss the circle search has found a placed puck and picked it up; the back-to-back chain has run. Dec 12: of the last 14 circle searches, 11 turned the tub beside him, 10 picked up the puck, 9 read the tub again and 6 threw.
 - Self-righting: the claw flip rolled him onto his belly 3 of 3 by hand on Dec 9 (both sides), and once in the voice service.
+- Tile: the ARM_TILE learned walk and the raised-claw turn ran in watched explorations on the kitchen tile on Dec 15 and 16; the claw stayed raised on the walks and on the turns, checked by eye. The turns were cut short by the board's own stand (see What happens next).
 - Exploration: short roams in tight rooms with wall turns, bump sequences, survey pictures and narration.
 
 ### Not yet run on G2
@@ -82,7 +84,7 @@ Known limitations
 7. The camera module restarts on its own now and then; the handling keeps each restart to a few seconds, the cause is not found ([Detection layer](vision/detection-layer.md)).
 8. The board's yaw reading does not match real rotation and differs by side, so turns are measured by the camera where it matters.
 9. Brighter rooms are untested: the finders' fits come from pictures averaging 85 to 137 brightness, and a brightening test made the tub reads much worse.
-10. Carpet (every gait fails on about a quarter inch of pile), ledges above 0.3 in (in simulation) and tile heading drift are not solved.
+10. Carpet and rugs (every gait fails on about a quarter inch of pile, and the claw snags on a rug's edge), ledges above 0.3 in (in simulation) and tile heading drift are not solved.
 11. The wall estimator needs recalibrating for the claw camera; a repeated "8 in" reading is distrusted.
 12. Speech can arrive 7 to 17 seconds late in exploration; about four in seven wake-word triggers were nearby talk.
 

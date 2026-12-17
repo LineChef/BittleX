@@ -93,6 +93,15 @@ def _start_interest(survey, saver, vision, rt, settings, args):
             return False
         return watch.gate(now)
     survey.gate = _gate
+    from .behavior import nav_look
+    nav = nav_look.NavLook(on_obstacle=rt.driver.note_obstacle,                        # the navigation look (behavior/nav_look.py): floor, furniture overhead, boredom; reactions only with G2_NAV_ACT=1
+                           on_bored=lambda bearing: rt.driver.explorer.note_bored(time.monotonic(), nav_look.BORED_S, bearing),
+                           doorway=lambda img: nav_look.doorway_bearing(img, gallery, scorer.embedder))
+    rt.nav_look = nav
+
+    def nav_snap(snap):
+        nav.look(snap.jpeg, walking=rt.driver.phase() == "move")
+    watch.on_snap = nav_snap
     if os.environ.get("G2_WALL_DRYRUN", "1") != "0":                    # the wall estimator reads the same peeks and only LOGS what it would do (vision/wall_distance.py); it never moves G2
         from .vision.embedder import to_image
         from .vision import wall_distance as wd
@@ -112,6 +121,7 @@ def _start_interest(survey, saver, vision, rt, settings, args):
                 seen_near["t"] = now
             if os.environ.get("G2_WALL_STEER", "1") != "0":
                 watch.every_s = fast_s if now - seen_near["t"] <= 20.0 else slow_s      # look more often only while a wall was seen close in the last 20 s
+            nav_snap(snap)
         watch.on_snap = wall_look
         watch.skip_scoring = lambda: time.monotonic() - seen_near["t"] <= 20.0      # a wall (NEAR_LOOK_IN or closer) was seen in the last 20 s: its base is not an unknown object
         log.info("wall dry run ON (%s): logging to %s, nothing moves", "calibrated" if cal else "not calibrated yet", wd.LOG_PATH)

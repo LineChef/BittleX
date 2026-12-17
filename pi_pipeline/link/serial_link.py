@@ -1420,9 +1420,23 @@ class SerialLink:
                         self._still_frames += 1
                         self._still_peak = max(self._still_peak, math.degrees(max(abs(r[0]), abs(r[1]))))
                         self._note_upright(line, r)
+                        self._note_snag(line, r)
             except Exception:  # noqa: BLE001
                 pass
         return out
+
+    _snag = None                                  # the snag watch (gait/snag_watch.py): every frame of every mode, log only
+
+    def _note_snag(self, line: str, r) -> None:
+        """One motion frame to the snag watch with what the legs were last told (owner, 2026-12-17: always on, whatever he is doing). It only logs; a failure is swallowed."""
+        try:
+            if self._snag is None:
+                from ..gait.snag_watch import SnagWatch
+                self._snag = SnagWatch()
+            from ..gait.imu_parse import parse_imu_accel
+            self._snag.frame(math.degrees(r[0]), math.degrees(r[1]), math.degrees(r[2]), parse_imu_accel(line), getattr(self, "last_motion_command", "") or "")
+        except Exception:  # noqa: BLE001
+            log.debug("snag watch failed", exc_info=True)
 
     _upright_since: float | None = None           # when the motion data last started reading him upright (under body.UPRIGHT_CLEAR_DEG), None while it does not
 
