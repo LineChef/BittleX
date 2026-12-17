@@ -290,6 +290,8 @@ g2pimem() {
 g2embedder() { bash "$G2_ROOT/tools/g2_switch_embedder.sh" "$@"; }
 # g2macembed start|stop|restart|status|bench [N]  -- the Mac's picture-embedding service (the Pose2Paw offload, tools/mac_embed_service.py): the Pi asks it first when G2_POSE2PAW=1 and G2_MAC_EMBED are set (`bench` sets G2_POSE2PAW=1 for its own Pi call), and embeds the picture itself on any failure. A deploy restarts it if it is running; `bench` times Pi against Mac from the Pi's side.
 g2macembed() { bash "$G2_ROOT/tools/g2_mac_embed.sh" "$@"; }
+# g2pose2paw on|off|status  -- Pose2Paw in one step (owner, 2026-12-17: it happens automatically when we use the feature): `on` starts the Mac service and sets G2_POSE2PAW=1 and G2_MAC_EMBED (this Mac's address, read fresh) in the Pi's .env; `off` removes both and stops the service.
+g2pose2paw() { bash "$G2_ROOT/tools/g2_pose2paw.sh" "$@"; }
 g2places() { python3 "$G2_ROOT/tools/g2_places_sync.py" "$@"; }
 g2pics() {
   : "${G2_PI:?set G2_PI to user@host of the Pi}"
