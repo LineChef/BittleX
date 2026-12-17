@@ -50,7 +50,11 @@ class InterestWatch:
             try:
                 self.on_snap(snap)
             except Exception:  # noqa: BLE001
-                log.debug("on_snap failed", exc_info=True)
+                if not getattr(self, "_snap_warned", False):
+                    self._snap_warned = True              # the first failure in the journal: the wall look and the navigation look ride this call (a debug-only failure hid a broken nav look, Dec 17)
+                    log.warning("on_snap failed (later failures only at debug)", exc_info=True)
+                else:
+                    log.debug("on_snap failed", exc_info=True)
         if self.skip_scoring is not None:
             try:
                 if self.skip_scoring():

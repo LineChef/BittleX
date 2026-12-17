@@ -12,6 +12,11 @@ from pi_pipeline.personality.traits import BehaviorParams
 from pi_pipeline.tests.test_driver import Clk, payloads
 from pi_pipeline.vision.wall_distance import WallReading
 
+@pytest.fixture(autouse=True)
+def _turn_in_place(monkeypatch):
+    """These tests pin the wall turn in place; since 2026-12-17 a wall turn is the 3-point turn (test_three_point_wall.py)."""
+    monkeypatch.setenv("G2_THREE_POINT", "0")
+
 
 def _both(t, state="near", nearest=14.0, turn="left", confirmed=True, groups=3, votes=2, parallel=None):
     """The same look as the driver's WallReading and the chase's WallSeen."""

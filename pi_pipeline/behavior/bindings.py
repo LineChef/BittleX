@@ -25,7 +25,7 @@ import logging
 
 from ..link import opencat
 from .chirps import CHIRP, ChirpMood
-from .driver import DriverTick, Effect, EffectKind, UrgentTurn
+from .driver import DriverTick, Effect, EffectKind, ThreePointTurn, UrgentTurn
 
 log = logging.getLogger("g2.behavior.bindings")
 
@@ -103,6 +103,10 @@ class DriverBindings:
             rad = float(e.payload or 0.0)
             fn = (self.walker and _call(self.walker, "turn"))
             if fn:
+                three = self.walker and _call(self.walker, "three_point")
+                if isinstance(e.payload, ThreePointTurn) and three:
+                    three(rad)                           # back up while turning, then the forward turn (behavior/wall_rules.py)
+                    return f"turn3:{rad:+.2f}"
                 if isinstance(e.payload, UrgentTurn):
                     fn(rad, urgent=True)                 # cancels a timed turn that is already running
                     return f"turn!:{rad:+.2f}"

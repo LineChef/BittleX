@@ -50,6 +50,9 @@ RUN: dict | None = None      # the snag test run in progress in this process ({"
 _CURRENT = object()          # `_write(row)` stamps the run in progress; a move's own lines pass the run that was in progress when the move began
 
 
+HOLD_MARK_S = 3.0             # an event this soon after a stand hold is marked with it (`after_hold_s`)
+
+
 def set_run(info: dict | None) -> None:
     """Start (a dict with at least "run" and "setup") or end (None) a snag test run in this process; its start is logged as a `run` line."""
     global RUN
@@ -142,6 +145,7 @@ class SnagWatch:
         self._mark_check_t = 0.0
         self._pending: list[dict] = []           # flags waiting for their 5 s after
         self.segments = self.events = self.flags = 0
+        self._last_hold: float | None = None
 
     # --- the log ---
     def _write(self, row: dict, run=_CURRENT) -> None:
@@ -183,6 +187,18 @@ class SnagWatch:
             self._mark_check_t = now
             self._check_mark(now)
         self._flush_marks(now)
+
+    def note_hold(self) -> None:
+        """The stand hold sent the stand angles again (`SerialLink.hold_stand`): it changes no motion command, so without this a hold inside a move was invisible here, and on Dec 17 the walk jitter
+        line fired 4.0 to 4.4 s into almost every walk, right when the first hold went out. Each move's segment lists its holds (`holds_s`, seconds into the move) and an event within HOLD_MARK_S
+        after a hold carries `after_hold_s`, so a hold is never read as a snag. Never raises."""
+        try:
+            now = self._clock()
+            self._last_hold = now
+            if self._seg is not None:
+                self._seg.setdefault("holds", []).append(round(now - self._seg["t0"], 1))
+        except Exception:  # noqa: BLE001
+            pass
 
     # --- the signals of a stretch of frames ---
     @staticmethod
@@ -243,7 +259,8 @@ class SnagWatch:
             seg["fired"].add(sig)
             self.events += 1
             self._write({"type": "event", "time": time.strftime("%Y-%m-%d %H:%M:%S", time.localtime(self._wall())), "signal": sig, "value": val, "line": line if sig == "walk_jitter_deg" else CANDIDATES[sig],
-                         "cmd": seg["cmd"], "kind": seg["kind"], "into_move_s": round(now - seg["t0"], 1), "signals": s, "frames": self._frames(now - EVENT_FRAMES_S, now)}, run=seg.get("run"))
+                         "cmd": seg["cmd"], "kind": seg["kind"], "into_move_s": round(now - seg["t0"], 1), "signals": s, "frames": self._frames(now - EVENT_FRAMES_S, now),
+                         **({"after_hold_s": round(now - self._last_hold, 1)} if self._last_hold is not None and now - self._last_hold <= HOLD_MARK_S else {})}, run=seg.get("run"))
 
     def _frames(self, t_from: float, t_to: float) -> list:
         return [[round(f[0] - t_to, 2), round(f[1], 1), round(f[2], 1), round(f[3], 1), _r(f[4])] for f in self._ring if t_from <= f[0] <= t_to]
@@ -256,7 +273,7 @@ class SnagWatch:
         if seg["kind"] != "rest" and dur >= SEGMENT_MIN_S:
             self.segments += 1
             row = {"type": "segment", "time": time.strftime("%Y-%m-%d %H:%M:%S", time.localtime(seg["wall0"])), "cmd": seg["cmd"], "kind": seg["kind"], "dur_s": round(dur, 1),
-                   "events": sorted(seg["fired"]), **self.signals(seg["frames"], seg["kind"])}
+                   "events": sorted(seg["fired"]), **({"holds_s": seg["holds"]} if seg.get("holds") else {}), **self.signals(seg["frames"], seg["kind"])}
             if seg.get("run"):          # a snag test run keeps every frame of its moves (seconds into the move, roll, pitch, yaw, accel magnitude) to tune a detector on
                 row["trace"] = [[round(f[0] - seg["t0"], 2), round(f[1], 1), round(f[2], 1), round(f[3], 1), _r(f[4])] for f in seg["frames"]]
             self._write(row, run=seg.get("run"))

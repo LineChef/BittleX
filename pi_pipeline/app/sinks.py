@@ -187,6 +187,59 @@ class WalkerSink:
         self._watch_turn(side, math.degrees(abs(r)), dur)
         self._stop_on_yaw(side, math.degrees(abs(r)) * self.TURN_GAIN, dur)
 
+    def three_point(self, rad: float) -> None:
+        """The 3-point turn at a wall (behavior/wall_rules.py, owner 2026-12-17): back up while turning (the other side's back gait) until the heading changed THREE_POINT_BACK_DEG, at most
+        THREE_POINT_BACK_MAX_S (no gyro: THREE_POINT_BACK_TIMED_S), then at once the forward arc turn of `rad` (+ = right) toward the side he ends up facing, ended on the gyro like every turn.
+        `turning()` is true for the whole of it, so no walk cuts it short. Never raises."""
+        from ..behavior import wall_rules
+        if self._held:
+            return
+        side = "right" if float(rad) >= 0 else "left"
+        back_tok, _fwd = wall_rules.three_point_tokens(side)
+        self._firmware()
+        self._last = ""
+        self._link.send(back_tok, read_reply=False)
+        start = self._clock()
+        cap = wall_rules.THREE_POINT_BACK_MAX_S if self.yaw_fn is not None else wall_rules.THREE_POINT_BACK_TIMED_S
+        self._turn_until = until = start + cap + 9.0          # the whole move; the forward half sets its own end
+        log.info("3-point turn %s: back up turning (%s) until %.0f deg or %.1f s, then turn %.0f deg forward", side, back_tok, wall_rules.THREE_POINT_BACK_DEG, cap, math.degrees(abs(float(rad))))
+
+        def run():
+            try:
+                from ..behavior.ball_chase import YAW_SPIKE_MARGIN_DEG, YAW_SPIKE_RATE_DEG_S, _yaw_diff, align_stop_at
+                fn = self.yaw_fn
+                y0 = fn() if fn is not None else None
+                d = acc = 0.0
+                while self._clock() - start < cap and self._turn_until == until:
+                    time.sleep(0.05)
+                    if y0 is None:
+                        continue
+                    y = fn()
+                    if y is None:
+                        continue
+                    run_s = self._clock() - start
+                    dd = abs(_yaw_diff(y, y0))
+                    if dd > YAW_SPIKE_RATE_DEG_S * run_s + YAW_SPIKE_MARGIN_DEG:
+                        acc, y0 = acc + d, y            # a spike: count from here
+                        d = 0.0
+                        continue
+                    d = dd
+                    if acc + d >= align_stop_at(wall_rules.THREE_POINT_BACK_DEG):
+                        break
+                self.last_back_turn_deg = None if y0 is None else round(acc + d, 1)
+                if self._turn_until != until:
+                    return                              # cancelled (a hold, a fall, a newer urgent turn)
+                log.info("3-point turn: the back half turned %s deg in %.1f s", self.last_back_turn_deg, self._clock() - start)
+                self._turn_until = 0.0                  # the forward half is an ordinary urgent turn (it ends on the gyro)
+                self.turn(float(rad), urgent=True)
+            except Exception:  # noqa: BLE001
+                log.debug("3-point turn failed", exc_info=True)
+                self._turn_until = 0.0
+
+        threading.Thread(target=run, name="three-point", daemon=True).start()
+
+    last_back_turn_deg = None
+
     def _turn_rate(self, side: str) -> float:
         """The turn rate (deg/s): G2's own measured pace for this attachment and floor once there is enough of it (behavior/chase_pace.py, the book the ball chase uses), else the fixed table."""
         try:

@@ -84,6 +84,11 @@ class UrgentTurn(float):
     """A turn (radians, + = right) that must cancel any turn already running: a wall is in front of him (the walker ignores a new turn while a timed one runs, which swallowed the first wall turn, 2026-10-10)."""
 
 
+class ThreePointTurn(UrgentTurn):
+    """A wall 3-point turn (radians, + = right: the side he ends up facing): back up while turning until the heading changed `wall_rules.THREE_POINT_BACK_DEG`, then the forward turn of this size
+    the same way round (the walker's `three_point`). Urgent, like every wall turn."""
+
+
 @dataclass
 class Effect:
     """One abstract action a tick produced -- a binding layer maps this onto
@@ -618,9 +623,16 @@ class BehaviorDriver:
             self.chirper.fired(now)
             _chirp_log.info("chirp %s asked for (%s)", ChirpMood.AVOID.value, why)
             fx.append(Effect(EffectKind.CHIRP, ChirpMood.AVOID, why))
-        fx.append(Effect(EffectKind.TURN, UrgentTurn(rad), why))
+        fx.append(Effect(EffectKind.TURN, self._away_from_wall(rad), why))
         self._last_reason = why
         return fx
+
+    def _away_from_wall(self, rad: float) -> "UrgentTurn":
+        """Every turn away from a wall he faces: the 3-point turn (wall_rules), which also holds off the next wall reaction for as long as it can run; `G2_THREE_POINT=0` = the turn in place."""
+        if not wall_rules.three_point_on():
+            return UrgentTurn(rad)
+        self._wall_turn_until = max(self._wall_turn_until, self._clock() + wall_rules.THREE_POINT_BACK_MAX_S + self.WALL_TURN_HOLD_S)
+        return ThreePointTurn(rad)
 
     # MODE-SPECIFIC(behavior/driver.py, 2026-12-17): the clear-path check and the go-around run in the exploration only (owner: "limit these to exploration mode for now");
     # registered in docs/specification/mode-exceptions.md. Both log every decision (wall_turns.jsonl, DIAG) to collect the data the real behavior needs.
@@ -664,7 +676,7 @@ class BehaviorDriver:
         why = f"clear path: still {w.nearest_in if w.nearest_in is not None else 0:g} in ahead after the turn (try {self._clear_tries}): turn {side}"
         self._wall_state.log_reaction("clear_path", math.degrees(abs(rad)), w.nearest_in, side, why, now=now)
         logging.getLogger("g2.wall.steer").info("%s", why)
-        return [Effect(EffectKind.DIAG, ("clear_path", why), why), Effect(EffectKind.TURN, UrgentTurn(rad), why)]
+        return [Effect(EffectKind.DIAG, ("clear_path", why), why), Effect(EffectKind.TURN, self._away_from_wall(rad), why)]
 
     def _go_around(self, w, now: float, blocked: bool) -> list | None:
         """Something narrow ahead (at most AROUND_MAX_GROUPS of the five column groups near; a reaction needs two, so today exactly two, not blocked, farther than the one-look stop distance): turn about 45 degrees to the open side,
@@ -767,15 +779,21 @@ class BehaviorDriver:
         if self.chirper is not None:
             self.chirper.fired(now)
             steps.append((0.0, Effect(EffectKind.CHIRP, ChirpMood.HIT, why)))
-        from ..gait import back_straight
-        t = 0.3
-        for token, secs in back_straight.plan(self.HIT_BACK_S):                    # the same back-up as every mode (gait/back_straight.plan: the long mix at this length)
-            steps.append((t, Effect(EffectKind.SKILL, token, "hit: back up")))
-            t += secs
-        steps += [(0.3 + self.HIT_BACK_S, Effect(EffectKind.SKILL, "kbalance", "hit: stop backing up")),
-                  (0.3 + self.HIT_BACK_S + 0.5, Effect(EffectKind.TURN, UrgentTurn(rad), "hit: turn around"))]
-        self._choreo.start("hit", steps, now=now)
-        self._hit_until = now + 0.3 + self.HIT_BACK_S + 0.5 + 9.0             # no new reaction until the turn-around should be done
+        if wall_rules.three_point_on():                                            # the 3-point turn (owner, 2026-12-17): the turning back-up gives the first 90 degrees, the forward turn the rest of the turn-around
+            fwd = max(abs(rad) - math.radians(wall_rules.THREE_POINT_BACK_DEG), 0.5) * (1.0 if rad >= 0 else -1.0)
+            steps.append((0.3, Effect(EffectKind.TURN, ThreePointTurn(fwd), "hit: 3-point turn around")))
+            self._choreo.start("hit", steps, now=now)
+            self._hit_until = now + 0.3 + wall_rules.THREE_POINT_BACK_MAX_S + 9.0       # no new reaction until the turn-around should be done
+        else:
+            from ..gait import back_straight
+            t = 0.3
+            for token, secs in back_straight.plan(self.HIT_BACK_S):                    # the same back-up as every mode (gait/back_straight.plan: the long mix at this length)
+                steps.append((t, Effect(EffectKind.SKILL, token, "hit: back up")))
+                t += secs
+            steps += [(0.3 + self.HIT_BACK_S, Effect(EffectKind.SKILL, "kbalance", "hit: stop backing up")),
+                      (0.3 + self.HIT_BACK_S + 0.5, Effect(EffectKind.TURN, UrgentTurn(rad), "hit: turn around"))]
+            self._choreo.start("hit", steps, now=now)
+            self._hit_until = now + 0.3 + self.HIT_BACK_S + 0.5 + 9.0             # no new reaction until the turn-around should be done
         self._wall_turn_until = self._hit_until
         self._last_reason = why
         return self._choreo.pump(now)

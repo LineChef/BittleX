@@ -61,3 +61,19 @@ def test_a_skill_the_board_starts_with_no_skill_from_the_pi_is_marked_not_from_t
     rows = [json.loads(x) for x in (tmp_path / "c.jsonl").read_text().splitlines() if '"board"' in x]
     assert [(r["line"], r["not_from_pi"]) for r in rows] == [("wkArmL", False), ("ck", True), ("Voltage: 7.80 V", False)]
     assert rows[1]["unprompted"] is False                 # the timing flag alone could not tell
+
+
+def test_the_boards_rest_line_after_the_pis_own_rest_is_not_flagged(tmp_path, monkeypatch):
+    """Dec 17 explorations: all 21 'rest' lines flagged as not from the Pi came 3 to 5 s after the Pi's own krest."""
+    monkeypatch.setenv("G2_COMMAND_LOG", str(tmp_path / "cmd.jsonl"))
+    monkeypatch.setattr(cl, "_last_skill_t", None)
+    monkeypatch.setattr(cl, "_last_rest_t", None)
+    t = [1000.0]
+    monkeypatch.setattr(cl.time, "monotonic", lambda: t[0])
+    assert cl.foreign_skill("rest") is True                   # no rest from the Pi: the board's own
+    cl.sent("krest")
+    t[0] += 4.5
+    assert cl.foreign_skill("rest") is False                  # the Pi's rest, named when the lie-down ends
+    assert cl.foreign_skill("up") is True                     # any other skill name is judged as before
+    t[0] += 3.0
+    assert cl.foreign_skill("rest") is True                   # 7.5 s on: not ours any more

@@ -100,7 +100,7 @@ def _start_interest(survey, saver, vision, rt, settings, args):
     rt.nav_look = nav
 
     def nav_snap(snap):
-        nav.look(snap.jpeg, walking=rt.driver.phase() == "move")
+        nav.look(snap.jpeg, walking=rt.driver.phase == "move")      # `phase` is a property: calling it raised on every look, so no navigation look was ever logged (Dec 17)
     watch.on_snap = nav_snap
     if os.environ.get("G2_WALL_DRYRUN", "1") != "0":                    # the wall estimator reads the same peeks and only LOGS what it would do (vision/wall_distance.py); it never moves G2
         from .vision.embedder import to_image

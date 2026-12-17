@@ -2,6 +2,12 @@
 from pi_pipeline.behavior import EffectKind, DriverInputs
 from pi_pipeline.tests.test_driver import payloads
 from pi_pipeline.tests.test_wall_steer import _explorer, _wall
+import pytest
+
+@pytest.fixture(autouse=True)
+def _turn_in_place(monkeypatch):
+    """These tests pin the wall turn in place; since 2026-12-17 a wall turn is the 3-point turn (test_three_point_wall.py)."""
+    monkeypatch.setenv("G2_THREE_POINT", "0")
 
 
 def _turned_away(monkeypatch):

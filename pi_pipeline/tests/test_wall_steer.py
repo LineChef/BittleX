@@ -23,6 +23,11 @@ def _wall(c, state="near", confirmed=True, turn="left", inches=9.0, age=0.5, gro
 
 import pytest
 
+@pytest.fixture(autouse=True)
+def _turn_in_place(monkeypatch):
+    """These tests pin the wall turn in place; since 2026-12-17 a wall turn is the 3-point turn (test_three_point_wall.py)."""
+    monkeypatch.setenv("G2_THREE_POINT", "0")
+
 
 @pytest.fixture(autouse=True)
 def _chirp_on(monkeypatch):

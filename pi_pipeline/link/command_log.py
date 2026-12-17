@@ -34,6 +34,8 @@ from pathlib import Path
 log = logging.getLogger("g2.cmdlog")
 UNPROMPTED_S = 1.5
 FOREIGN_SKILL_S = 2.0          # a skill name the board prints with no skill from the Pi in this many seconds before it: `not_from_pi` (its voice module, e.g. a TV in the room, 2026-11-02)
+REST_ECHO_S = 6.0              # the board's own "rest" line comes 3 to 5 s after the Pi's rest (21 of 21 flags in the Dec 17 explorations were that): within this long it is the Pi's rest, not the board's
+_last_rest_t: float | None = None
 _SKILL_LINE = re.compile(r"^[A-Za-z][A-Za-z0-9]{1,15}$")     # how the board names a skill it starts ("balance", "wkArmL", "ck", "hi"): not the one-letter echoes, not "Voltage: ..."
 _last_skill_t: float | None = None
 MAX_BYTES = 4 * 1024 * 1024
@@ -92,12 +94,14 @@ def _append(row: dict) -> None:
 
 def sent(command: str, source: str | None = None) -> None:
     """A command the Pi wrote to the board. Never raises."""
-    global _last_skill_t
+    global _last_skill_t, _last_rest_t
     c = (command or "").strip()
     if not c or _is_stream(c):
         return
     if c[:1] in ("k", "K") or c == "d":
-        _last_skill_t = time.monotonic()                  # the board prints the skill's name when it starts it: a name with no recent Pi skill is not ours (`K ...`: an eased K skill, logged by its kind)
+        _last_skill_t = time.monotonic()
+    if c in ("krest", "d"):
+        _last_rest_t = time.monotonic()                   # the board names the rest it plays a few seconds later (the eased lie-down ends on it)                  # the board prints the skill's name when it starts it: a name with no recent Pi skill is not ours (`K ...`: an eased K skill, logged by its kind)
     try:
         _append({"t": time.strftime("%Y-%m-%d %H:%M:%S"), "dir": "pi", "cmd": c[:80], "source": source or _caller(), "origin": origin()})
     except Exception:  # noqa: BLE001
@@ -147,6 +151,8 @@ def foreign_skill(line: str, now: float | None = None) -> bool:
     if not _SKILL_LINE.match(s):
         return False
     now = time.monotonic() if now is None else now
+    if s == "rest" and _last_rest_t is not None and now - _last_rest_t <= REST_ECHO_S:
+        return False                                      # the board's line for the Pi's own rest, printed when the lie-down ends
     return _last_skill_t is None or now - _last_skill_t > FOREIGN_SKILL_S
 
 

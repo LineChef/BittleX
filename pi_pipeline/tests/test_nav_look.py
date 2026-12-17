@@ -199,3 +199,18 @@ def test_mode_check_refuses_a_second_snag_watch_or_navigation_look(tmp_path, mon
     monkeypatch.setattr(CM, "PKG", pkg)
     got = sorted((v["rule"], v["file"], v["line"]) for v in CM.violations() if v["rule"] in ("R21", "R22"))
     assert got == [("R21", "goals/own.py", 1), ("R22", "goals/own.py", 2), ("R22", "goals/own.py", 3)]
+
+
+def test_the_exploration_reads_the_driver_phase_as_a_property_and_a_failed_look_warns_once(caplog):
+    """Dec 17: `rt.driver.phase()` raised on every look (phase is a property) and the failure was only at debug: no navigation look was ever logged."""
+    import inspect
+    import logging
+    from pi_pipeline import explore_session
+    from pi_pipeline.behavior import nav_look
+    assert ".phase()" not in inspect.getsource(explore_session)
+    n = nav_look.NavLook(on_obstacle=lambda w: None, on_bored=lambda b: None, doorway=lambda i: None)
+    n._look = lambda img, walking: (_ for _ in ()).throw(ValueError("broken"))
+    with caplog.at_level(logging.DEBUG, logger=nav_look.log.name):
+        assert n.look(b"x") == {} and n.look(b"x") == {}
+    warns = [r for r in caplog.records if r.levelno == logging.WARNING]
+    assert len(warns) == 1 and "navigation look failed" in warns[0].getMessage()

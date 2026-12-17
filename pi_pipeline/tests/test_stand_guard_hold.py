@@ -274,10 +274,13 @@ def test_a_roll_of_twelve_to_fifteen_degrees_gets_the_stand_angles_first_not_the
     assert rb2.r.recover_sag((6.5, -9.0)) == "rested" and lk2.holds == []                    # a smaller roll is the lie-down as before
 
 
-def test_the_hold_follows_a_goal_move_but_not_a_gait_or_a_walk(monkeypatch):
-    for cmd, ok in (("kpickF", True), ("kbkF", True), ("kvtL", True), ("kvtR", True), ("kwkF", True), ("kwkL", False), ("kcrF", False)):
+def test_the_hold_follows_a_stand_or_a_pick_but_never_a_playing_gait(monkeypatch):
+    """Owner, 2026-12-17: a firmware gait keeps walking until a stop is sent, so a hold after one cut the walk short (the Dec 17 explorations froze 4 s into each walk)."""
+    for cmd, ok in (("kbalance", True), ("kup", True), ("kpickF", True), ("kbkF", False), ("kvtL", False), ("kvtR", False), ("kwkF", False), ("kwkL", False), ("kcrF", False)):
         wrote = []
         lk = _link(monkeypatch, wrote)
         lk.last_motion_command, lk._last_motion_t = cmd, time.monotonic() - 10.0
         assert lk.hold_stand(4.0) is ok
         assert lk.last_motion_command == cmd
+        if not ok:
+            assert lk.last_hold_refusal.startswith("a gait is playing")

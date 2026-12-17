@@ -184,6 +184,7 @@ def picture_pose_steps(cfg: SurveyConfig, settle_only: bool = False):
     return [(d, payload) for d, kind, payload, _why in plan if kind == "skill"]
 
 
+QUICK_PREFIX = "quick:"          # the picture saver's quick path (vision/exploration_pictures.py QUICK_PREFIX)
 QUICK_STAND_SKILL = "kbalance"   # the quick look's stop: the balanced stand the claw look and the look turns also end on
 QUICK_SETTLE_S = 1.0             # after the stop, before the picture (the picture itself still waits for the IMU to show he stopped swaying)
 
@@ -193,7 +194,7 @@ def quick_look_plan(shot_kind: str = "after_bow") -> list:
     settle, one picture from the standing view, then walk on. No arm move, no attention pose, no rest and stand-up."""
     t = 0.0
     plan = [(t, "skill", QUICK_STAND_SKILL, "quick look: stop walking"),
-            (t + QUICK_SETTLE_S, "shot", shot_kind, "quick look: one picture, standing")]
+            (t + QUICK_SETTLE_S, "shot", QUICK_PREFIX + shot_kind, "quick look: one picture, standing (at most 2 s for stillness, one frame)")]
     plan.append((t + QUICK_SETTLE_S + 0.4, "diag", "survey.done", "quick look: finished, walking on"))
     return plan
 

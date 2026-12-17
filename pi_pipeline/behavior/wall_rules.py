@@ -33,6 +33,23 @@ HIT_TURN_RAD = 2.6           # about 150 degrees: turn around toward the open si
 MIN_READING_IN = 8.5         # the wall calibration's closest row (8 in): a reading at it says "8 in or nearer", and on the claw camera it came back almost every look (2026-11-01)
 STUCK_LOOKS = 3              # this many looks in a row at that reading and the reading is not believed
 LOG_PATH = "~/.local/share/g2/wall_turns.jsonl"
+# The 3-point turn at a wall (owner, 2026-12-17: "when we are facing a wall, do a turning backup by at least 90 degrees, then turn the other way walking forward"; four turns in place at an
+# 8 in wall barely rotated him and run 1 stood 1.5 min at one spot). The back half ends on the gyro once the heading has changed THREE_POINT_BACK_DEG, capped at THREE_POINT_BACK_MAX_S (no gyro:
+# THREE_POINT_BACK_TIMED_S); the forward half is the usual turn toward the open side. `G2_THREE_POINT=0` brings back the turn in place.
+THREE_POINT_BACK_DEG = 90.0
+THREE_POINT_BACK_MAX_S = 8.0
+THREE_POINT_BACK_TIMED_S = 4.0
+
+
+def three_point_on() -> bool:
+    import os
+    return os.environ.get("G2_THREE_POINT", "1").strip() != "0"
+
+
+def three_point_tokens(side: str) -> tuple:
+    """(back token, forward token) of a 3-point turn that ends facing `side` ("right" / "left"), like a car: the back-up turns with the OTHER side's gait (`kbkL` swings the nose right:
+    `kbkF` drifts left and `kbkL` the other way, gait/back_straight.py), then the forward arc turn toward `side` (the ball chase's `three_point_turn` uses the same pairs)."""
+    return ("kbkL", "kwkR") if side == "right" else ("kbkR", "kwkL")
 
 
 def _driver():

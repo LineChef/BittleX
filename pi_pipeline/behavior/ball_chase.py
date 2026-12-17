@@ -477,6 +477,8 @@ class ChasePlanner:
             return self.hit_action(wall, side, f"{why}: turned away {wall_rules.REPEAT_N} times from the same wall: back up and turn around")
         deg = math.degrees(wall_rules.turn_rad(kind == "blocked")) * side
         self.wall_state.log_reaction("blocked" if kind == "blocked" else "turn", abs(deg), near, "right" if side > 0 else "left", now=wall.t)
+        if wall_rules.three_point_on() and self._can_back(THREE_POINT_BACK_S):          # facing a wall: the 3-point turn in every mode (owner, 2026-12-17); no back-up budget left: the turn in place
+            return self._three_point("three_point", deg, why + ": a 3-point turn")
         return Action("wall_turn", abs(deg) / self._turn_rate(side, False), deg, why)
 
     def hit_action(self, wall: "WallSeen | None", side: int, why: str) -> Action:
@@ -1911,10 +1913,14 @@ class SerialRobot:
         takes him where he is going, so it turns toward `degrees` and the back-up turns the other way, like a car). The first real use turned him the wrong way: back right, forward left."""
         if self.stand_up() == "fell":
             return "fell"
-        state = self._skill(THREE_POINT_BACK_TOKEN["left" if degrees > 0 else "right"], back_s)
+        back_tok, fwd_tok = wall_rules.three_point_tokens("right" if degrees > 0 else "left")
+        if wall_rules.three_point_on():                   # owner, 2026-12-17: the back half backed up too little; it now backs up until the heading changed THREE_POINT_BACK_DEG (the gyro ends it,
+            state = self._skill(back_tok, wall_rules.THREE_POINT_BACK_MAX_S / 1.5, stop_yaw_deg=wall_rules.THREE_POINT_BACK_DEG)   # capped at THREE_POINT_BACK_MAX_S), the same back half as the exploration's
+        else:
+            state = self._skill(back_tok, back_s)
         if state == "fell":
             return state
-        return self._skill("kwkR" if degrees > 0 else "kwkL", forward_s)
+        return self._skill(fwd_tok, forward_s)
 
     def _pose_cmd(self, lift, sh, kn) -> str:
         return f"i1 {int(round(lift))} 2 0 8 {int(round(sh[0]))} 9 {int(round(sh[1]))} 10 {int(round(sh[2]))} 11 {int(round(sh[3]))} 12 {int(round(kn[0]))} 13 {int(round(kn[1]))} 14 {int(round(kn[2]))} 15 {int(round(kn[3]))}"
@@ -2244,7 +2250,12 @@ DECISION_LOG = "~/.local/share/g2/decision_log.jsonl"
 
 
 def _run_hit(robot, planner, degrees: float) -> str:
-    """Carry out the hit sequence (`ChasePlanner.hit_action`): back up `wall_rules.HIT_BACK_S`, then turn `degrees` (about 150, toward the open side). Returns the robot's state."""
+    """Carry out the hit sequence (`ChasePlanner.hit_action`): back up `wall_rules.HIT_BACK_S`, then turn `degrees` (about 150, toward the open side). Returns the robot's state.
+    With the 3-point turn on (every mode, owner 2026-12-17) it is the 3-point turn, as the exploration's hit: the turning back-up gives the first THREE_POINT_BACK_DEG, the forward turn the rest."""
+    if wall_rules.three_point_on() and callable(getattr(robot, "three_point_turn", None)):
+        side = 1 if degrees > 0 else -1
+        fwd = max(abs(degrees) - wall_rules.THREE_POINT_BACK_DEG, 30.0) * side
+        return robot.three_point_turn(fwd, THREE_POINT_BACK_S, abs(fwd) / planner._turn_rate(side, False))
     state = robot.back(wall_rules.HIT_BACK_S)
     if state not in ("fell", "board_silent"):
         side = 1 if degrees > 0 else -1

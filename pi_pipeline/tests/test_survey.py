@@ -20,6 +20,7 @@ import pytest
 def _full_look_at_every_stop(monkeypatch):
     """These tests pin the full survey look; since 2026-12-17 only the scheduled pictures get it and the rest are the quick look (test_quick_look.py)."""
     monkeypatch.setenv("G2_SURVEY_QUICK", "0")
+    monkeypatch.setenv("G2_THREE_POINT", "0")
 
 
 class Clk:

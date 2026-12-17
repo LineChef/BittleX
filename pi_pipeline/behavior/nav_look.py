@@ -152,7 +152,11 @@ class NavLook:
         try:
             return self._look(img_or_jpeg, walking)
         except Exception:  # noqa: BLE001
-            log.debug("navigation look failed", exc_info=True)
+            if not getattr(self, "_warned", False):
+                self._warned = True                       # the first failure of a session in the journal, with its cause (a silent failure hid that nothing was ever logged, Dec 17)
+                log.warning("navigation look failed (later failures only at debug)", exc_info=True)
+            else:
+                log.debug("navigation look failed", exc_info=True)
             return {}
 
     def _look(self, img_or_jpeg, walking: bool) -> dict:

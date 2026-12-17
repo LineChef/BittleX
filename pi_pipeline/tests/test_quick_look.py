@@ -39,7 +39,7 @@ def test_every_other_stop_is_the_quick_look():
     for claw in (True, False, None):
         plan = survey_plan(SurveyConfig(claw=claw), "after_bow")
         assert plan == quick_look_plan("after_bow")
-        assert [(k, p) for _, k, p, _ in plan] == [("skill", QUICK_STAND_SKILL), ("shot", "after_bow"), ("diag", "survey.done")]
+        assert [(k, p) for _, k, p, _ in plan] == [("skill", QUICK_STAND_SKILL), ("shot", "quick:after_bow"), ("diag", "survey.done")]
         assert not any(k in ("claw", "turn", "stop") for _, k, _, _ in plan)           # no arm, no look turns, never a rest
         assert plan[-1][0] < 2.0                                                          # quick: well under the claw look's length
         assert [d for d, *_ in plan] == sorted(d for d, *_ in plan)
@@ -68,6 +68,6 @@ def test_driver_end_of_leg_stop_is_a_quick_look_then_walks_on():
         out += d.tick(DriverInputs(frame=[])).effects
         c.adv(0.25)
     caps = [e.payload for e in out if e.kind is EffectKind.CAPTURE]
-    assert caps == [("shot", "after_bow")]                                            # one standing picture, no claw look
+    assert caps == [("shot", "quick:after_bow")]                                            # one standing picture, no claw look
     assert any(e.kind is EffectKind.WALK for e in out)                                # and he walks on
     assert not any(e.kind is EffectKind.STOP for e in out)

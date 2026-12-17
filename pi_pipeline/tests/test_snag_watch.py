@@ -210,3 +210,34 @@ def test_the_snag_test_sends_the_walk_straight_after_the_stand_up():
     from pi_pipeline.behavior import snag_test
     src = inspect.getsource(snag_test.run)
     assert "pre_checks=False" in src and src.index("sag_check_before_send(") < src.index("run_skill(")       # the shared pre-move sag check (rule R14) stays
+
+
+def test_a_stand_hold_is_marked_in_the_move_and_on_the_events_after_it(tmp_path):
+    """Dec 17: holds went out 4 s into walks and the walk jitter line fired right then; a hold is now marked so it is never read as a snag."""
+    c = Clock()
+    w = _watch(tmp_path, c)
+    for k in range(60):
+        c.t += 0.2
+        if k == 25:
+            w.note_hold()
+        snag = k > 25
+        w.frame(1.0, 2.0 + (12.0 if snag else 0.0), 10.0 + ((k % 2) * 14.0 if snag else 0.0), (0.0, 0.0, 9.8), "kwkF")
+    w.frame(0.0, 0.0, 0.0, None, "d")
+    rows = _rows(tmp_path)
+    seg = next(r for r in rows if r["type"] == "segment")
+    assert seg["holds_s"] == [5.0]
+    events = [r for r in rows if r["type"] == "event"]
+    assert events and all(0.0 <= e["after_hold_s"] <= sw.HOLD_MARK_S for e in events)
+
+
+def test_no_hold_no_marks(tmp_path):
+    c = Clock()
+    w = _watch(tmp_path, c)
+    for k in range(60):
+        c.t += 0.2
+        snag = k > 25
+        w.frame(1.0, 2.0 + (12.0 if snag else 0.0), 10.0 + ((k % 2) * 14.0 if snag else 0.0), (0.0, 0.0, 9.8), "kwkF")
+    w.frame(0.0, 0.0, 0.0, None, "d")
+    rows = _rows(tmp_path)
+    assert "holds_s" not in next(r for r in rows if r["type"] == "segment")
+    assert all("after_hold_s" not in r for r in rows if r["type"] == "event")

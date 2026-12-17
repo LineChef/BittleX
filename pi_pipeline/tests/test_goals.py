@@ -76,6 +76,11 @@ import random  # noqa: E402
 
 import pytest as _pytest_lb
 
+@pytest.fixture(autouse=True)
+def _turn_in_place(monkeypatch):
+    """These tests pin the wall turn in place; since 2026-12-17 a wall turn is the 3-point turn (test_three_point_wall.py)."""
+    monkeypatch.setenv("G2_THREE_POINT", "0")
+
 
 @_pytest_lb.fixture(autouse=True)
 def _no_lineup_backup(monkeypatch):

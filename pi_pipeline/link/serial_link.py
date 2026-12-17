@@ -129,7 +129,9 @@ class _NoWalkLog:
 _NO_WALK_LOG = _NoWalkLog()
 
 
-HOLD_FROM = ("kbalance", "kup", "kpickF", "kbkF", "kvtL", "kvtR", "kwkF")   # the stand hold may follow these (owner approved 2026-12-05: goals end their moves on a skill, the guard reads him standing)
+HOLD_FROM = ("kbalance", "kup", "kpickF")   # the stand hold may follow these. Owner approved 2026-12-17: never while a firmware gait plays (kwkF, kbkF, kvtL, kvtR and every other gait keep walking
+                                             # until a stop is sent, and the goals end each gait on `kbalance`): the Dec 5 list had the gaits too, and in the explorations a hold every 4 s from 4 s into each walk
+                                             # froze the walk, sagged the legs, lowered the claw and set off the board's own `up` (Dec 17 runs 1-4)
 
 
 LIFTED_TURN_CYCLES = 40               # the raised-claw turn loops this many cycles (about 30 s); every caller ends it with its stop long before
@@ -922,7 +924,9 @@ class SerialLink:
         try:
             from pi_pipeline.gait import standup
             last = (self.last_motion_command or "").strip()
-            why = ("last command " + (last or "none") + " is not a stand or a goal move" if last not in HOLD_FROM else "fall latched" if self.fall_latched_at is not None
+            from . import transitions as _tr
+            why = ("a gait is playing (" + last + ")" if last[:1] == "k" and _tr.kind(last) == "gait" else
+                   "last command " + (last or "none") + " is not a stand or a goal move" if last not in HOLD_FROM else "fall latched" if self.fall_latched_at is not None
                    else "eased move playing" if getattr(self, "_eased_playing", False) else "ramp on" if self._ramping else "skill quiet window" if self._quiet_active() else None)
             if why:
                 self.last_hold_refusal = why                  # the stand guard logs it (stand_guard._hold_refused)
@@ -935,6 +939,8 @@ class SerialLink:
             self.send(standup.move_cmd(standup.balance_pose()), read_reply=False, settle=0.0)
             self.last_motion_command, self._last_motion_t = last, t_last
             self.stand_holds += 1
+            if self._snag is not None:
+                self._snag.note_hold()                        # the snag watch marks it: a hold is never read as a snag (Dec 17)
             self.hold_times = (list(getattr(self, "hold_times", None) or []) + [time.monotonic()])[-40:]     # when each hold went out (STATUS 23: the throw record lists the holds of the stand before it)
             try:
                 from . import command_log

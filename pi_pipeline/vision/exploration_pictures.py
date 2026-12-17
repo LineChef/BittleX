@@ -74,6 +74,9 @@ def _sharpness(jpeg: bytes) -> float:
         return 0.0
 
 
+QUICK_PREFIX = "quick:"        # a picture kind with this prefix is the quick look: the short stillness wait, one frame, no retake (owner, 2026-12-17: no idle standing)
+
+
 class ExplorationPictureSaver:
     def __init__(self, source, root: str = DEFAULT_ROOT, *, clock=time.time, warn_mb: float = 2000.0, on_saved=None,
                  survey_distance: int = 12, named_distance: int = 3, prep_every_s: float = 0.0, wait_still=None, on_failure=None, on_survey_stop=None, on_survey=None):
@@ -144,13 +147,16 @@ class ExplorationPictureSaver:
 
     def __call__(self, kind) -> str | None:
         kind = str(kind or "picture")
+        fast = kind.startswith(QUICK_PREFIX)                                                      # the exploration's quick look (behavior/survey.py quick_look_plan): at most 2 s for stillness, one frame, no retake
+        if fast:
+            kind = kind[len(QUICK_PREFIX):]                                                       # saved and labelled like any picture of its kind
         self._started = time.monotonic()
         quick = kind.startswith("look_")                                                         # throwaway look pictures: no camera warm-up, no retake, a short wait for stillness (a full picture took 15 s)
         prep = False if quick else (self._prep_every_s <= 0 or kind.startswith("name:") or self._last_prep is None or self._clock() - self._last_prep >= self._prep_every_s)
         still = None
         if self._wait_still is not None:
             try:
-                still = self._wait_still(2.0) if quick else self._wait_still()                                                       # the body must have stopped swaying before the shutter (camera shake)
+                still = self._wait_still(2.0) if (quick or fast) else self._wait_still()                                                       # the body must have stopped swaying before the shutter (camera shake)
             except Exception:  # noqa: BLE001
                 log.debug("wait for stillness failed", exc_info=True)
         snap = self._take(prep)
@@ -159,10 +165,10 @@ class ExplorationPictureSaver:
             snap = self._take(False, timeout_s=3.0)
         if prep and snap is not None:
             self._last_prep = self._clock()
-        if snap is not None and kind.startswith("after_bow") and self._extra_frames > 0:
+        if snap is not None and kind.startswith("after_bow") and self._extra_frames > 0 and not fast:
             snap = self._best_of(snap)
         retaken = False
-        if snap is not None and not quick and self._budget_left() > 6.5 and _badly_exposed(snap.jpeg):                                       # too dark or too bright: warm the camera up again and take it once more, keep the better one
+        if snap is not None and not quick and not fast and self._budget_left() > 6.5 and _badly_exposed(snap.jpeg):                                       # too dark or too bright: warm the camera up again and take it once more, keep the better one
             again = self._take(True)
             retaken = True
             if again is not None and _exposure_cost(again.jpeg) < _exposure_cost(snap.jpeg):
