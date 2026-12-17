@@ -304,6 +304,8 @@ def make_embedder(spec: str = "histogram"):
     from . import mac_embedder
     if mac_embedder.mac_url():
         e = mac_embedder.MacEmbedder(e)
+    else:
+        e = mac_embedder.PerfTimed(e)                  # the Pi-only baseline of the perf log (perf_log.py)
     return e
 
 

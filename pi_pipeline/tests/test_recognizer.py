@@ -66,7 +66,7 @@ def test_a_look_alike_of_a_differently_named_entry_is_not_renamed():
 
 
 def test_make_embedder_names_and_errors():
-    assert isinstance(make_embedder("histogram"), HistogramEmbedder) and isinstance(make_embedder(""), HistogramEmbedder)
+    assert isinstance(make_embedder("histogram").inner, HistogramEmbedder) and isinstance(make_embedder("").inner, HistogramEmbedder)
     with pytest.raises(ValueError):
         make_embedder("clip")
 

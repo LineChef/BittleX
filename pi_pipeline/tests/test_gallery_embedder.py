@@ -90,7 +90,7 @@ def test_the_lazy_embedder_loads_on_first_use_and_lets_go_when_idle():
 
 def test_the_idle_setting_picks_the_lazy_embedder(monkeypatch, tmp_path):
     monkeypatch.setenv("G2_EMBEDDER_IDLE_S", "60")
-    assert isinstance(emb.make_embedder(f"onnx:{tmp_path}/x.onnx#cls"), emb.LazyOnnxEmbedder)             # nothing is loaded until the first picture
+    assert isinstance(emb.make_embedder(f"onnx:{tmp_path}/x.onnx#cls").inner, emb.LazyOnnxEmbedder)             # nothing is loaded until the first picture
     monkeypatch.delenv("G2_EMBEDDER_IDLE_S")
     import pytest
     with pytest.raises(Exception):

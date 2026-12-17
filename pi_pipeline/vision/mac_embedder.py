@@ -24,6 +24,8 @@ from pathlib import Path
 
 import numpy as np
 
+from .. import perf_log
+
 
 def mac_url() -> str:
     """The Mac service's base URL, or '' when G2_POSE2PAW or G2_MAC_EMBED is off."""
@@ -101,6 +103,13 @@ def _jpeg(img) -> bytes:
     return buf.getvalue()
 
 
+def _float(v) -> float | None:
+    try:
+        return float(v)
+    except (TypeError, ValueError):
+        return None
+
+
 def _log(rec: dict) -> None:
     p = log_path()
     if p is None:
@@ -111,6 +120,26 @@ def _log(rec: dict) -> None:
             f.write(json.dumps(rec) + "\n")
     except OSError:
         pass
+
+
+class PerfTimed:
+    """The Pi's own embedder with every call timed into the perf log, for runs with Pose2Paw off: the Pi-only baseline the Mac's rows are compared with. Same interface as the embedder it wraps."""
+
+    def __init__(self, inner):
+        self.inner = inner
+        self.key = getattr(inner, "key", "histogram")
+        self.name = getattr(inner, "name", "histogram")
+        self.dim = getattr(inner, "dim", 0)
+
+    def __getattr__(self, item):
+        return getattr(self.inner, item)
+
+    def embed(self, img) -> np.ndarray:
+        t0 = time.monotonic()
+        v = self.inner.embed(img)
+        ms = (time.monotonic() - t0) * 1000
+        perf_log.record("embed", "pi", ms, key=self.key, why="pose2paw_off", compute_ms=ms)
+        return v
 
 
 class MacEmbedder:
@@ -125,6 +154,7 @@ class MacEmbedder:
         self.name = getattr(inner, "name", "histogram")
         self.dim = getattr(inner, "dim", 0)
         self._skip_until = 0.0
+        self.last_compute_ms: float | None = None
         self.commit = code_commit()
 
     def __getattr__(self, item):                       # anything else (loaded, release, idle_for...) is the inner embedder's
@@ -136,6 +166,7 @@ class MacEmbedder:
         req = urllib.request.Request(f"{self.url}/embed?{q}", data=body, method="POST", headers={"Content-Type": "image/jpeg"})
         with urllib.request.urlopen(req, timeout=self.budget_s) as r:
             raw = r.read()
+            self.last_compute_ms = _float(r.headers.get("X-Compute-Ms"))      # the Mac's own model time (perf_log.py)
         v = np.frombuffer(raw, dtype="<f4").astype(np.float32)
         if v.size == 0:
             raise ValueError("empty answer")
@@ -152,7 +183,11 @@ class MacEmbedder:
             try:
                 v = self._ask_mac(img)
                 self.dim = int(v.size)
-                _log({"t": round(time.time(), 3), "machine": "mac", "key": self.key, "rtt_ms": round((time.monotonic() - t0) * 1000, 1)})
+                rtt = (time.monotonic() - t0) * 1000
+                _log({"t": round(time.time(), 3), "machine": "mac", "key": self.key, "rtt_ms": round(rtt, 1)})
+                cm = self.last_compute_ms
+                perf_log.record("embed", "mac", rtt, key=self.key, bytes=len(_jpeg(img)) if isinstance(img, (bytes, bytearray)) else None,
+                                **({"compute_ms": cm, "transport_ms": max(rtt - cm, 0.0)} if cm is not None else {}))
                 return v
             except urllib.error.HTTPError as e:
                 why = {409: "commit_mismatch", 404: "no_model"}.get(e.code, f"http_{e.code}")
@@ -165,6 +200,8 @@ class MacEmbedder:
             self._skip_until = time.monotonic() + self.cooldown_s
         t1 = time.monotonic()
         v = self.inner.embed(img)
+        pi_ms = (time.monotonic() - t1) * 1000
+        perf_log.record("embed", "pi", (time.monotonic() - t0) * 1000, key=self.key, why=why, compute_ms=pi_ms, wasted_on_mac_ms=(t1 - t0) * 1000)
         _log({"t": round(time.time(), 3), "machine": "pi", "key": self.key, "why": why,
               "tried_mac_ms": round((t1 - t0) * 1000, 1), "rtt_ms": round((time.monotonic() - t0) * 1000, 1)})
         return v

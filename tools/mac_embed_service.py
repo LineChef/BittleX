@@ -47,6 +47,8 @@ class Handler(BaseHTTPRequestHandler):
         self.send_response(code)
         self.send_header("Content-Type", ctype)
         self.send_header("Content-Length", str(len(body)))
+        if code == 200 and getattr(self, "_compute_ms", None) is not None:
+            self.send_header("X-Compute-Ms", f"{self._compute_ms:.1f}")     # the model's own time, so the Pi can split the round trip (pi_pipeline/perf_log.py)
         self.end_headers()
         self.wfile.write(body)
 
@@ -72,7 +74,9 @@ class Handler(BaseHTTPRequestHandler):
         if e is None:
             return self._reply(404, b"no such model")
         try:
+            t0 = time.monotonic()
             v = e.embed(body)
+            self._compute_ms = (time.monotonic() - t0) * 1000
         except Exception as ex:                         # a bad picture: the Pi embeds it itself
             return self._reply(422, str(ex).encode()[:200])
         self._reply(200, v.astype("<f4").tobytes(), "application/octet-stream")

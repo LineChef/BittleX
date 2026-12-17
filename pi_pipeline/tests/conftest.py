@@ -206,6 +206,7 @@ def _no_mac_embed(monkeypatch, tmp_path):
     monkeypatch.delenv("G2_MAC_EMBED", raising=False)
     monkeypatch.delenv("G2_POSE2PAW", raising=False)        # the Pose2Paw master switch (pose2paw_switch.py) is off in every test unless the test turns it on
     monkeypatch.setenv("G2_MAC_EMBED_LOG", str(tmp_path / "mac_embed_log.jsonl"))
+    monkeypatch.setenv("G2_PERF_LOG", str(tmp_path / "perf_log.jsonl"))
 
 
 @pytest.fixture(autouse=True)

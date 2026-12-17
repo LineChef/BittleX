@@ -56,7 +56,7 @@ def _lines(tmp_path):
 
 def test_default_off_is_unchanged(tmp_path):
     e = make_embedder("histogram")
-    assert isinstance(e, HistogramEmbedder)
+    assert isinstance(e, mac_embedder.PerfTimed) and isinstance(e.inner, HistogramEmbedder)
     e.embed(_jpeg())
     assert _lines(tmp_path) == []
 
@@ -229,3 +229,23 @@ def test_service_commit_is_git_head_not_the_deployed_file(tmp_path, monkeypatch)
 def test_git_head_works_from_this_python():
     h = mac_embedder.git_head()
     assert len(h) == 40
+
+
+def test_perf_log_pi_only_baseline_and_mac_split(mac, monkeypatch, tmp_path):
+    from pi_pipeline import perf_log
+    pl = tmp_path / "perf_log.jsonl"
+    make_embedder("histogram").embed(_jpeg())                         # Pose2Paw off: the Pi-only baseline row
+    monkeypatch.setenv("G2_POSE2PAW", "1")
+    monkeypatch.setenv("G2_MAC_EMBED", mac)
+    make_embedder("histogram").embed(_jpeg())                         # on: the Mac answers
+    rows = [json.loads(x) for x in pl.read_text().splitlines()]
+    assert [(r["machine"], r["pose2paw"]) for r in rows] == [("pi", False), ("mac", True)]
+    assert rows[0]["compute_ms"] == rows[0]["total_ms"] and rows[1]["compute_ms"] <= rows[1]["total_ms"] and "transport_ms" in rows[1]
+    s = perf_log.summary(perf_log.read(pl))
+    assert {(r["machine"], r["pose2paw"]) for r in s} == {("pi", False), ("mac", True)}
+
+
+def test_perf_log_off_writes_nothing(monkeypatch, tmp_path):
+    monkeypatch.setenv("G2_PERF_LOG", "off")
+    make_embedder("histogram").embed(_jpeg())
+    assert not (tmp_path / "perf_log.jsonl").exists()
