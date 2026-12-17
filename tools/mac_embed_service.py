@@ -176,6 +176,9 @@ def main(argv=None) -> int:
     ap.add_argument("--host", default="0.0.0.0")
     ap.add_argument("--port", type=int, default=8765)
     a = ap.parse_args(argv)
+    if os.path.exists(VOSK_MODEL):                       # load the speech model now: the first /stt/open would otherwise take seconds and time the Pi's start-up probe out
+        from pi_pipeline.voice.vosk_model import get_model
+        get_model(VOSK_MODEL)
     srv = make_server(a.host, a.port)
     print(f"Mac embedding service on {a.host}:{a.port}, commit {mac_embedder.git_head()[:8] or 'unknown'}", flush=True)
     try:

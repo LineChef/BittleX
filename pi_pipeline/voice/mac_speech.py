@@ -73,12 +73,12 @@ class MacSpeech:
         self._skip_until = time.monotonic() + self.cooldown_s
         log.warning("the Mac's speech service is not answering (%s): the Pi recognises speech itself for %.0f s", why, self.cooldown_s)
 
-    def request(self, path: str, body: bytes = b"", query: dict | None = None, conn: http.client.HTTPConnection | None = None) -> tuple[bytes, http.client.HTTPConnection]:
+    def request(self, path: str, body: bytes = b"", query: dict | None = None, conn: http.client.HTTPConnection | None = None, timeout: float | None = None) -> tuple[bytes, http.client.HTTPConnection]:
         """One POST within the budget. Returns (answer, the connection, kept open for the next block). Raises MacSpeechDown with the reason."""
         q = urllib.parse.urlencode(query or {})
         try:
             if conn is None:
-                conn = http.client.HTTPConnection(self._host, self._port, timeout=self.budget_s)
+                conn = http.client.HTTPConnection(self._host, self._port, timeout=timeout or self.budget_s)
             conn.request("POST", f"{path}?{q}" if q else path, body=body, headers={"Content-Type": "application/octet-stream"})
             r = conn.getresponse()
             data = r.read()
@@ -95,8 +95,9 @@ class MacSpeech:
     def probe(self) -> bool:
         """At start-up: is the service up and on the same voice code? (An open and a close of a throwaway session.) False = load the Vosk model here as before."""
         try:
-            data, conn = self.request("/stt/open", json.dumps({"rate": 16000, "grammar": None, "words": False}).encode(), {"commit": self.commit})
+            data, conn = self.request("/stt/open", json.dumps({"rate": 16000, "grammar": None, "words": False}).encode(), {"commit": self.commit}, timeout=8.0)      # a longer wait than a block's: a service just started may still be loading its model
             sid = json.loads(data)["id"]
+            conn.sock.settimeout(self.budget_s) if conn.sock else None
             self.request("/stt/close", b"", {"id": sid}, conn)
             conn.close()
             return True
