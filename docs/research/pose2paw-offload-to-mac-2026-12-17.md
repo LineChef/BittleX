@@ -105,3 +105,5 @@ Pose2Paw drives Quaddle's four angles; Bittle has a shoulder and a knee per leg 
 - On by default with the master switch and a Mac address (owner, same day); `G2_MAC_SPEECH=0` turns speech off alone. Per 0.25 s block one HTTP call on a kept-open connection; budget 0.8 s, cooldown 30 s; on a failure the Pi loads its model and replays the last ~12 s of the utterance. The command-grammar recogniser sends its audio once at the end.
 - Dev-machine check: the same transcript as the local Vosk on a spoken sentence; about 41 ms median per block on localhost. Nine tests in `test_mac_speech.py`.
 - Still to do: `g2macembed speechbench` from the Pi (Wi-Fi block time against the Pi's own Vosk), a bench session with `G2_MAC_SPEECH=1` (wake word, a command, the Mac asleep mid-utterance, the memory freed with `g2mem`), the wake-trigger log compared with before; then a stronger model.
+
+- Items 6 (live logs) and 7 (Mac-side dev runs): item 6 is `g2live` (read-only follow of the voice log). Item 7 waits for a hardware session, starting with a listen-only check of the board's WebSocket; nothing is built.
