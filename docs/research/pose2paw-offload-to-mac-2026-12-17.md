@@ -55,6 +55,24 @@ How it would be built (shared-first)
 - One client module on the Pi that every caller uses (the embedder, the voice loop), with the budget and the fallback built in, and its own log of every call's round trip; the same mock/real pattern as the rest of `pi_pipeline`.
 - Privacy: pictures and audio stay inside the home network, Pi to Mac; nothing goes to an outside service.
 
+Keeping the Pi fallback in step with the Mac
+--------------------------------------------
+
+Owner question (2026-12-17): if the Pi keeps today's behavior as the fallback, how does it stay in step with whatever is built on the Mac? The design answer: the fallback is never a second copy of the behavior.
+
+1. Only the calculation moves. Every decision stays on the Pi in one copy, whichever machine did the math: the room vote, boredom, the rug and furniture reactions, the command matching on recognised text. The Mac answers only small questions ("the numbers for this picture", "the words in this sound"). Anything new built in the decision code then works the same with or without the Mac.
+2. One interface, swapped implementations, the same pattern as the mock/real hardware split. The room guess already takes an embedder (histogram or DINOv2); a Mac embedder is a third implementation behind that interface, trying the Mac first and handing over to the Pi's own embedder on a timeout. The same for the speech recogniser (Vosk behind the existing STT interface).
+3. The Mac runs the same code from the same commit. The Mac service imports the same `pi_pipeline` functions from the repo checkout; it is not a rewrite. Every request carries the Pi's deployed commit; on a mismatch the Mac refuses and the Pi falls back, so a version gap shows in the log instead of quietly giving different answers. The deploy step can restart the Mac service on the same commit.
+4. Tests and checks:
+   - a parity test runs both paths on the same pictures or sound and checks the decision code reaches the same kind of answer;
+   - a `check_modes` rule (like R21/R22) refuses decision logic in the Mac service's module, so no second copy can grow there;
+   - the plain suite always runs the "Mac off" path, so the fallback cannot break unnoticed.
+5. Log which machine answered every call (with the round trip), so a session report shows how often the fallback ran and whether results differed.
+
+The catch: some fallbacks give a different quality of answer, not the same one.
+- Speech: a stronger recogniser on the Mac hears more words than Vosk; the same command code acts on the text either way.
+- Room guess: DINOv2 and the histogram embedder give different numbers, so each needs its own room gallery and match threshold. `g2places` builds both from the same labelled pictures, so a newly labelled picture updates both at once.
+
 What to measure first
 ---------------------
 
