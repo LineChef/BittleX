@@ -365,6 +365,13 @@ g2turn3() {
 }
 # g2cmds [--board] [--hours N] [--last N]  -- what the Pi sent to the BiBoard and what the board did on its own. A move the board started itself (its voice module: you, said without "G2", or a TV in the room) shows as BOARD (NOT FROM THE PI) (the `not_from_pi` flag); BOARD (on its own) is timing only and misses moves while the Pi is busy.
 g2cmds() { : "${G2_PI:?set G2_PI to user@host of the Pi}"; ssh "$G2_PI" "cd ~/bittleX && PYTHONPATH=. pi_pipeline/.venv/bin/python -m pi_pipeline.link.command_log $*"; }
+# g2live [PATTERN]  -- follow the Pi's voice-service log live on this Mac (read-only; Ctrl-C stops it). PATTERN is an extended regex that keeps only matching lines; the model-loader noise is always dropped.
+g2live() {
+  : "${G2_PI:?set G2_PI to user@host of the Pi}"
+  local pat="${1:-.}"
+  [[ "$pat" =~ ^[A-Za-z0-9\ \|:_.-]+$ ]] || { echo "pattern: letters, digits, space | : _ . - only" >&2; return 2; }
+  ssh -tt "$G2_PI" "journalctl -u g2-voice -f -n 0 -o cat --no-pager" | grep --line-buffered -v 'VoskAPI' | grep --line-buffered -E "$pat" | cut -c1-220
+}
 # g2snag test SETUP [--distance IN] [--seconds S] | result RUN_ID snagged|clear [note] | flag [SECONDS_AGO] [note] | report [--hours H]  -- the snag watch (log only, every mode).
 #   `test rug_edge --distance 8`: one snag test run (voice service off; G2 on his feet facing the set-up, hands near): eased stand-up, the roam's walk into it, rest; every frame carries the run's
 #   label. `result` records your verdict on a run; `flag` (or `flag 10` for 10 s ago) saves the frames around a snag seen in any other mode; `report` shows the runs and flags beside normal moves.

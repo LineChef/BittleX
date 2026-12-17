@@ -171,6 +171,7 @@ Data and review
 - `g2calauto`: run the calibration step now
 - `g2bg start`: the Mac's 30-minute background jobs
 - `g2cmds --board`: what the BiBoard did on its own
+- `g2live macspeech`: follow the Pi's voice log live
 - `g2snag test rug_edge --distance 8`: walk into a rug edge to record a snag
 - `g2snag report`: snag test runs and flagged snags beside normal moves
 - `g2nav report`: floor, under-furniture and boredom readings of the explorations
@@ -407,6 +408,7 @@ Every command on this page (generated; `python tools/gen_cheatsheet_index.py` re
 - `g2ledger`: [Most used](#most-used)
 - `g2libstatus`: [Camera model](#camera-model)
 - `g2liftcal`: [Most used](#most-used)
+- `g2live`: [Data and review](#data-and-review)
 - `g2lob`: [Most used](#most-used)
 - `g2look`: [Claw and camera](#claw-and-camera)
 - `g2macembed`: [Data and review](#data-and-review)
