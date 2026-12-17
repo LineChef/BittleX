@@ -32,8 +32,8 @@ def tagged_stats(pics: Path = PICS) -> dict:
     views, items = Counter(), defaultdict(Counter)
     for fname, room in rooms.items():
         room = (room or "").strip().lower()
-        if not room or fname not in where:
-            continue
+        if not room or fname not in where or any(part.startswith("greenball") for part in where[fname].relative_to(pics).parts):
+            continue                                  # the ball close-ups keep their room tag but do not count: they show floor, not the room (2026-12-17)
         views[room] += 1
         try:
             meta = json.loads(where[fname].with_suffix(".json").read_text())

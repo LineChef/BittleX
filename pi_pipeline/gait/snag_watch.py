@@ -12,6 +12,8 @@ What it writes, one JSON line each, to `~/.local/share/g2/snag_log.jsonl` (`G2_S
             not a detector.
   flag      the owner (or I) saw a snag or a push: `python -m pi_pipeline.gait.snag_watch flag [SECONDS_AGO] [note]` (`g2snag flag` on the Mac). The 15 s before the moment and the 5 s after
             are saved with the move's signals so far: these are the labelled examples that show what a snag looks like.
+  run       a snag test run (behavior/snag_test.py, `g2snag test rug_edge`): G2 walks into a set-up on purpose, so every line written while it runs carries its `run` id and setup; the owner's
+            verdict is added afterwards with `python -m pi_pipeline.gait.snag_watch result RUN_ID snagged|clear [note]` (`g2snag result ...`).
 `python -m pi_pipeline.gait.snag_watch report [--hours H]` (`g2snag report`) puts the flagged moments beside normal moves of the same kind, signal by signal, and counts the events.
 """
 from __future__ import annotations
@@ -37,6 +39,33 @@ WINDOW_S = 3.0               # the sliding window of the candidate signals
 CANDIDATES = {"jitter_deg": 6.0, "pitch_shift_deg": 6.0, "roll_shift_deg": 6.0, "turn_stall_deg": 3.0, "accel_quiet_ratio": 0.3}
 
 REST = ("d", "krest", "ksit", "kcalib", "")
+
+RUN: dict | None = None      # the snag test run in progress in this process ({"run": id, "setup": ...}), stamped on every line written meanwhile
+
+
+def set_run(info: dict | None) -> None:
+    """Start (a dict with at least "run" and "setup") or end (None) a snag test run in this process; its start is logged as a `run` line."""
+    global RUN
+    RUN = dict(info) if info else None
+    if RUN:
+        p = log_path()
+        if p is not None:
+            try:
+                p.parent.mkdir(parents=True, exist_ok=True)
+                with p.open("a") as f:
+                    f.write(json.dumps({"type": "run", "time": time.strftime("%Y-%m-%d %H:%M:%S"), **RUN}) + "\n")
+            except OSError:
+                pass
+
+
+def result(run_id: str, verdict: str, note: str = "") -> None:
+    """The owner's verdict on a snag test run: snagged or clear."""
+    p = log_path()
+    if p is None:
+        return
+    p.parent.mkdir(parents=True, exist_ok=True)
+    with p.open("a") as f:
+        f.write(json.dumps({"type": "result", "time": time.strftime("%Y-%m-%d %H:%M:%S"), "run": run_id, "verdict": verdict, "note": note}) + "\n")
 
 
 def log_path() -> Path | None:
@@ -111,6 +140,8 @@ class SnagWatch:
     def _write(self, row: dict) -> None:
         if self._path is None:
             return
+        if RUN:
+            row = {**row, "run": RUN.get("run"), "setup": RUN.get("setup")}
         try:
             self._path.parent.mkdir(parents=True, exist_ok=True)
             with self._path.open("a") as f:
@@ -301,6 +332,16 @@ def report(rows: list[dict]) -> str:
             by.setdefault(e.get("signal"), []).append(e.get("kind"))
         for sig, ks in sorted(by.items()):
             out.append(f"  {sig}: " + ", ".join(f"{k} {ks.count(k)}" for k in sorted(set(ks))))
+    runs = {r.get("run"): r for r in rows if r.get("type") == "run"}
+    if runs:
+        verdicts = {r.get("run"): r.get("verdict") for r in rows if r.get("type") == "result"}
+        out.append("\nsnag test runs (the walk's signals; the verdict from g2snag result)")
+        for rid, r in runs.items():
+            walks = [x for x in segs if x.get("run") == rid and x.get("kind") in ("walk", "joints")]
+            s = walks[-1] if walks else {}
+            out.append(f"  {rid} {r.get('setup')} {r.get('distance_in', '?')} in: {verdicts.get(rid) or 'no verdict yet'}; "
+                       + ", ".join(f"{k} {s[k]}" for k in SIGNALS if s.get(k) is not None)
+                       + (f"; events {', '.join(e.get('signal') for e in evs if e.get('run') == rid)}" if any(e.get("run") == rid for e in evs) else ""))
     if flags:
         out.append("\nflagged snags (the move's signals up to the flag)")
         for m in flags:
@@ -325,13 +366,17 @@ def main(argv=None) -> int:
         p = flag(ago, " ".join(rest))
         print(f"flagged a snag {ago:g} s ago ({p})")
         return 0
+    if len(a) >= 3 and a[0] == "result" and a[2] in ("snagged", "clear"):
+        result(a[1], a[2], " ".join(a[3:]))
+        print(f"run {a[1]}: {a[2]}")
+        return 0
     if a and a[0] == "report":
         hours = None
         if "--hours" in a:
             hours = float(a[a.index("--hours") + 1])
         print(report(read(hours=hours)))
         return 0
-    print("usage: python -m pi_pipeline.gait.snag_watch flag [SECONDS_AGO] [note] | report [--hours H]")
+    print("usage: python -m pi_pipeline.gait.snag_watch flag [SECONDS_AGO] [note] | result RUN_ID snagged|clear [note] | report [--hours H]")
     return 2
 
 

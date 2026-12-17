@@ -274,6 +274,14 @@ class NavLook:
         return out
 
 
+def add_floor_example(img, label: str, reader=None) -> str | None:
+    """Keep the floor band of `img` as an example of `label` outside a roam (the snag test's picture of a rug edge): the one way anything adds floor examples besides NavLook itself."""
+    if reader is None:
+        from ..vision.floor_reader import FloorReader
+        reader = FloorReader()
+    return reader.add(img, label)
+
+
 def label_next(label: str) -> Path:
     """The next walking looks' floor bands are examples of `label` (`g2nav label rug` while he faces a rug)."""
     p = mark_path()

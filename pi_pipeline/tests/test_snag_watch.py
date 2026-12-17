@@ -111,3 +111,46 @@ def test_the_link_feeds_every_frame(monkeypatch):
     link.last_motion_command = "kwkF"
     link._note_snag("ICM:  0.10  0.00  9.80   12.0    3.0    1.0", (0.0, 0.05, 0.2, 0, 0, 0))
     assert len(seen) == 1 and seen[0][-1] == "kwkF"
+
+
+def test_a_test_run_labels_every_line_and_takes_a_verdict(tmp_path, monkeypatch):
+    monkeypatch.setenv("G2_SNAG_LOG", str(tmp_path / "snag.jsonl"))
+    c = Clock()
+    w = _watch(tmp_path, c)
+    sw.set_run({"run": "snag_1217_100000", "setup": "rug_edge", "distance_in": 8})
+    for k in range(40):
+        c.t += 0.2
+        w.frame(1.0, 2.0 + (10.0 if k > 25 else 0.0), 10.0, None, "kwkF")
+    w.frame(0.0, 0.0, 10.0, None, "d")
+    sw.set_run(None)
+    sw.result("snag_1217_100000", "snagged", "claw caught the edge")
+    rows = _rows(tmp_path)
+    assert rows[0]["type"] == "run" and rows[0]["setup"] == "rug_edge"
+    assert all(r.get("run") == "snag_1217_100000" for r in rows if r["type"] in ("segment", "event"))
+    rep = sw.report(rows)
+    assert "snag_1217_100000 rug_edge 8 in: snagged" in rep
+
+
+def test_snag_test_plan():
+    import pytest
+    from pi_pipeline.behavior import snag_test as st
+    p = st.plan("rug_edge", 6, 8)
+    assert p["token"] == "wkF" and p["run"].startswith("snag_")
+    with pytest.raises(ValueError):
+        st.plan("rug_edge", 6, None)
+    with pytest.raises(ValueError):
+        st.plan("couch", 6, 8)
+    assert st.plan("open_floor", 6, None)["distance_in"] is None
+
+
+def test_snag_test_keeps_the_picture_as_a_floor_example(tmp_path):
+    import io
+    from PIL import Image
+    from pi_pipeline.behavior import snag_test as st
+    from pi_pipeline.vision.floor_reader import FloorReader
+    buf = io.BytesIO()
+    Image.new("RGB", (240, 240), (90, 60, 40)).save(buf, format="JPEG")
+    reader = FloorReader(tmp_path / "patches")
+    got = st.keep_picture({"run": "snag_x", "setup": "rug_edge"}, buf.getvalue(), log_dir=str(tmp_path / "runs"), reader=reader)
+    assert got["picture"].endswith("snag_x.jpg") and got["floor_example"].startswith("rug/")
+    assert st.keep_picture({"run": "snag_y", "setup": "rug_edge"}, None, log_dir=str(tmp_path / "runs"), reader=reader) == {"picture": None, "floor_example": None}

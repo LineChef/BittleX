@@ -171,7 +171,8 @@ Data and review
 - `g2calauto`: run the calibration step now
 - `g2bg start`: the Mac's 30-minute background jobs
 - `g2cmds --board`: what the BiBoard did on its own
-- `g2snag flag`: note a claw snag now; `g2snag report` compares it with normal moves
+- `g2snag test rug_edge --distance 8`: walk into a rug edge to record a snag
+- `g2snag report`: snag test runs and flagged snags beside normal moves
 - `g2nav report`: floor, under-furniture and boredom readings of the explorations
 - `g2api 24`: API calls and cost, last 24 h
 - `g2crash 3`: why the voice service crashed
