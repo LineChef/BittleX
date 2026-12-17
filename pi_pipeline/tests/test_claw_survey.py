@@ -4,6 +4,14 @@ import os
 from pi_pipeline.behavior import claw_survey
 from pi_pipeline.behavior.survey import SurveyConfig, naming_plan, survey_plan
 
+import pytest
+
+
+@pytest.fixture(autouse=True)
+def _full_look_at_every_stop(monkeypatch):
+    """These tests pin the full survey look; since 2026-12-17 only the scheduled pictures get it and the rest are the quick look (test_quick_look.py)."""
+    monkeypatch.setenv("G2_SURVEY_QUICK", "0")
+
 
 class _Link:
     def __init__(self):

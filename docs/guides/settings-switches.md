@@ -138,6 +138,7 @@ Walking and standing
 - `G2_SPEECH_PREWARM`: Default: 1. A minute after the voice service starts, make the fixed exploration narration lines into the cache at low priority; `0` = off
 - `G2_SURVEY_AFTER_WALL`: Default: 1. A finished wall turn-away is also a place for a survey picture (same cooldown); `0` = surveys only at the end of a clean leg
 - `G2_SURVEY_EXTRA_FRAMES`: Default: 2. A survey picture takes this many more frames half a second apart and keeps the sharpest (local edge measure); `0` = one frame
+- `G2_SURVEY_QUICK`: Default: 1. In a roam only the scheduled survey pictures get the claw look; every other picture stop is the quick look (stop, settle, one standing picture, walk on); `0` = the full look at every stop
 - `G2_SURVEY_RELAX_S`: Default: 60. After this many seconds with no survey picture the "far from a wall" and "something interesting" requirements are lifted; `0` = never
 - `VISION_SENSOR_OPT`: Default: 1 (0 in exploration). The camera's capture option for detection (0 = 240, 1 = 480); exploration sessions use 0, the picture option, so a picture needs no capture-mode switch
 - `G2_PROFILE`: Default: 0. `1` runs a sampling profiler during an exploration session (`diag/sampler.py`): which threads use the CPU and where; the report is `profile.txt` in the session's diagnostics folder

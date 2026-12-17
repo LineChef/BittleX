@@ -184,8 +184,31 @@ def picture_pose_steps(cfg: SurveyConfig, settle_only: bool = False):
     return [(d, payload) for d, kind, payload, _why in plan if kind == "skill"]
 
 
+QUICK_STAND_SKILL = "kbalance"   # the quick look's stop: the balanced stand the claw look and the look turns also end on
+QUICK_SETTLE_S = 1.0             # after the stop, before the picture (the picture itself still waits for the IMU to show he stopped swaying)
+
+
+def quick_look_plan(shot_kind: str = "after_bow") -> list:
+    """The quick look (owner, 2026-12-17: the claw look only at the scheduled survey pictures; every other picture stop is a quick look): stop walking into a balanced stand,
+    settle, one picture from the standing view, then walk on. No arm move, no attention pose, no rest and stand-up."""
+    t = 0.0
+    plan = [(t, "skill", QUICK_STAND_SKILL, "quick look: stop walking"),
+            (t + QUICK_SETTLE_S, "shot", shot_kind, "quick look: one picture, standing")]
+    plan.append((t + QUICK_SETTLE_S + 0.4, "diag", "survey.done", "quick look: finished, walking on"))
+    return plan
+
+
+def is_scheduled_shot(shot_kind: str) -> bool:
+    """A scheduled survey picture (25, 50, 75, 99 percent of the roam: `after_bow_m25` and so on), the only stops that get the claw look."""
+    return shot_kind.startswith("after_bow_m")
+
+
 def survey_plan(cfg: SurveyConfig, shot_kind: str = "after_bow") -> list:
-    """A survey stop: bow, look up, stand, settle, one picture, then walk on. `shot_kind` names the picture (a scheduled milestone picture is `after_bow_m25` and so on)."""
+    """A survey stop: bow, look up, stand, settle, one picture, then walk on. `shot_kind` names the picture (a scheduled milestone picture is `after_bow_m25` and so on).
+    Only the scheduled pictures get this full look; every other stop is the quick look (`quick_look_plan`), unless `G2_SURVEY_QUICK=0` brings the full look back for all of them."""
+    import os
+    if not is_scheduled_shot(shot_kind) and os.environ.get("G2_SURVEY_QUICK", "1") != "0":
+        return quick_look_plan(shot_kind)
     plan, t = _picture_steps(cfg, "after_bow", "survey")
     plan = [(d, k, (shot_kind if k in ("shot", "claw") and p == "after_bow" else p), w) for d, k, p, w in plan]
     t += 0.4

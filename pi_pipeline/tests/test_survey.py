@@ -13,6 +13,14 @@ from pi_pipeline.personality.traits import BehaviorParams
 from pi_pipeline.vision.exploration_pictures import ExplorationPictureSaver
 from pi_pipeline.vision.snapshot import Snapshot
 
+import pytest
+
+
+@pytest.fixture(autouse=True)
+def _full_look_at_every_stop(monkeypatch):
+    """These tests pin the full survey look; since 2026-12-17 only the scheduled pictures get it and the rest are the quick look (test_quick_look.py)."""
+    monkeypatch.setenv("G2_SURVEY_QUICK", "0")
+
 
 class Clk:
     def __init__(self):
