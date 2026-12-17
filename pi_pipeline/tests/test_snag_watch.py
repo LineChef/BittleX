@@ -56,10 +56,10 @@ def test_a_pitch_shift_and_jitter_fire_once_each(tmp_path):
     w.frame(0.0, 0.0, 0.0, None, "d")
     rows = _rows(tmp_path)
     events = [r for r in rows if r["type"] == "event"]
-    assert sorted(e["signal"] for e in events) == ["jitter_deg", "pitch_shift_deg"]
+    assert sorted(e["signal"] for e in events) == ["jitter_deg", "pitch_shift_deg", "walk_jitter_deg"]       # a hard snag also crosses the kwkF walk line
     assert all(e["frames"] and e["kind"] == "walk" for e in events)
     seg = [r for r in rows if r["type"] == "segment"][0]
-    assert seg["events"] == ["jitter_deg", "pitch_shift_deg"]
+    assert seg["events"] == ["jitter_deg", "pitch_shift_deg", "walk_jitter_deg"]
 
 
 def test_a_turn_that_stops_turning(tmp_path):
@@ -154,3 +154,59 @@ def test_snag_test_keeps_the_picture_as_a_floor_example(tmp_path):
     got = st.keep_picture({"run": "snag_x", "setup": "rug_edge"}, buf.getvalue(), log_dir=str(tmp_path / "runs"), reader=reader)
     assert got["picture"].endswith("snag_x.jpg") and got["floor_example"].startswith("rug/")
     assert st.keep_picture({"run": "snag_y", "setup": "rug_edge"}, None, log_dir=str(tmp_path / "runs"), reader=reader) == {"picture": None, "floor_example": None}
+
+
+def _walk(w, c, step, n=40, cmd="kwkF"):
+    yaw = 0.0
+    for _ in range(n):
+        c.t += 0.2
+        yaw += step
+        w.frame(1.0, 2.0, yaw, None, cmd)
+
+
+def test_the_walk_line_fires_on_the_snag_walks_jitter_and_not_the_open_floor_one(tmp_path):
+    """Owner series 2026-12-17: kwkF snagged walks read 2.2 to 3.0 deg per frame, open-floor walks 1.6; the line for kwkF is 2.0, checked from 4 s into the move."""
+    for step, fires in ((2.5, True), (1.6, False)):
+        d = tmp_path / str(step)
+        d.mkdir()
+        c = Clock()
+        w = _watch(d, c)
+        _walk(w, c, step)
+        w.frame(0.0, 0.0, 10.0, None, "d")
+        events = [r for r in _rows(d) if r["type"] == "event" and r["signal"] == "walk_jitter_deg"]
+        assert bool(events) is fires
+        if fires:
+            assert len(events) == 1 and events[0]["line"] == 2.0 and events[0]["into_move_s"] >= sw.WALK_LINE_AFTER_S
+
+
+def test_another_walk_command_has_no_walk_line(tmp_path):
+    c = Clock()
+    w = _watch(tmp_path, c)
+    _walk(w, c, 2.5, cmd="kwkR")
+    w.frame(0.0, 0.0, 10.0, None, "d")
+    assert not [r for r in _rows(tmp_path) if r.get("signal") == "walk_jitter_deg"]
+
+
+def test_the_walk_carries_the_run_id_and_keeps_every_frame_and_the_stand_up_does_not(tmp_path, monkeypatch):
+    monkeypatch.setenv("G2_SNAG_LOG", str(tmp_path / "snag.jsonl"))
+    c = Clock()
+    w = _watch(tmp_path, c)
+    _walk(w, c, 0.2, n=30, cmd="kbalance")           # the stand-up, before the run's label
+    sw.set_run({"run": "snag_1217_110000", "setup": "open_floor"})
+    _walk(w, c, 0.2, n=40)                            # the walk
+    sw.set_run(None)                                  # the label is cleared before the next command closes the walk
+    w.frame(0.0, 0.0, 10.0, None, "d")
+    segs = {r["cmd"]: r for r in _rows(tmp_path) if r["type"] == "segment"}
+    assert "run" not in segs["kbalance"] and "trace" not in segs["kbalance"]
+    assert segs["kwkF"]["run"] == "snag_1217_110000" and len(segs["kwkF"]["trace"]) == 40
+    assert segs["kwkF"]["trace"][0][0] <= 0.3 and len(segs["kwkF"]["trace"][0]) == 5
+    rep = sw.report(_rows(tmp_path) + [{"type": "result", "run": "snag_1217_110000", "verdict": "clear"}])
+    assert "snag_1217_110000 open_floor" in rep and "jitter_deg" in rep.split("snag test runs")[1]
+
+
+def test_the_snag_test_sends_the_walk_straight_after_the_stand_up():
+    """Owner 2026-12-17: a run fell standing through run_skill's tilt reads and stand check (about 2.5 s); the snag test turns them off."""
+    import inspect
+    from pi_pipeline.behavior import snag_test
+    src = inspect.getsource(snag_test.run)
+    assert "pre_checks=False" in src and src.index("sag_check_before_send(") < src.index("run_skill(")       # the shared pre-move sag check (rule R14) stays

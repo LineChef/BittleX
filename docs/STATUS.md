@@ -67,6 +67,8 @@ Tested on the real robot
 
 ### Not yet run on G2
 
+- The Mac embedding service (it needs `G2_POSE2PAW=1` as well as `G2_MAC_EMBED`) over Wi-Fi: the round trip against the Pi's 1.2 s per picture (`g2macembed bench`), a Mac that sleeps or drops off mid-roam, and the Pi's own fallback. The service and client pass their tests on the Mac only.
+- The Pose2Paw pose-stream library for Bittle's two servos per leg and the claw (`behavior/pose2paw.py`): built, off by default behind the same `G2_POSE2PAW` flag, not wired to the actuator or the Mac service, and never run on G2. A dedicated hardware session tests it (one leg, small angles).
 - "Searching for the puck" said after the walk-up, and the 6-inch back-up when the carried tub is nearer than 16 inches after the post-pick turn.
 - The confirm's small green and dim orange spot candidates, and the owner's make ending the session.
 - The weak floor puck recheck (off by default) and the relook before a back-up.

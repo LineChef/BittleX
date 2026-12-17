@@ -174,6 +174,8 @@ Data and review
 - `g2snag test rug_edge --distance 8`: walk into a rug edge to record a snag
 - `g2snag report`: snag test runs and flagged snags beside normal moves
 - `g2nav report`: floor, under-furniture and boredom readings of the explorations
+- `g2macembed start`: start the Mac's picture-embedding service
+- `g2macembed bench`: time embeds on the Pi against the Mac
 - `g2api 24`: API calls and cost, last 24 h
 - `g2crash 3`: why the voice service crashed
 
@@ -407,6 +409,7 @@ Every command on this page (generated; `python tools/gen_cheatsheet_index.py` re
 - `g2liftcal`: [Most used](#most-used)
 - `g2lob`: [Most used](#most-used)
 - `g2look`: [Claw and camera](#claw-and-camera)
+- `g2macembed`: [Data and review](#data-and-review)
 - `g2mem`: [Data and review](#data-and-review)
 - `g2membackup`: [Data and review](#data-and-review)
 - `g2memory`: [Data and review](#data-and-review)

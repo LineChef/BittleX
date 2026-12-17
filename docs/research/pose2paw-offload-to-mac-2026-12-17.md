@@ -80,3 +80,20 @@ What to measure first
 2. The same for one second of audio through a recogniser on the Mac, against Vosk's time on the Pi.
 3. What the Pi's memory and CPU free up with Vosk gone (`g2mem`).
 4. What happens when the Mac sleeps or the Wi-Fi drops mid-roam: the fallback must take over within the budget.
+
+## Built so far (item 1, 2026-12-17, not yet committed or deployed)
+
+- Mac service `tools/mac_embed_service.py`, Pi client `pi_pipeline/vision/mac_embedder.py` wrapped in `make_embedder` behind `G2_MAC_EMBED`, control script `tools/g2_mac_embed.sh` (`g2macembed start|stop|restart|status|bench`), restart after each verified deploy, mode rule R23, tests in `pi_pipeline/tests/test_mac_embedder.py`. Guide: `docs/guides/models.md` "Embedding on the Mac".
+- Two problems found on review and fixed: the Mac's own `pi_pipeline/.deployed_commit` is a stale leftover from an old deploy (the service now reads git HEAD, never that file), and Apple's git shim fails inside this venv's x86_64 Python (git calls retry under `arch -arm64`). The commit check also compares the `pi_pipeline/vision` tree, so a docs-only commit that the deploy rules skip no longer makes the Mac refuse.
+- Still to do: the Pi-to-Mac round trip (`g2macembed bench`, needs the new code deployed to the Pi), the sleeping-Mac test, then the recognition-model candidates (each needs the owner's yes before any download; the first list was written from memory and must be checked against each host's page).
+
+## Bittle two-servo adaptation
+
+Pose2Paw drives Quaddle's four angles; Bittle has a shoulder and a knee per leg plus the claw, so `pi_pipeline/behavior/pose2paw.py` maps the pose stream onto those joints. It is a library only, off unless `G2_POSE2PAW=1`, not wired to the actuator or the Mac service, and every sign and gain below is unverified on G2 (a dedicated hardware session will test it).
+
+- Elbows drive the front legs and knees drive the rear legs.
+- The knee follows the limb's bend past straight with a gain of 0.4, inside the range -10 to 70 degrees; with no reading it holds the stand value of 30.
+- The shoulder follows the swing with a gain of 0.5, inside 0 to 60 degrees; with no reading it holds the stand value of 30.
+- The claw lift stays between 60 and 120 (120 is the claw look's height; lower nears the floor). The pan moves only while the claw is raised.
+- The jaw is not driven until the `jaw_range` angles are measured.
+- The tuning values are module constants in the file, not switches.

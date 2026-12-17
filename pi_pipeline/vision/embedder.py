@@ -82,16 +82,55 @@ class HistogramEmbedder:
         return _unit(np.concatenate(parts)).astype(np.float32)
 
 
-class OnnxEmbedder:
-    """An ONNX image model as an embedder. The output is pooled to one vector (a 4-D feature map is averaged over its spatial axes; a 3-D token output over tokens) and normalised."""
+# Preprocessing of the downloaded candidate models, from each model's own published preprocessor_config.json (docs/vision/downloaded-models.md). A file whose name starts with a key here
+# gets that preset; any other file keeps the original default (224 x 224 squash, ImageNet mean/std, first output), which is what dinov2_small.onnx and the gallery keys already use.
+#   resize "squash": the whole picture resized to size x size (bicubic); "crop": shortest edge to `short` (bicubic), then a centre crop of size x size.
+#   output: the ONNX output to use (None = the first); the pooling of a 3-D output is the pool token (cls, mean, cls+mean).
+PRESETS = {
+    "dinov2_base": dict(size=224, short=256, resize="crop", mean=(0.485, 0.456, 0.406), std=(0.229, 0.224, 0.225), output=None),             # facebook/dinov2-base: shortest_edge 256, crop 224, ImageNet
+    "siglip": dict(size=224, short=224, resize="squash", mean=(0.5, 0.5, 0.5), std=(0.5, 0.5, 0.5), output="pooler_output"),                  # google/siglip-base-patch16-224: 224 x 224, 0.5/0.5; no class token, the pooled head output is the image embedding
+    "clip_vit_b32": dict(size=224, short=224, resize="crop", mean=(0.48145466, 0.4578275, 0.40821073), std=(0.26862954, 0.26130258, 0.27577711), output="image_embeds"),   # openai/clip-vit-base-patch32: shortest edge 224, crop 224
+}
+_DEFAULT_PRESET = dict(size=224, short=224, resize="squash", mean=(0.485, 0.456, 0.406), std=(0.229, 0.224, 0.225), output=None)
+_RESIZE_TOKENS = ("squash", "crop")
 
-    def __init__(self, path: str, size: int = 224, mean=(0.485, 0.456, 0.406), std=(0.229, 0.224, 0.225), providers=("CPUExecutionProvider",), pool: str = "auto"):
+
+def preset_for(filename: str) -> dict:
+    name = filename.rsplit("/", 1)[-1].lower()
+    for k, v in PRESETS.items():
+        if name.startswith(k):
+            return dict(v)
+    return dict(_DEFAULT_PRESET)
+
+
+def split_fragment(frag: str):
+    """'cls', 'cls,squash', 'crop' -> (pool, resize or None). Tokens are comma separated; 'squash' / 'crop' override the preset's resize, the other token is the pool."""
+    pool, resize = "auto", None
+    for t in [t.strip() for t in (frag or "").split(",") if t.strip()]:
+        if t in _RESIZE_TOKENS:
+            resize = t
+        else:
+            pool = t
+    return pool, resize
+
+
+class OnnxEmbedder:
+    """An ONNX image model as an embedder. The output is pooled to one vector (a 4-D feature map is averaged over its spatial axes; a 3-D token output over tokens) and normalised.
+    Preprocessing comes from `preset_for(file name)` (the candidate models' published settings); the fragment of the spec (`model.onnx#cls,squash`) may name the pool and the resize."""
+
+    def __init__(self, path: str, size: int | None = None, mean=None, std=None, providers=("CPUExecutionProvider",), pool: str = "auto"):
         import onnxruntime as ort
-        self.path, self.size, self.pool = str(path), int(size), pool
+        self.path = str(path)
+        pre = preset_for(self.path)
+        pool_name, resize = split_fragment(pool if pool != "auto" else "")
+        self.pool = pool_name
+        self.resize = resize or pre["resize"]
+        self.size = int(size or pre["size"])
+        self.short = int(pre["short"]) if size is None else self.size
         self.name = "onnx:" + self.path.rsplit("/", 1)[-1]
         self.key = self.path.rsplit("/", 1)[-1] + (f"#{pool}" if pool != "auto" else "")          # the same on every machine: the gallery file records it
-        self._mean = np.array(mean, dtype=np.float32).reshape(1, 1, 3)
-        self._std = np.array(std, dtype=np.float32).reshape(1, 1, 3)
+        self._mean = np.array(mean if mean is not None else pre["mean"], dtype=np.float32).reshape(1, 1, 3)
+        self._std = np.array(std if std is not None else pre["std"], dtype=np.float32).reshape(1, 1, 3)
         import os
         import sys
         so = ort.SessionOptions()
@@ -102,15 +141,33 @@ class OnnxEmbedder:
         from ..util.ort_memory import apply as _lean
         self._sess = ort.InferenceSession(self.path, sess_options=_lean(so), providers=list(providers))
         self._in = self._sess.get_inputs()[0].name
+        names = [o.name for o in self._sess.get_outputs()]
+        want = pre["output"]
+        self._out = want if want in names else None                 # None = the first output
         self.dim = 0
 
-    def embed(self, img) -> np.ndarray:
+    def _prepare(self, img):
         from PIL import Image
-        im = to_image(img).resize((self.size, self.size), Image.BICUBIC)
+        im = to_image(img)
+        if self.resize == "crop":
+            w, h = im.size
+            sc = self.short / min(w, h)
+            nw, nh = max(self.size, round(w * sc)), max(self.size, round(h * sc))          # like the published processor: shortest edge to `short`, then a centre crop
+            im = im.resize((nw, nh), Image.BICUBIC)
+            left, top = (nw - self.size) // 2, (nh - self.size) // 2
+            im = im.crop((left, top, left + self.size, top + self.size))
+        else:
+            im = im.resize((self.size, self.size), Image.BICUBIC)
         x = (np.asarray(im, dtype=np.float32) / 255.0 - self._mean) / self._std
-        x = np.transpose(x, (2, 0, 1))[None].astype(np.float32)
-        out = np.asarray(self._sess.run(None, {self._in: x})[0], dtype=np.float32)
-        v = pool_output(out, self.pool)
+        return np.transpose(x, (2, 0, 1))[None].astype(np.float32)
+
+    def embed(self, img) -> np.ndarray:
+        x = self._prepare(img)
+        if self._out:
+            out = self._sess.run([self._out], {self._in: x})[0]
+        else:
+            out = self._sess.run(None, {self._in: x})[0]
+        v = pool_output(np.asarray(out, dtype=np.float32), self.pool)
         self.dim = int(v.size)
         return v
 
@@ -242,6 +299,15 @@ def embedder_for(gallery, default: str = "histogram"):
 
 
 def make_embedder(spec: str = "histogram"):
+    """The embedder for a spec. With G2_MAC_EMBED set, the Pi's own embedder is wrapped so the Mac is tried first (vision/mac_embedder.py); unset, nothing changes."""
+    e = _make_local_embedder(spec)
+    from . import mac_embedder
+    if mac_embedder.mac_url():
+        e = mac_embedder.MacEmbedder(e)
+    return e
+
+
+def _make_local_embedder(spec: str = "histogram"):
     spec = (spec or "histogram").strip()
     if spec == "histogram":
         e = HistogramEmbedder()

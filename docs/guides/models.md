@@ -33,3 +33,26 @@ If a model is missing
 - A new voice sounds wrong or runs slower than real time: Switch back to `en_US-ryan-low` and run the benchmark
 
 A model that is not in the fetch script, or any new download, needs explicit approval first and an entry in the table above (or in [`../vision/downloaded-models.md`](../vision/downloaded-models.md) for vision models).
+
+
+Embedding on the Mac
+--------------------
+
+Picture embeddings (the object gallery, the room guess, the doorway check) can be computed on the Mac instead of the Pi. DINOv2-small takes about 1.2 s a picture on the Pi and 38 to 66 ms on the Mac. Only the calculation moves: every decision (the room vote, boredom, name matching) stays on the Pi in one copy, whichever machine did the math.
+
+Prerequisites: the Mac and the Pi on the same network, the model file on the Mac under `~/g2_data/models/` (the same file name as on the Pi), and the Pi running the same code as the Mac's checkout.
+
+1. Start the service on the Mac from the repo root: `g2macembed start` (`status` and `stop` also exist). It listens on port 8765 and prints the commit it runs. A deploy restarts it when it is running.
+2. Time it from the Pi: `g2macembed bench`. It prints the median and the slowest one in twenty for the Pi's own embedder and for the Mac, on a 4 KB picture. The Mac pays off when its slowest one in twenty stays well under the Pi's median.
+3. Turn it on by setting `G2_POSE2PAW=1` (the master switch for Pose2Paw work, off by default) and `G2_MAC_EMBED=http://<the Mac's address>:8765` in the Pi's environment; the Mac is asked only when both are set (see [Settings and switches](settings-switches.md)).
+
+Behaviour:
+- The Pi sends the picture's JPEG bytes and its own commit. The service answers with the vector, computed by the repo's own embedder code.
+- The service refuses a request (409) when the Pi's code differs from the Mac's inside `pi_pipeline/vision`; a commit that changes only other files does not count. A model file missing on the Mac gives 404.
+- The Pi embeds the picture itself on a refusal, a timeout, an unreachable or sleeping Mac, or an error. After a failure the Mac is skipped for 30 s.
+- Every embedding logs which machine answered and the round trip, so the share of Pi fallbacks shows in `~/.local/share/g2/mac_embed_log.jsonl`.
+- Vectors are identical on both machines for the same JPEG bytes, so galleries are unaffected. A picture passed as an image object is JPEG-encoded at quality 92 first, so its vector differs slightly.
+
+Candidate embedders: besides `dinov2_small.onnx` (the Pi's), the Mac holds `dinov2_base.onnx`, `siglip_base_p16_224_vision.onnx` and `clip_vit_b32_vision.onnx` (provenance and preprocessing in `docs/vision/downloaded-models.md`). They work through the same selection (`G2_EMBEDDER=onnx:<file>` or the gallery's recorded key) and the Mac service serves them by file name from `G2_MODELS_DIR`; none is deployed to the Pi.
+
+Constraints: the service is open to the local network with no sign-in and answers only embedding requests; it makes no outside calls. Run it only on a trusted home network. Verification: `pi_pipeline/tests/test_mac_embedder.py` runs the real service on localhost (parity, fallbacks, log, default off).

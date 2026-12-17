@@ -201,6 +201,14 @@ def _no_basket_ledgers(monkeypatch, tmp_path):
 
 
 @pytest.fixture(autouse=True)
+def _no_mac_embed(monkeypatch, tmp_path):
+    """Tests run with the Mac embedder off (G2_MAC_EMBED unset) and its call log in tmp_path (vision/mac_embedder.py); a test that wants the Mac sets the switch itself."""
+    monkeypatch.delenv("G2_MAC_EMBED", raising=False)
+    monkeypatch.delenv("G2_POSE2PAW", raising=False)        # the Pose2Paw master switch (pose2paw_switch.py) is off in every test unless the test turns it on
+    monkeypatch.setenv("G2_MAC_EMBED_LOG", str(tmp_path / "mac_embed_log.jsonl"))
+
+
+@pytest.fixture(autouse=True)
 def _no_detection_log(monkeypatch):
     """Tests never write detection logs into the real ~/g2_runs/detections."""
     monkeypatch.setenv("G2_DETECTION_LOG", "off")

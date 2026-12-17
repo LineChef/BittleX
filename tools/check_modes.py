@@ -16,8 +16,8 @@ only call it. This script fails when a mode builds its own.
     R11 a second claw flip: a `claw_jump(` definition or the claw jump's literal `o90 0 0 ` anywhere but behavior/self_right.py (every mode's self-righting after a fall is that module's, through gait/body_guards.install)
     R12 a session end that does not wait for a running self-righting: a mode file that tears a session down (`warm_speech(`, the speech reload, or `approach.close()`) without calling
         `self_right.wait_until_done(` on an earlier line (2026-12-07: a goal's end closed the port and froze the service in the middle of a recovery), or a second wait (a mode reading `self_right._latest` / `self_right.latest()` itself)
-    R14 a skill played standing with no pre-move sag check: `pre_checks=False` (run_skill without its tilt read and stand_up) anywhere but behavior/scripted_skill.py, or there without
-        `sag_check_before_send(` on an earlier line (owner, 2026-12-11: the throw went out on legs that had sagged while he stood for the confirm picture; every walk, turn and back-up runs SerialRobot.stand_up's check); and in scripted_skill.py the send function `_play` (called again for the resend) without that call within its first lines (owner, 2026-12-11: the check ran once before the first try)
+    R14 a skill played standing with no pre-move sag check: `pre_checks=False` (run_skill without its tilt read and stand_up) in a file with no
+        `sag_check_before_send(` call on an earlier line (the scripted-skill player and the snag test; the snag test joined 2026-12-17: the run's own tilt reads stood him about 2.5 s) (owner, 2026-12-11: the throw went out on legs that had sagged while he stood for the confirm picture; every walk, turn and back-up runs SerialRobot.stand_up's check); and in scripted_skill.py the send function `_play` (called again for the resend) without that call within its first lines (owner, 2026-12-11: the check ran once before the first try)
     R15 a second pick-up start: `retrieve(` (the walk to the puck, the pick and the hold check) called anywhere but behavior/basket_run.py (and the pick-up drill, goals/pickup.py, which measures the pick-up itself, and the basket goal's search in place after a righted fall, goals/basket.py), where `look_and_fetch` is the one look-then-fetch every pick-up start uses (owner, 2026-12-11) and an unsure hold check opens the claw and backs off before a new look
     R16 a second small-spot read in the confirm: `find_small_puck_in_tub_array(` or `find_dim_puck_in_tub_array(` called anywhere but vision/puck_finder.py and behavior/basket_run.py, where RealEnv._quick reads every confirm picture with it and `quick_confirm` wants two sightings in the same place before a small spot is a puck in the tub (owner, 2026-12-12)
     R17 a second weak-read rule: `is_weak(` / `weak_second_agrees(` called anywhere but vision/puck_finder.py and behavior/basket_run.py, or a behavior file's acting look (`basket, puck = env.look()`) with no `recheck_weak_read(` in the next two lines: a weak floor puck read (the relaxed pass, floor-coloured, small) never drives a move without the second picture from another heading (owner, 2026-12-12; default off, G2_WEAK_PUCK_RECHECK=1)
@@ -27,6 +27,8 @@ only call it. This script fails when a mode builds its own.
     R21 a second snag watch: `SnagWatch(` anywhere but link/serial_link.py (every motion frame of every mode reaches the one watch through SerialLink.poll_imu; owner, 2026-12-17: always on, whatever he is doing)
     R22 a second navigation look: `NavLook(`, `FloorReader(` or `dark_top(` anywhere but behavior/nav_look.py, vision/floor_reader.py and the one caller explore_session.py (every walking look is read by
         behavior/nav_look.NavLook; owner, 2026-12-17)
+    R23 a second Mac-first embedder: `MacEmbedder(` anywhere but vision/mac_embedder.py and vision/embedder.py (make_embedder wraps every embedder the one way, so every caller gets the Mac try and the Pi fallback; owner, 2026-12-17)
+    R24 a second reader of the Pose2Paw master switch: `G2_POSE2PAW` anywhere but pose2paw_switch.py (every Pose2Paw piece calls pose2paw_switch.enabled(), so one flag reverts them all; owner, 2026-12-17)
     R7  a `MODE-SPECIFIC(...)` exception in the code that docs/specification/mode-exceptions.md does not list (the owner's explicit request, with the date)
     R13 a second wall rule: a wall turn / stop / hit / repeat number defined in a mode file (the ball chase, the goals, any file but behavior/wall_rules.py) or a numeric HIT_* / repeat constant or a second
         repeat history (`def _steer_repeats`, `WALL_STUCK_LOOKS`, `CHASE_WALL_*`, `WALL_SIDESTEP_*`, `WALL_THREE_POINT`, `NO_WALL_TURN_*`) in behavior/driver.py or behavior/ball_chase.py (owner, 2026-12-10: one global
@@ -153,13 +155,17 @@ def violations() -> list[dict]:
                 add("R21", n, "a second snag watch: SerialLink.poll_imu feeds the one watch (gait/snag_watch.py) every frame of every mode", True)
             if rel not in ("behavior/nav_look.py", "vision/floor_reader.py", "explore_session.py") and re.search(r"\b(NavLook|FloorReader)\(|\bdark_top\(", line) and not line.lstrip().startswith(("#", "class ", "def ")):
                 add("R22", n, "a second navigation look: call behavior/nav_look.NavLook.look with each walking look (floor, furniture overhead, boredom)", True)
+            if rel not in ("vision/mac_embedder.py", "vision/embedder.py") and re.search(r"\bMacEmbedder\(", line) and not line.lstrip().startswith(("#", "class ")):
+                add("R23", n, "a second Mac-first embedder: vision/embedder.make_embedder wraps every embedder with G2_MAC_EMBED on (the one Mac try and Pi fallback)", True)
+            if rel != "pose2paw_switch.py" and "G2_POSE2PAW" in line and re.search(r"environ|getenv", line) and not line.lstrip().startswith("#"):
+                add("R24", n, "a second reader of the Pose2Paw master switch: call pose2paw_switch.enabled() (the one flag that turns all Pose2Paw work on or off)", True)
             if rel != WALL_RULES_HOME and not line.lstrip().startswith("#"):
                 m = WALL_NUM.match(line)
                 if m and not (rel == WALL_LEARNED_HOME and m.group(1) in ("WALL_TURN_RAD", "WALL_BLOCKED_RAD", "WALL_STOP_IN", "WALL_TURN_HOLD_S", "WALL_STALE_S")):
                     add("R13", n, "a wall turn / stop / hit / repeat number defined outside behavior/wall_rules.py: every mode reacts to a wall through the one rule set", True)
                 elif rel in ("behavior/driver.py", "behavior/ball_chase.py") and WALL_COPY.search(line):
                     add("R13", n, "a second copy of a wall rule (repeat history, stuck count, chase-only wall turn): call behavior/wall_rules.py", True)
-            if PRE_CHECKS_OFF.search(line) and not line.lstrip().startswith(("#", "def ")) and (rel != SAG_CHECK_HOME or not any(SAG_CHECK_CALL in x and not x.lstrip().startswith(("def ", "#")) for x in lines[:n - 1])):
+            if PRE_CHECKS_OFF.search(line) and not line.lstrip().startswith(("#", "def ")) and not any(SAG_CHECK_CALL in x and not x.lstrip().startswith(("def ", "#")) for x in lines[:n - 1]):
                 add("R14", n, "a skill played standing with no pre-move sag check: keep run_skill's pre_checks, or run scripted_skill.sag_check_before_send(robot) (SerialRobot.stand_up) before it", True)
             if rel == SAG_CHECK_HOME and line.strip().startswith("def _play(") and not any(SAG_CHECK_CALL in x for x in lines[n:n + 12]):
                 add("R14", n, "the scripted skill's send (`_play`, which the retry calls again for the resend) must run scripted_skill.sag_check_before_send(robot) right before the send", True)

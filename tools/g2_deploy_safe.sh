@@ -21,5 +21,5 @@ dep="$(ssh -o ConnectTimeout=8 -o BatchMode=yes "$G2_PI" 'cat ~/bittleX/pi_pipel
 head_full="$(git -C "$ROOT" rev-parse HEAD)"
 echo "HEAD $(git -C "$ROOT" rev-parse --short HEAD), the Pi has: ${dep:-unknown}"
 ssh -o ConnectTimeout=8 -o BatchMode=yes "$G2_PI" 'echo "services: $(systemctl is-active g2-voice g2-explore g2-punt g2-baseline | tr "\n" " ")"' 2>/dev/null
-if [ -n "$dep" ] && [[ "$head_full" == "$dep"* ]]; then echo "OK: deployed and verified"; exit 0; fi
+if [ -n "$dep" ] && [[ "$head_full" == "$dep"* ]]; then bash "$ROOT/tools/g2_mac_embed.sh" restart-if-running; echo "OK: deployed and verified"; exit 0; fi
 echo "MISMATCH: the Pi's commit is not HEAD" >&2; exit 3

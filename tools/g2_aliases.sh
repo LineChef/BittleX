@@ -288,6 +288,8 @@ g2pimem() {
 # g2places  -- feed G2's places memory from the room tags you set on pictures (counts only, no pictures or times go to the Pi), then copy his places memory back for the Rooms tab of g2pics.
 # g2embedder  -- move the object gallery to the DINOv2 embedder: push-model | bench | switch | revert, each its own step (tools/g2_switch_embedder.sh); the labelled pictures are never touched.
 g2embedder() { bash "$G2_ROOT/tools/g2_switch_embedder.sh" "$@"; }
+# g2macembed start|stop|restart|status|bench [N]  -- the Mac's picture-embedding service (the Pose2Paw offload, tools/mac_embed_service.py): the Pi asks it first when G2_POSE2PAW=1 and G2_MAC_EMBED are set (`bench` sets G2_POSE2PAW=1 for its own Pi call), and embeds the picture itself on any failure. A deploy restarts it if it is running; `bench` times Pi against Mac from the Pi's side.
+g2macembed() { bash "$G2_ROOT/tools/g2_mac_embed.sh" "$@"; }
 g2places() { python3 "$G2_ROOT/tools/g2_places_sync.py" "$@"; }
 g2pics() {
   : "${G2_PI:?set G2_PI to user@host of the Pi}"

@@ -88,6 +88,10 @@ def run(link, robot, p: dict, *, say=print, cam=None) -> str | None:
         if stood == "fell":
             say("the stand-up ended in a fall: nothing was sent")
             return None
+        from .scripted_skill import sag_check_before_send           # mode rule R14: the shared pre-move check stays (a fresh stand is renewed or checked for sag); run_skill's own tilt reads are what is dropped
+        if (sag_check_before_send(robot, say=say) or {}).get("outcome") == "fell":
+            say("the pre-move check ended in a fall: nothing was sent")
+            return None
         snag_watch.set_run({k: p[k] for k in ("run", "setup", "seconds", "distance_in", "note")})
         shot: dict = {}
 
@@ -102,7 +106,7 @@ def run(link, robot, p: dict, *, say=print, cam=None) -> str | None:
                     except Exception:  # noqa: BLE001 -- a missing picture never stops the run
                         shot["jpeg"] = None
                 threading.Thread(target=take, name="snag-picture", daemon=True).start()
-        res = ast.run_skill(robot, p["token"], watch_s=p["seconds"], say=say, send=send, expect_motion=True)
+        res = ast.run_skill(robot, p["token"], watch_s=p["seconds"], say=say, send=send, expect_motion=True, pre_checks=False)   # (owner 2026-12-17: a run fell standing through the tilt reads and stand check, about 2.5 s; the walk follows the stand-up straight away)
         snag_watch.set_run(None)
         res.update(keep_picture(p, shot.get("jpeg")))
         res["stand_up"] = stood

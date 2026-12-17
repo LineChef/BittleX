@@ -12,6 +12,7 @@ What it writes, one JSON line each, to `~/.local/share/g2/snag_log.jsonl` (`G2_S
             not a detector.
   flag      the owner (or I) saw a snag or a push: `python -m pi_pipeline.gait.snag_watch flag [SECONDS_AGO] [note]` (`g2snag flag` on the Mac). The 15 s before the moment and the 5 s after
             are saved with the move's signals so far: these are the labelled examples that show what a snag looks like.
+  (a move's lines carry the run that was on when the move began; a labelled run's segment lines also hold every frame of the move as `trace`; `frames` stays the count)
   run       a snag test run (behavior/snag_test.py, `g2snag test rug_edge`): G2 walks into a set-up on purpose, so every line written while it runs carries its `run` id and setup; the owner's
             verdict is added afterwards with `python -m pi_pipeline.gait.snag_watch result RUN_ID snagged|clear [note]` (`g2snag result ...`).
 `python -m pi_pipeline.gait.snag_watch report [--hours H]` (`g2snag report`) puts the flagged moments beside normal moves of the same kind, signal by signal, and counts the events.
@@ -38,9 +39,15 @@ WINDOW_S = 3.0               # the sliding window of the candidate signals
 # Candidate lines (guesses until flagged snags say otherwise): the heading jitter is the learned walk's hit trigger (gait/run_gait.py, 6 deg per frame over 3 s); the rest are first guesses.
 CANDIDATES = {"jitter_deg": 6.0, "pitch_shift_deg": 6.0, "roll_shift_deg": 6.0, "turn_stall_deg": 3.0, "accel_quiet_ratio": 0.3}
 
+# Per-command line on the move's mean heading jitter so far (owner approved 2026-12-17 after the snag test series: four rug-edge walks of `kwkF` read 2.2 to 3.0 deg per frame, three open-floor
+# walks 1.6; the scripted walk's own baseline, so each command type gets its own line and only `kwkF` is measured). It is checked from WALK_LINE_AFTER_S into the move, log only like every line here.
+PER_COMMAND_JITTER = {"kwkF": 2.0}
+WALK_LINE_AFTER_S = 4.0
+
 REST = ("d", "krest", "ksit", "kcalib", "")
 
 RUN: dict | None = None      # the snag test run in progress in this process ({"run": id, "setup": ...}), stamped on every line written meanwhile
+_CURRENT = object()          # `_write(row)` stamps the run in progress; a move's own lines pass the run that was in progress when the move began
 
 
 def set_run(info: dict | None) -> None:
@@ -137,11 +144,13 @@ class SnagWatch:
         self.segments = self.events = self.flags = 0
 
     # --- the log ---
-    def _write(self, row: dict) -> None:
+    def _write(self, row: dict, run=_CURRENT) -> None:
         if self._path is None:
             return
-        if RUN:
-            row = {**row, "run": RUN.get("run"), "setup": RUN.get("setup")}
+        if run is _CURRENT:
+            run = RUN
+        if run:
+            row = {**row, "run": run.get("run"), "setup": run.get("setup")}
         try:
             self._path.parent.mkdir(parents=True, exist_ok=True)
             with self._path.open("a") as f:
@@ -166,7 +175,7 @@ class SnagWatch:
         label = _label(cmd)
         if self._seg is None or self._seg["cmd"] != label:
             self._close(now)
-            self._seg = {"cmd": label, "kind": kind_of(cmd), "t0": now, "wall0": self._wall(), "frames": [], "fired": set()}
+            self._seg = {"cmd": label, "kind": kind_of(cmd), "t0": now, "wall0": self._wall(), "frames": [], "fired": set(), "run": dict(RUN) if RUN else None}   # a move belongs to the run that was on when it began (the stand-up before the run's label is not the run; the walk, closed after the label is cleared, is)
         self._seg["frames"].append(f)
         if self._seg["kind"] != "rest":
             self._candidates(now)
@@ -225,13 +234,16 @@ class SnagWatch:
         q = s.get("accel_quiet_ratio")
         if seg["kind"] in ("walk", "joints") and q is not None and q <= CANDIDATES["accel_quiet_ratio"]:
             hits.append(("accel_quiet_ratio", q))
+        line = PER_COMMAND_JITTER.get(seg["cmd"])
+        if line is not None and now - seg["t0"] >= WALK_LINE_AFTER_S and (s.get("jitter_deg") or 0.0) >= line:
+            hits.append(("walk_jitter_deg", s["jitter_deg"]))
         for sig, val in hits:
             if sig in seg["fired"]:
                 continue
             seg["fired"].add(sig)
             self.events += 1
-            self._write({"type": "event", "time": time.strftime("%Y-%m-%d %H:%M:%S", time.localtime(self._wall())), "signal": sig, "value": val, "line": CANDIDATES[sig],
-                         "cmd": seg["cmd"], "kind": seg["kind"], "into_move_s": round(now - seg["t0"], 1), "signals": s, "frames": self._frames(now - EVENT_FRAMES_S, now)})
+            self._write({"type": "event", "time": time.strftime("%Y-%m-%d %H:%M:%S", time.localtime(self._wall())), "signal": sig, "value": val, "line": line if sig == "walk_jitter_deg" else CANDIDATES[sig],
+                         "cmd": seg["cmd"], "kind": seg["kind"], "into_move_s": round(now - seg["t0"], 1), "signals": s, "frames": self._frames(now - EVENT_FRAMES_S, now)}, run=seg.get("run"))
 
     def _frames(self, t_from: float, t_to: float) -> list:
         return [[round(f[0] - t_to, 2), round(f[1], 1), round(f[2], 1), round(f[3], 1), _r(f[4])] for f in self._ring if t_from <= f[0] <= t_to]
@@ -243,8 +255,11 @@ class SnagWatch:
         dur = (seg["frames"][-1][0] - seg["t0"]) if seg["frames"] else 0.0
         if seg["kind"] != "rest" and dur >= SEGMENT_MIN_S:
             self.segments += 1
-            self._write({"type": "segment", "time": time.strftime("%Y-%m-%d %H:%M:%S", time.localtime(seg["wall0"])), "cmd": seg["cmd"], "kind": seg["kind"], "dur_s": round(dur, 1),
-                         "events": sorted(seg["fired"]), **self.signals(seg["frames"], seg["kind"])})
+            row = {"type": "segment", "time": time.strftime("%Y-%m-%d %H:%M:%S", time.localtime(seg["wall0"])), "cmd": seg["cmd"], "kind": seg["kind"], "dur_s": round(dur, 1),
+                   "events": sorted(seg["fired"]), **self.signals(seg["frames"], seg["kind"])}
+            if seg.get("run"):          # a snag test run keeps every frame of its moves (seconds into the move, roll, pitch, yaw, accel magnitude) to tune a detector on
+                row["trace"] = [[round(f[0] - seg["t0"], 2), round(f[1], 1), round(f[2], 1), round(f[3], 1), _r(f[4])] for f in seg["frames"]]
+            self._write(row, run=seg.get("run"))
         self._seg = None
 
     # --- flags ---
