@@ -32,6 +32,14 @@ class NarrowObject:
         return row
 
 
+def _darker_than_sides(g, y: int, lo: int, hi: int, xc: int, w: int) -> bool:
+    import numpy as np
+    left = np.median(g[y, max(0, xc - SIDE_FAR):max(1, xc - SIDE_NEAR)])
+    right = np.median(g[y, min(w - 1, xc + SIDE_NEAR):min(w, xc + SIDE_FAR + 1)])
+    bg, v = min(left, right), float(np.median(g[y, lo:hi]))
+    return v < bg * DARK_FRAC and bg - v >= MIN_DROP
+
+
 def narrow_objects(img, calibration=None) -> list[NarrowObject]:
     """The narrow dark objects in one picture, left to right. `calibration` (a wall `Calibration`) gives each its distance; a base at or below its closest row reads that closest distance (a floor)."""
     import numpy as np
@@ -69,7 +77,12 @@ def narrow_objects(img, calibration=None) -> list[NarrowObject]:
         while x < w and runs[x] is not None:
             x += 1
         if MIN_W <= x - x0 <= MAX_W:
-            base = (float(np.median(runs[x0:x])) + 1) / h
+            xc = (x0 + x) // 2
+            base_r = int(np.median(runs[x0:x]))
+            lo, hi = max(SIDE_FAR, xc - (x - x0) // 4), min(w - SIDE_FAR, xc + (x - x0) // 4 + 1)
+            while base_r + 1 < int(h * JAW_FRAC) and _darker_than_sides(g, base_r + 1, lo, hi, xc, w):       # the contrast test stops a few rows early where the foot meets a shadow: follow the leg down while it is still darker than both sides
+                base_r += 1
+            base = (base_r + 1) / h
             floor = closest_row is not None and base >= closest_row - 0.005
             out.append(NarrowObject((x0 + x) / 2 / w, x - x0, base, None if calibration is None or floor else calibration.distance_cm(base), floor))
     return out
