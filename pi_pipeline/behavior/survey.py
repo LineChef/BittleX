@@ -72,7 +72,7 @@ class Survey:
     MILESTONES = (0.25, 0.50, 0.75, 0.99)
     # Owner, 2026-12-17: a 5-minute roam spent most of its time in survey stops (6 stops of 30 to 40 s, about a fifth of it walking). So the scheduled pictures scale with the roam, one per
     # `MILESTONE_EVERY_S` seconds (at most four, at least one: 300 s gets three, 400 s or more the usual four), and every stop but the last picture waits until the stops so far have taken no more
-    # than `MAX_SHARE` of the roam time gone by (a stop is counted at its planned length, `shot_lead_s`).
+    # than `MAX_SHARE` of the roam time gone by (a stop is counted from its start until the driver walks on: `began` to `closed`; the planned 11.7 s undercounted a real 40 s claw-look stop).
     MILESTONE_EVERY_S = 100.0
     MAX_SHARE = 1.0 / 3.0
     milestones: tuple = MILESTONES
@@ -122,7 +122,16 @@ class Survey:
 
     def began(self, now: float | None = None) -> None:
         self._last = self._clock() if now is None else now
-        self.spent_s += self.shot_lead_s
+        self._open_at = self._last
+
+    _open_at: float | None = None
+
+    def closed(self, now: float | None = None) -> None:
+        """The stop that `began` is over (the driver is back to exploring): its measured length counts toward `spent_s`. Harmless when no stop is open."""
+        if self._open_at is not None:
+            t = self._clock() if now is None else now
+            self.spent_s += max(0.0, t - self._open_at)
+            self._open_at = None
 
 
 def _turn_s(cfg: SurveyConfig, deg: float, right: bool) -> float:

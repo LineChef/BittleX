@@ -92,6 +92,8 @@ Exploration and walls
 - `G2_EXPLORE_ASK_AFTER_S`: Default: 180. Seconds of idling before G2 asks. A no or no answer doubles the wait, up to an hour
 - `G2_WALL_STEER`: Default: on. `0` turns off wall steering and the 3 s looks (used to let him walk into a wall and test the hit sequence)
 - `G2_HIT_WALL`: Default: on. `0` turns off the hit-a-wall sequence
+- `G2_CLEAR_PATH`: Default: on. `0` turns off the exploration's clear-path check (after a turn away, the first look must show a clear path or he turns again)
+- `G2_GO_AROUND`: Default: off. `1` makes an exploring G2 pass something narrow ahead (45 degrees aside, about 15 in, 45 degrees back) instead of turning away
 - `G2_WALL_DRYRUN`: Default: on. `0` turns off the wall estimator and its log entirely
 - `G2_PLACE_LOG`: Default: on. `0` stops the place-memory record of survey stops (`place_stops.jsonl` beside the exploration pictures)
 - `G2_EXPERIENCES`: Default: `~/.local/share/g2/experiences.jsonl`. Where the per-session exploration recaps are kept (on the Pi)

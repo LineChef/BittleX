@@ -114,7 +114,11 @@ class WalkerSink:
         self._turn_until = 0.0               # a timed turn is running until this time
 
     def _send_once(self, token: str) -> None:
-        if token != self._last:            # firmware gaits are continuous
+        """Send a firmware gait token unless it is already running. Running means: this sink sent it last AND the link's last motion command is still it. Another caller can stop the
+        walk without this sink knowing (the claw look talks to the link directly and ends on `kbalance`): the next walk then went unsent and he stood idle until a turn (owner, 2026-12-17)."""
+        told = getattr(self._link, "last_motion_command", None)
+        stale = isinstance(told, str) and bool(told.strip()) and told.strip() != token
+        if token != self._last or stale:            # firmware gaits are continuous
             self._link.send(token, read_reply=False)
             self._last = token
 

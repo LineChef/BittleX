@@ -498,13 +498,16 @@ def test_a_stop_waits_until_the_stops_so_far_took_no_more_than_a_third_of_the_ro
     s.set_roam(300.0)
     assert s.share_ok(1.0)                                   # nothing spent yet
     s.began(0.0)
-    lead = s.shot_lead_s
-    assert not s.share_ok(lead * 3 - 1.0) and s.share_ok(lead * 3 + 0.1)
+    assert s.share_ok(1.0)                                   # an open stop counts only once it is over
+    s.closed(40.0)                                           # a 40 s claw-look stop, measured
+    assert s.spent_s == 40.0 and not s.share_ok(119.0) and s.share_ok(120.1)
+    s.closed(99.0)                                           # nothing open: no change
+    assert s.spent_s == 40.0
     d, c = mk()
     from pi_pipeline.explore_session import apply_roam_limits
     apply_roam_limits(d, 300.0)
     d.survey.cfg.cooldown_s = 0.0
-    d.survey.began(0.0)                                      # one stop already counted
+    d.survey.spent_s = d.survey.shot_lead_s                  # one stop already counted
     d.tick(DriverInputs(arm_explore=True, frame=[]))
     walking(d)
     d.tick(DriverInputs(frame=[]))

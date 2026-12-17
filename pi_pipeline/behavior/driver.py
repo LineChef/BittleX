@@ -371,6 +371,8 @@ class BehaviorDriver:
         self._hit_until = 0.0                     # no new hit-a-wall reaction until the last one should be done
         self._steer_side, self._steer_t = None, -1e9      # the side and time of the last wall turn-away (a hit right after it keeps that side)
         self._wall_state = wall_rules.WallReactionState("driver", clock=clock)        # the one wall rule set's memory: repeat history and the reaction log pair
+        self._clear_pending = False               # a turn-away just ran: the first look after it must show a clear path (`_clear_path_check`)
+        self._clear_tries = 0                     # turns in a row the clear-path check made without finding a clear path
         self._wall_vet: dict = {}                 # the stuck-reading count (wall_rules.unbelieved)
         self._t_last_activity = clock()
         # transition tracking, for DIAG events
@@ -596,6 +598,9 @@ class BehaviorDriver:
         if kind == "parallel":
             return self._wall_parallel(now, w, w.parallel)
         blocked = kind == "blocked"
+        around = self._go_around(w, now, blocked)
+        if around is not None:
+            return around
         if self._wall_state.repeats(w.nearest_in, now):
             return self._hit_wall(i, now, force=f"wall turned away from {wall_rules.REPEAT_N} times in {wall_rules.REPEAT_S:g} s and still {w.nearest_in if w.nearest_in is not None else 0:g} in ahead")
         self._wall_seen_t = w.t
@@ -604,6 +609,7 @@ class BehaviorDriver:
         rad = wall_rules.turn_rad(blocked) * (1.0 if side == "right" else -1.0)
         self._wall_state.log_reaction("blocked" if blocked else "turn", math.degrees(abs(rad)), w.nearest_in, side, now=now)
         self._wall_turn_until = now + self.WALL_TURN_HOLD_S
+        self._clear_pending = True
         self._steer_side, self._steer_t = side, now
         why = f"wall {'blocked' if blocked else 'ahead'} ({w.nearest_in if w.nearest_in is not None else 0:g} in, {w.near_groups} groups): turn {side}"
         logging.getLogger("g2.wall.steer").info("%s", why)
@@ -615,6 +621,78 @@ class BehaviorDriver:
         fx.append(Effect(EffectKind.TURN, UrgentTurn(rad), why))
         self._last_reason = why
         return fx
+
+    # MODE-SPECIFIC(behavior/driver.py, 2026-12-17): the clear-path check and the go-around run in the exploration only (owner: "limit these to exploration mode for now");
+    # registered in docs/specification/mode-exceptions.md. Both log every decision (wall_turns.jsonl, DIAG) to collect the data the real behavior needs.
+    CLEAR_PATH_IN = 24.0         # after a turn-away, the first look must read nothing this close (or he turns again toward the open side)
+    CLEAR_LOOK_WAIT_S = 6.0      # no look within this long after the turn: give up the check (he walks on; the usual wall reflex still acts)
+    CLEAR_TRIES = 3              # this many turns in a row without a clear path: the hit sequence turns him around
+    AROUND_RAD = 0.79            # the go-around: about 45 degrees to the open side ...
+    AROUND_TURN_S = 4.0          # ... given this long (the turn ends on the gyro) ...
+    AROUND_WALK_S = 5.0          # ... about 15 in of walking (about 3 in/s: about 11 in to the side) ...
+    AROUND_MAX_GROUPS = 2        # ... only for something narrow: at most this many of the five column groups read near; a wall (more groups) gets the turn-away
+
+    def _clear_path_check(self, i: DriverInputs, now: float) -> list | None:
+        """After a turn-away, the first look taken once the turn is over must show a clear path (not two column groups within CLEAR_PATH_IN, not blocked), on one look, without waiting for a second:
+        otherwise turn again toward that look's open side, and after CLEAR_TRIES turns in a row turn around (the hit sequence). He never stands still for it: the walk goes on and the
+        near-wall look cadence (3 s) brings the look. `G2_CLEAR_PATH=0` turns it off."""
+        if not self._clear_pending or now < self._wall_turn_until or os.environ.get("G2_CLEAR_PATH", "1") == "0":
+            return None
+        w = i.wall
+        if w is None or w.t <= self._wall_turn_until:
+            if now - self._wall_turn_until > self.CLEAR_LOOK_WAIT_S:
+                self._clear_pending, self._clear_tries = False, 0
+                logging.getLogger("g2.wall.steer").info("clear path: no look after the turn")
+            return None
+        self._clear_pending = False
+        near = w.state == "blocked" or (w.nearest_in is not None and w.nearest_in <= self.CLEAR_PATH_IN and w.near_groups >= wall_rules.AHEAD_GROUPS)      # one group alone is never believed (2026-11-18: a grout line read 8 in)
+        if not near:
+            self._clear_tries = 0
+            logging.getLogger("g2.wall.steer").info("clear path: clear after the turn (%s in)", w.nearest_in if w.nearest_in is not None else "nothing")
+            return None
+        self._clear_tries += 1
+        if self._clear_tries >= self.CLEAR_TRIES:
+            self._clear_tries = 0
+            return self._hit_wall(i, now, force=f"no clear path after {self.CLEAR_TRIES} turns ({w.nearest_in} in)")
+        side = w.turn or self._steer_side or "right"
+        blocked = w.state == "blocked"
+        rad = wall_rules.turn_rad(blocked) * (1.0 if side == "right" else -1.0)
+        self._wall_seen_t, self._last_wall_reaction = w.t, now
+        self._wall_turn_until = now + self.WALL_TURN_HOLD_S
+        self._clear_pending = True
+        self._steer_side, self._steer_t = side, now
+        why = f"clear path: still {w.nearest_in if w.nearest_in is not None else 0:g} in ahead after the turn (try {self._clear_tries}): turn {side}"
+        self._wall_state.log_reaction("clear_path", math.degrees(abs(rad)), w.nearest_in, side, why, now=now)
+        logging.getLogger("g2.wall.steer").info("%s", why)
+        return [Effect(EffectKind.DIAG, ("clear_path", why), why), Effect(EffectKind.TURN, UrgentTurn(rad), why)]
+
+    def _go_around(self, w, now: float, blocked: bool) -> list | None:
+        """Something narrow ahead (at most AROUND_MAX_GROUPS of the five column groups near; a reaction needs two, so today exactly two, not blocked, farther than the one-look stop distance): turn about 45 degrees to the open side,
+        walk about 15 in, turn back the same 45 degrees and walk on, so he passes it on his old heading about 11 in to the side. Anything wider gets the usual turn-away. Off by default
+        (`G2_GO_AROUND=1` turns it on); the first runs are watched. Runs as a choreography, so no other wall reaction acts until it is done."""
+        if blocked or w.turn not in ("left", "right"):
+            return None
+        if not (1 <= int(w.near_groups or 0) <= self.AROUND_MAX_GROUPS) or w.nearest_in is None or w.nearest_in <= wall_rules.stop_in():
+            return None
+        if os.environ.get("G2_GO_AROUND", "0") != "1":         # off: log what it would have done (the data for deciding whether to turn it on), and turn away as usual
+            self._wall_state.log_would("go_around", w)
+            logging.getLogger("g2.wall.steer").info("go around (off): would pass something narrow %s in ahead (%s groups) on the %s", w.nearest_in, w.near_groups, w.turn)
+            return None
+        sign = 1.0 if w.turn == "right" else -1.0
+        self._wall_seen_t, self._last_wall_reaction = w.t, now
+        self._steer_side, self._steer_t = w.turn, now
+        why = f"go around: something narrow {w.nearest_in:g} in ahead ({w.near_groups} groups): 45 deg {w.turn}, walk, 45 deg back"
+        self._wall_state.log_reaction("go_around", math.degrees(self.AROUND_RAD), w.nearest_in, w.turn, why, now=now)
+        logging.getLogger("g2.wall.steer").info("%s", why)
+        t_walk, t_back = self.AROUND_TURN_S, self.AROUND_TURN_S + self.AROUND_WALK_S
+        steps = [(0.0, Effect(EffectKind.TURN, UrgentTurn(sign * self.AROUND_RAD), why)),
+                 (t_walk, Effect(EffectKind.WALK, 0.0, "go around: past it")),
+                 (t_walk + 1.0, Effect(EffectKind.WALK, 0.0, "go around: past it")),           # sent again only if the turn was still running at the first
+                 (t_back, Effect(EffectKind.TURN, UrgentTurn(-sign * self.AROUND_RAD), "go around: back to the old heading")),
+                 (t_back + self.AROUND_TURN_S, Effect(EffectKind.DIAG, ("go_around", "done, walking on"), "go around: done"))]
+        self._choreo.start("around", steps, now=now)
+        self._wall_turn_until = now + t_back + self.AROUND_TURN_S
+        return [Effect(EffectKind.DIAG, ("go_around", why), why)] + self._choreo.pump(now)
 
     PARALLEL_TURN_HOLD_S = 15.0  # a 90 degree pivot at his long-turn rate (about 6 deg/s) ...
     PARALLEL_WALK_S = 4.0        # ... then about 12 in of walking (about 3 in/s): no new wall reaction until both should be done
@@ -703,6 +781,8 @@ class BehaviorDriver:
         return self._choreo.pump(now)
 
     def _from_explore(self, i: DriverInputs, now: float) -> list:
+        if self.survey is not None:
+            self.survey.closed(now)                  # a survey stop that just ended: its measured length counts toward the stops' share of the roam
         why, self._obstacle_why = self._obstacle_why, None
         hit = self._hit_wall(i, now, force=why) if why else self._hit_wall(i, now)
         if hit is not None:
@@ -710,6 +790,9 @@ class BehaviorDriver:
         steer = self._wall_reflex(i, now)
         if steer is not None:
             return steer
+        clear = self._clear_path_check(i, now)
+        if clear is not None:
+            return clear
         if self._roam_began_at is None:
             self._roam_began_at = now
         # A wall turn-away that has just finished is also a place to stop for a picture (2026-10-18: in a tight space a leg never ends cleanly, the wall reflex fires every few seconds,

@@ -64,6 +64,20 @@ def test_walker_sink_is_continuous_and_turns_on_bias():
     assert lk.sent == ["kwkF", "kwkR", "kwkL"]
 
 
+def test_walker_sink_sends_the_walk_again_after_another_caller_stopped_it():
+    """Owner, 2026-12-17: after a claw look (sent straight to the link, ending on kbalance) the next leg's kwkF went unsent and he stood idle until a turn."""
+    lk = FakeLink()
+    lk.last_motion_command = ""
+    w = WalkerSink(lk, turn_threshold=0.15)
+    w.walk(0.0)
+    lk.last_motion_command = "kwkF"
+    w.walk(0.0)                         # still walking: not sent again
+    assert lk.sent == ["kwkF"]
+    lk.last_motion_command = "kbalance"  # the claw look stood him up
+    w.walk(0.0)
+    assert lk.sent == ["kwkF", "kwkF"]
+
+
 def test_power_sink_calls_profiles(monkeypatch):
     calls = []
     import pi_pipeline.power as power

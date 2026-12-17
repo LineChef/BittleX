@@ -115,6 +115,10 @@ class WallReactionState:
         self._pending = {"t0": self._clock() if now is None else now, "kind": kind, "before_in": before_in}
         self._write({"event": "reaction", "mode": self.mode, "kind": kind, "turn_deg": round(turn_deg, 1), "before_in": before_in, "side": side, "repeat_count": len(self._hist), "why": why})
 
+    def log_would(self, kind: str, w) -> None:
+        """One line for a reaction a switched-off behavior would have made (the go-around while `G2_GO_AROUND` is off): the data for deciding whether to turn it on."""
+        self._write({"event": "would", "mode": self.mode, "kind": kind, "before_in": getattr(w, "nearest_in", None), "near_groups": getattr(w, "near_groups", None), "side": getattr(w, "turn", None)})
+
     def log_after(self, w) -> None:
         """The first wall look taken after the last reaction: where the wall is now."""
         p = self._pending
