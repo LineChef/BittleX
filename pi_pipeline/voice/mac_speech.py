@@ -7,7 +7,7 @@ make today (the wake phrases, the decoys, the confidence floors, the stop-word r
 On whenever the Pose2Paw master switch is on and a Mac address is set, unless `G2_MAC_SPEECH=0` (the Mac's address is `G2_MAC_SPEECH_URL`, else `G2_MAC_EMBED`). With it off (master switch off, no address, or `G2_MAC_SPEECH=0`) nothing here runs: `RecognizerSource.new` returns a plain local `KaldiRecognizer`
 and the Vosk model loads at start-up exactly as before.
 
-With it on and the Mac answering at start-up, the Pi does NOT load its Vosk model (about 300 MB). A call that fails or runs past its time budget (`G2_MAC_SPEECH_BUDGET_S`, default 0.8 s) switches that recogniser to a local one:
+With it on and the Mac answering at start-up, the Pi does NOT load its Vosk model (about 300 MB). A call that fails or runs past its time budget (`G2_MAC_SPEECH_BUDGET_S`, default 1.5 s) switches that recogniser to a local one:
 the Pi loads the model then (a few seconds), is given the audio of the current utterance again (the last ~12 s are kept for it), and carries on. The Mac is not asked again for `G2_MAC_SPEECH_COOLDOWN_S` (default 30 s), so
 a sleeping Mac costs one switch, not one per block. A recogniser that is only asked for its final answer (the command grammar one) keeps the audio and sends it in one go at the end.
 
@@ -56,7 +56,7 @@ class MacSpeech:
 
     def __init__(self, url: str, budget_s: float | None = None, cooldown_s: float | None = None):
         self.url = url.rstrip("/")
-        self.budget_s = float(os.environ.get("G2_MAC_SPEECH_BUDGET_S", "0.8")) if budget_s is None else float(budget_s)
+        self.budget_s = float(os.environ.get("G2_MAC_SPEECH_BUDGET_S", "1.5")) if budget_s is None else float(budget_s)
         self.cooldown_s = float(os.environ.get("G2_MAC_SPEECH_COOLDOWN_S", "30")) if cooldown_s is None else float(cooldown_s)
         self._skip_until = 0.0
         self.commit = _commit()
