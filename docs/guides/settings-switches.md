@@ -97,7 +97,7 @@ Exploration and walls
 - `G2_EXPERIENCES`: Default: `~/.local/share/g2/experiences.jsonl`. Where the per-session exploration recaps are kept (on the Pi)
 - `G2_MEMORY_CALL_LOG`: Default: `~/.local/share/g2/memory_calls.jsonl`. The record of every memory-processing call (the memory tidy-up): `python -m pi_pipeline.memory calls [--days N]`
 - `XIAOZHI_MCP_ENDPOINT`: Default: unset. The AI head agent's secret MCP access-point address (`wss://…`), from the xiaozhi.me console. Only in the Pi's `.env`, never in chat, logs or the repo. `python -m pi_pipeline.head` connects to it and offers the head's model a few harmless tools
-- `G2_WALL_LOOK_SLOW_S`: Default: 6. The look interval when no wall was seen within 40 in in the last 20 s (3 s otherwise)
+- `G2_WALL_LOOK_SLOW_S`: Default: 10. The look interval when no wall was seen within 40 in in the last 20 s (3 s otherwise)
 - `G2_INTEREST_EVERY_S`: Default: 3 with steering, else 10. The look interval (overrides the above)
 - `G2_PICTURE_PREP_EVERY_S`: Default: 0. Camera warm-up for every picture (0) or only every N seconds
 - `G2_SURVEY_COOLDOWN_S`, `G2_SURVEY_FIRST_S`: Default: 60, 30. At most one picture stop this often; the first after this long

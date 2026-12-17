@@ -110,7 +110,7 @@ def _start_interest(survey, saver, vision, rt, settings, args):
         wall_log = wd.WallLog(cal, context=lambda: {"mode": rt.driver.mode.mode.name})
         rt.wall_log = wall_log                                           # the sensor hub reads wall_log.last for the behaviour driver's wall steering
 
-        slow_s = float(os.environ.get("G2_WALL_LOOK_SLOW_S", "8"))       # the far cadence: a look every 8 s (user, 2026-10-10: not every 3 s when he is far from a wall)
+        slow_s = float(os.environ.get("G2_WALL_LOOK_SLOW_S", "10"))      # the far cadence: a look every 10 s (user, 2026-10-10: not every 3 s when he is far from a wall; 2026-12-17: spaced out from 8 s to 10 s)
         fast_s = float(os.environ.get("G2_WALL_LOOK_FAST_S", "3"))      # 3 s while a wall is within NEAR_LOOK_IN
 
         def wall_look(snap):
