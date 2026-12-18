@@ -36,7 +36,7 @@ from ..personality.mood import IdleBias, Mood, MoodConfig, MoodModel
 from ..personality.traits import BehaviorParams
 from ..vision.feed import Frame
 from ..gait import progress_watch
-from . import destination, leg_plan, nav_switches, recovery, wall_rules
+from . import destination, leg_plan, nav_switches, recovery, wall_follow, wall_rules
 from .doorway import DoorwayApproach, TURN_S as DOORWAY_TURN_S
 from .wall_follow import WallFollow
 from .approach import ApproachConfig, ApproachTarget
@@ -607,6 +607,9 @@ class BehaviorDriver:
             if nav_switches.on("WALL_FOLLOW"):
                 return None                       # follow the wall toward its opening instead of pivoting away (behavior/wall_follow.py; `_follow_step` runs it)
             return self._wall_parallel(now, w, w.parallel)
+        if (kind == "ahead" and nav_switches.on("WALL_FOLLOW") and getattr(w, "angled", None) is not None and w.nearest_in is not None
+                and w.nearest_in >= wall_follow.ALIGN_MIN_IN):
+            return None                           # a wall at an angle: wall following turns him along it (`_follow_step`), not away
         blocked = kind == "blocked"
         around = self._go_around(w, now, blocked)
         if around is not None:
@@ -814,6 +817,7 @@ class BehaviorDriver:
     _wall_follow: WallFollow | None = None
     _doorway: DoorwayApproach | None = None
     _leg_log: "leg_plan.LegLog | None" = None
+    _follow_logged_t: float = -1.0
 
     def note_doorway(self, bearing: float | None) -> None:
         """A navigation look found a doorway (behavior/nav_look.py, `on_doorway`, only with `G2_NAV_DOORWAY` or a destination set): the next explore tick may drive at it (behavior/doorway.py). Called from the look thread."""
@@ -827,12 +831,23 @@ class BehaviorDriver:
             return None
         if self._wall_follow is None:
             self._wall_follow = WallFollow()
+        w0 = i.wall
+        if w0 is not None and getattr(w0, "t", None) is not None and w0.t != self._follow_logged_t and (w0.pattern.count("N") or self._wall_follow.active()):
+            self._follow_logged_t = w0.t                 # one line per wall look that saw something: the five groups, what the rules read, whether he is following (so a silent switch can be told from a rule that never matched)
+            logging.getLogger("g2.wall.steer").info("wall look: groups %s nearest %s in, parallel %s, angled %s, following %s", w0.pattern, w0.nearest_in, w0.parallel, w0.angled, self._wall_follow.side)
         got = self._wall_follow.update(i.wall, now)
         if got is None:
             return None
         kind, rad = got
         w = i.wall
         side = "right" if rad >= 0 else "left"
+        if kind == "align":
+            why = f"wall follow: a wall at an angle on the {w.angled} ({w.nearest_in} in, groups {w.pattern}): turn {abs(math.degrees(rad)):.0f} deg {side} to run along it"
+            self._wall_state.log_reaction("follow_align", abs(math.degrees(rad)), w.nearest_in, side, why, now=now, pattern=w.pattern)
+            logging.getLogger("g2.wall.steer").info("%s", why)
+            self._steer_side, self._steer_t = side, now
+            self._wall_turn_until = now + self.WALL_TURN_HOLD_S
+            return [Effect(EffectKind.DIAG, ("wall.follow_align", why), why), Effect(EffectKind.TURN, UrgentTurn(rad), why)]
         if kind == "follow":
             self._wall_state.log_reaction("follow", 0.0, w.nearest_in, w.parallel, why="parallel wall: following it", now=now)
             logging.getLogger("g2.wall.steer").info("wall follow: parallel to a wall on the %s (%s in): walking along it", w.parallel, w.nearest_in)
@@ -945,7 +960,11 @@ class BehaviorDriver:
             self._leg_log.leg_done(now - leg_t0)           # the stand hold between legs re-seats the legs: one leg's walk is the walk since the last re-seat
             self._leg_log.reseated()
         if d.action is ExploreAction.TURN and leg_plan.keep_heading(d.reason, d.turn, w, now):
+            logging.getLogger("g2.leglan").info("heading kept: a %.0f deg turn dropped (%s), look %.1f s old, nearest %s in", math.degrees(d.turn), d.reason, now - w.t, w.nearest_in)
             d = ExploreDecision(ExploreAction.TURN, turn=0.0, reason=d.reason + " (heading kept: clear ahead)")         # no random turn on a clear path (behavior/leg_plan.py)
+        elif d.action is ExploreAction.TURN and nav_switches.on("KEEP_HEADING") and d.reason.startswith("new leg"):
+            logging.getLogger("g2.leglan").info("heading not kept: a %.0f deg turn stays (%s), %s", math.degrees(d.turn), d.reason,
+                                                "no wall look" if w is None else f"look {now - w.t:.1f} s old, nearest {w.nearest_in} in, {w.state}")
         if (d.action is ExploreAction.TURN and w is not None and w.turn in ("left", "right") and w.nearest_in is not None and w.nearest_in <= 60.0
                 and now - w.t <= self.WALL_STALE_S and os.environ.get("G2_LEG_TURN_OPEN", "1") != "0"):
             side = 1.0 if w.turn == "right" else -1.0                          # a wall was just seen ahead: the new heading goes toward the open side, not a random one (existing looks only, no extra camera use)

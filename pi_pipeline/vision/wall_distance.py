@@ -167,6 +167,25 @@ def parallel_side(group_cm: list, *, enabled: bool | None = None) -> str | None:
     return None
 
 
+def angled_side(group_cm: list) -> str | None:
+    """A wall that crosses the view at an angle (owner, 2026-12-18: roam 2 read 134 looks and `parallel_side` never matched one; the shapes were `..NNN`, `.NNNN`): three groups on one side, the centre included, read a
+    wall at TURN_IN or closer while the two on the other side read open. Returns the side the wall is on, or None. Used only by wall following (`behavior/wall_follow.py`), never by the turn-away or the chase."""
+    if len(group_cm) != GROUPS or GROUPS != 5:
+        return None
+    near = [c is not None and round(c / IN_TO_CM, 1) <= TURN_IN for c in group_cm]
+    far = [not n for n in near]
+    if all(near[:3]) and all(far[3:]):
+        return "left"
+    if all(near[-3:]) and all(far[:2]):
+        return "right"
+    return None
+
+
+def pattern_of(group_cm: list) -> str:
+    """The five column groups as text for the logs: N = a wall within TURN_IN, . = open (left to right)."""
+    return "".join("N" if (c is not None and round(c / IN_TO_CM, 1) <= TURN_IN) else "." for c in group_cm)
+
+
 def state_of(est: "WallEstimate") -> str:
     """One word for the log and the statistics: blocked / near / far / clear (open floor to the top of the picture)."""
     if est.blocked:
@@ -205,6 +224,8 @@ class WallReading:
     prev_age_s: float | None = None
     clamped: bool = False             # the nearest base is at or below the calibration's closest row: the distance is a floor (8 in), not a measurement
     parallel: str | None = None       # the side ("left" / "right") a wall runs along him, when `parallel_side` read it on this look and the look before (two in a row)
+    angled: str | None = None         # the side a wall crosses the view at an angle (`angled_side`), two looks in a row; read by wall following only
+    pattern: str = ""                 # the five column groups, N = wall within TURN_IN (left to right), for the logs
 
 
 class WallLog:
@@ -222,6 +243,7 @@ class WallLog:
             self.ring = max(self.ring, 60)
         self._prev_state = None
         self._prev_parallel: str | None = None
+        self._prev_angled: str | None = None
         self._votes: list = []                                        # per look: True when three or more groups read TURN_IN or closer (the newest three are kept)
         self.last: WallReading | None = None                          # the newest look, read by the behaviour driver
 
@@ -254,8 +276,11 @@ class WallLog:
             par = parallel_side(est.group_cm)
             par_confirmed = par if par is not None and par == self._prev_parallel else None
             self._prev_parallel = par
+            ang = angled_side(est.group_cm)
+            ang_confirmed = ang if ang is not None and ang == self._prev_angled else None
+            self._prev_angled = ang
             self.last = WallReading(mono, st, None if est.nearest_cm is None else round(est.nearest_cm / IN_TO_CM, 1), est.turn, extra["near_confirmed"], near_groups,
-                                    sum(self._votes), None if prev is None else prev.nearest_in, None if prev is None else round(mono - prev.t, 2), clamped=bool(est.clamped), parallel=par_confirmed)
+                                    sum(self._votes), None if prev is None else prev.nearest_in, None if prev is None else round(mono - prev.t, 2), clamped=bool(est.clamped), parallel=par_confirmed, angled=ang_confirmed, pattern=pattern_of(est.group_cm))
         log_dry_run(est, self.path, extra=extra | {"calibrated": self.cal is not None})
         return est
 

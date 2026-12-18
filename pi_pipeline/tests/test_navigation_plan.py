@@ -274,3 +274,24 @@ def test_a_hit_with_no_wall_look_alternates_its_side_and_logs_the_rung(tmp_path,
     st.log_reaction("hit", 90.0, None, "left", why="progress", rung=1, side_from="alternated")
     row = [__import__("json").loads(x) for x in (tmp_path / "wt.jsonl").read_text().splitlines()][-1]
     assert row["rung"] == 1 and row["side_from"] == "alternated"
+
+
+def test_angled_wall_is_three_groups_on_one_side_and_logged_as_a_pattern():
+    from pi_pipeline.vision import wall_distance as wd
+    cm = lambda *v: [None if x is None else x * wd.IN_TO_CM for x in v]      # noqa: E731
+    assert wd.angled_side(cm(None, None, 12, 12, 12)) == "right"
+    assert wd.angled_side(cm(12, 12, 12, None, None)) == "left"
+    assert wd.angled_side(cm(None, 12, 12, 12, None)) is None                # centre three: a wall ahead
+    assert wd.angled_side(cm(12, 12, 12, 12, 12)) is None                    # head on
+    assert wd.pattern_of(cm(None, None, 12, 12, 30)) == "..NN."
+
+
+def test_wall_follow_aligns_along_an_angled_wall_and_not_when_too_near(monkeypatch):
+    import math
+    from pi_pipeline.behavior.wall_follow import WallFollow, ALIGN_DEG
+    from pi_pipeline.vision.wall_distance import WallReading
+    w = WallReading(1.0, "near", 20.0, "left", True, 3, 2, angled="right", pattern="..NNN")
+    got = WallFollow().update(w, 1.0)
+    assert got[0] == "align" and math.isclose(got[1], -math.radians(ALIGN_DEG))          # the wall is on the right: turn left, along it
+    near = WallReading(2.0, "near", 8.0, "left", True, 3, 2, angled="right", pattern="..NNN")
+    assert WallFollow().update(near, 2.0) is None

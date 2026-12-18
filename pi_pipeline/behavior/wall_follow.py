@@ -11,6 +11,8 @@ import math
 FOLLOW_MAX_S = 12.0
 OPENING_LOOKS = 2
 OPENING_DEG = 60.0
+ALIGN_DEG = 45.0              # a wall at an angle (3 groups, centre included): turn this far toward the open side, so he ends up along it instead of facing it
+ALIGN_MIN_IN = 12.0           # nearer than this the wall reflex (turn away / hit) keeps the job
 
 
 class WallFollow:
@@ -33,15 +35,19 @@ class WallFollow:
             return None
         self._last_look_t = w.t
         par = getattr(w, "parallel", None)
+        ang = getattr(w, "angled", None)
         if self.side is None:
             if par in ("left", "right"):
                 self.side, self.since, self._gone = par, now, 0
                 return ("follow", 0.0)
+            if ang in ("left", "right") and w.state != "blocked" and w.nearest_in is not None and w.nearest_in >= ALIGN_MIN_IN:
+                self.side, self.since, self._gone = ang, now, 0
+                return ("align", math.radians(ALIGN_DEG) * (1.0 if ang == "left" else -1.0))        # the wall on the left: turn right, away from it and along it
             return None
         if now - self.since > FOLLOW_MAX_S:
             self.reset()
             return ("give_up", 0.0)
-        if par == self.side:
+        if par == self.side or ang == self.side:
             self._gone = 0
             return None
         self._gone += 1
