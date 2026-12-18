@@ -199,6 +199,15 @@ def next_bump(bump: int, s: ExposureStats) -> int | None:
     return None if nb == bump else nb
 
 
+def restart_context() -> str:
+    """THE one text every camera restart line carries after the USB state: what the Pi last sent the board (shared by `vision/snapshot.py` and `vision/feed.py`)."""
+    try:
+        from ..link import command_log
+        return command_log.activity_context()
+    except Exception:  # noqa: BLE001
+        return "unknown"
+
+
 def _usb_line(port: str) -> str:
     """The camera's USB state in a few words, for the restart lines: a devnum that changes from one restart to the next means the module re-enumerated (owner, 2026-12-11)."""
     try:
@@ -303,7 +312,7 @@ class CameraSnapshotter:
         if trouble == "boot":
             state = await_boot(self._ser, self._clock)
             if state == "ready":
-                log.warning("camera: the module restarted on its own; it is back, setting it up again (usb: %s)", _usb_line(self._port))
+                log.warning("camera: the module restarted on its own; it is back, setting it up again (usb: %s; %s)", _usb_line(self._port), restart_context())
                 self._configure()
                 return True
             trouble = state
@@ -404,7 +413,7 @@ class CameraSnapshotter:
             kind = boot_line_kind(text)
             if kind is not None:                                          # the module restarted: write nothing more until it has booted
                 log.warning("camera: the module restarted %.1f s after the request (%r)%s; usb: %s", self._clock() - t0, text.strip()[:60],
-                            f"; before it: {heard}" if heard else "", _usb_line(self._port))
+                            f"; before it: {heard}" if heard else "", _usb_line(self._port) + "; " + restart_context())
                 return None, kind
             snap = parse_invoke_line(text, self._labels)
             if snap is None and len(heard) < 6:

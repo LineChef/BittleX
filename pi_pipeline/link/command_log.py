@@ -96,16 +96,34 @@ _motion: tuple | None = None        # (command, monotonic time) of the last skil
 _kb_context: dict | None = None     # who sent the newest `kbalance`, and what ran before it and for how long (the guard's `kbalance_settle` line carries it)
 
 
+_last_cmd: tuple | None = None      # (command, monotonic time) of the newest command of any kind that is not a stream line
+
+
+def activity_context(now: float | None = None) -> str:
+    """What the Pi last sent the board, in a few words, for the camera's restart lines (the restarts have no known cause: this says what G2 was doing). Never raises."""
+    try:
+        t = time.monotonic() if now is None else now
+        parts = []
+        if _last_cmd:
+            parts.append(f"last command {_last_cmd[0]!r} {t - _last_cmd[1]:.1f} s ago")
+        if _motion:
+            parts.append(f"last move {_motion[0]!r} {t - _motion[1]:.1f} s ago")
+        return "; ".join(parts) or "no command sent yet"
+    except Exception:  # noqa: BLE001
+        return "unknown"
+
+
 def kbalance_context() -> dict | None:
     return dict(_kb_context) if _kb_context else None
 
 
 def sent(command: str, source: str | None = None) -> None:
     """A command the Pi wrote to the board. Never raises."""
-    global _last_skill_t, _last_rest_t, _motion, _kb_context
+    global _last_skill_t, _last_rest_t, _motion, _kb_context, _last_cmd
     c = (command or "").strip()
     if not c or _is_stream(c):
         return
+    _last_cmd = (c[:40], time.monotonic())
     try:
         if c == "kbalance":
             now = time.monotonic()

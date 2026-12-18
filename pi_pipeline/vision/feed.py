@@ -246,7 +246,7 @@ class SerialDetectionFeed:
         to call from another thread while a `BackgroundFrameSource` is reading. No network, no API call.
         `urgent` (a contact picture): a picture already in progress stops taking settle frames and hands the port over at once; a contact frame
         waited up to 8 s behind a survey picture's settle frames (2026-10-10)."""
-        from .snapshot import boot_line_kind, parse_invoke_line
+        from .snapshot import boot_line_kind, parse_invoke_line, restart_context
         switched = False
         restarted = None
         if urgent:
@@ -288,7 +288,7 @@ class SerialDetectionFeed:
                         break
                 if restarted is not None:
                     # reset it through the port (the open resets it; _start_inference waits for the boot before writing) and go back to detections
-                    log.warning("camera: the module restarted during a picture (%s): resetting it", restarted)
+                    log.warning("camera: the module restarted during a picture (%s): resetting it (%s)", restarted, restart_context())
                     import serial
                     try:
                         self._ser.close()
