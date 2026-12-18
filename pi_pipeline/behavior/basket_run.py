@@ -1650,6 +1650,7 @@ def _attempt_once(env, rec: dict, holding: bool, say=print, persist=lambda state
     rec["throw"] = {k: t.get(k) for k in ("ok", "fell", "path", "pack_pct")}
     rec["throw"]["after_throw_jobs"] = jobs_ran
     res_ = t.get("res") if isinstance(t.get("res"), dict) else {}
+    rec["throw"]["roll_dev"] = res_.get("max_roll_dev")                              # the roll swing: a "rolled" lob is judged on it, not on the pitch swing
     rec["throw"]["quality"] = res_.get("quality")                                  # "weak" / "rolled": the lob did not swing the body like one (scripted_skill.lob_quality); a miss after it is a failed throw, not evidence about the settings
     if rec["throw"]["quality"] in ("weak", "rolled"):
         rec["bad_lob"] = True
