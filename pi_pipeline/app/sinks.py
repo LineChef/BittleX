@@ -204,7 +204,7 @@ class WalkerSink:
         cap = wall_rules.THREE_POINT_BACK_MAX_S if self.yaw_fn is not None else wall_rules.THREE_POINT_BACK_TIMED_S
         self._turn_until = until = self._clock() + wall_rules.THREE_POINT_STOP_S + cap + 9.0     # the whole move; the forward half sets its own end
         log.info("3-point turn %s: stop, %.1f s, back up turning (%s) until %.0f deg or %.1f s, then turn %.0f deg forward", side, wall_rules.THREE_POINT_STOP_S, back_tok,
-                 wall_rules.THREE_POINT_BACK_DEG, cap, math.degrees(abs(float(rad))))
+                 wall_rules.THREE_POINT_BACK_STOP_DEG, cap, math.degrees(abs(float(rad))) + max(0.0, wall_rules.THREE_POINT_BACK_DEG - wall_rules.THREE_POINT_BACK_STOP_DEG))
 
         def run():
             try:
@@ -235,7 +235,7 @@ class WalkerSink:
                         d = 0.0
                         continue
                     d = dd
-                    if acc + d >= align_stop_at(wall_rules.THREE_POINT_BACK_DEG):
+                    if acc + d >= align_stop_at(wall_rules.THREE_POINT_BACK_STOP_DEG):
                         break
                     if run_s >= wall_rules.THREE_POINT_BAIL_S and acc + d < wall_rules.THREE_POINT_BAIL_DEG:
                         break                           # the back gait is not turning him: stop backing up (Dec 18), the forward half makes up the rest

@@ -1924,7 +1924,7 @@ class SerialRobot:
             return "fell"
         back_tok, fwd_tok = wall_rules.three_point_tokens("right" if degrees > 0 else "left")
         if wall_rules.three_point_on():                   # owner, 2026-12-17: the back half backed up too little; it now backs up until the heading changed THREE_POINT_BACK_DEG (the gyro ends it,
-            state = self._skill(back_tok, wall_rules.THREE_POINT_BACK_MAX_S / 1.5, stop_yaw_deg=wall_rules.THREE_POINT_BACK_DEG)   # capped at THREE_POINT_BACK_MAX_S), the same back half as the exploration's
+            state = self._skill(back_tok, wall_rules.THREE_POINT_BACK_MAX_S / 1.5, stop_yaw_deg=wall_rules.THREE_POINT_BACK_STOP_DEG)   # capped at THREE_POINT_BACK_MAX_S), the same back half as the exploration's
         else:
             state = self._skill(back_tok, back_s)
         if state == "fell":
@@ -2265,10 +2265,10 @@ def _progress():
 
 def _run_hit(robot, planner, degrees: float, back_s: float | None = None) -> str:
     """Carry out the hit sequence (`ChasePlanner.hit_action`): back up `wall_rules.HIT_BACK_S`, then turn `degrees` (about 150, toward the open side). Returns the robot's state.
-    With the 3-point turn on (every mode, owner 2026-12-17) it is the 3-point turn, as the exploration's hit: the turning back-up gives the first THREE_POINT_BACK_DEG, the forward turn the rest."""
+    With the 3-point turn on (every mode, owner 2026-12-17) it is the 3-point turn, as the exploration's hit: the turning back-up gives the first THREE_POINT_BACK_STOP_DEG, the forward turn the rest."""
     if wall_rules.three_point_on() and callable(getattr(robot, "three_point_turn", None)):
         side = 1 if degrees > 0 else -1
-        fwd = max(abs(degrees) - wall_rules.THREE_POINT_BACK_DEG, 30.0) * side
+        fwd = max(abs(degrees) - wall_rules.THREE_POINT_BACK_STOP_DEG, 30.0) * side
         return robot.three_point_turn(fwd, THREE_POINT_BACK_S, abs(fwd) / planner._turn_rate(side, False))
     state = robot.back(back_s if back_s is not None else wall_rules.HIT_BACK_S)
     if state not in ("fell", "board_silent"):

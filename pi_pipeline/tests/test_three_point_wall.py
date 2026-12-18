@@ -44,7 +44,7 @@ def test_the_switch_brings_the_turn_in_place_back(monkeypatch):
     assert not any(isinstance(x, ThreePointTurn) for x in payloads(t, EffectKind.TURN))
 
 
-def test_the_walker_stops_first_then_backs_up_turning_until_90_degrees_then_turns_forward(monkeypatch):
+def test_the_walker_stops_first_then_backs_up_turning_until_the_stop_angle_then_turns_forward(monkeypatch):
     monkeypatch.setattr(wall_rules, "THREE_POINT_STOP_S", 0.2)
     lk = FakeLink()
     w = WalkerSink(lk, turn_threshold=0.15)
@@ -59,7 +59,7 @@ def test_the_walker_stops_first_then_backs_up_turning_until_90_degrees_then_turn
         time.sleep(0.03)
         yaw[0] = min(100.0, yaw[0] + 4.0)                     # turning right while backing up
     assert lk.sent.index("kbalance") < lk.sent.index("kbkL") < lk.sent.index("kwkR")
-    assert w.last_back_turn_deg is not None and w.last_back_turn_deg >= 80.0
+    assert w.last_back_turn_deg is not None and w.last_back_turn_deg >= wall_rules.THREE_POINT_BACK_STOP_DEG - 5.0 and w.last_back_turn_deg < 80.0      # backs less than before (60, not 90)
 
 
 def test_a_fall_during_the_3_point_turn_ends_it_and_sends_nothing_more(monkeypatch):
@@ -107,7 +107,7 @@ def test_the_chase_answers_a_wall_with_the_3_point_turn_and_its_back_half_ends_o
             calls.append((token, round(seconds, 2), stop_yaw_deg))
             return "ok"
     bc.SerialRobot.three_point_turn(R(), 45.0, bc.THREE_POINT_BACK_S, 2.0)
-    assert calls[0] == ("kbkL", round(wall_rules.THREE_POINT_BACK_MAX_S / 1.5, 2), wall_rules.THREE_POINT_BACK_DEG)
+    assert calls[0] == ("kbkL", round(wall_rules.THREE_POINT_BACK_MAX_S / 1.5, 2), wall_rules.THREE_POINT_BACK_STOP_DEG)
     assert calls[1] == ("kwkR", 2.0, None)
 
 
@@ -133,3 +133,12 @@ def test_a_back_up_that_does_not_turn_stops_at_the_bail_time_and_the_forward_arc
         time.sleep(0.02)
     assert "kwkR" in lk.sent and time.time() - t0 < 3.0                        # far under the 8 s cap
     assert w.last_back_turn_deg is not None and w.last_back_turn_deg < 15.0
+
+
+def test_the_forward_arc_carries_what_the_shorter_back_half_leaves_of_the_90_degrees():
+    f = wall_rules.three_point_forward_rad
+    back = wall_rules.THREE_POINT_BACK_STOP_DEG
+    assert back < wall_rules.THREE_POINT_BACK_DEG and wall_rules.THREE_POINT_BACK_MAX_S <= 5.0       # owner 2026-12-18: less backing
+    fwd = math.degrees(f(math.radians(52), back))                                                     # a 60 degree back half: the forward arc is 52 + 30
+    assert abs(fwd - (52 + wall_rules.THREE_POINT_BACK_DEG - back)) < 0.5
+    assert abs(back + fwd - (wall_rules.THREE_POINT_BACK_DEG + 52)) < 0.5                             # the whole turn-around is as big as before

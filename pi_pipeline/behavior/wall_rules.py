@@ -36,8 +36,11 @@ LOG_PATH = "~/.local/share/g2/wall_turns.jsonl"
 # The 3-point turn at a wall (owner, 2026-12-17: "when we are facing a wall, do a turning backup by at least 90 degrees, then turn the other way walking forward"; four turns in place at an
 # 8 in wall barely rotated him and run 1 stood 1.5 min at one spot). The back half ends on the gyro once the heading has changed THREE_POINT_BACK_DEG, capped at THREE_POINT_BACK_MAX_S (no gyro:
 # THREE_POINT_BACK_TIMED_S); the forward half is the usual turn toward the open side. `G2_THREE_POINT=0` brings back the turn in place.
-THREE_POINT_BACK_DEG = 90.0
-THREE_POINT_BACK_MAX_S = 8.0
+THREE_POINT_BACK_DEG = 90.0          # the heading change the back half is credited with: what it misses of this is added to the forward arc (three_point_forward_rad)
+# Owner, 2026-12-18 (first nav roam): "he backs up a little too much and walks forward too little; make them more balanced". The back half now stops after THREE_POINT_BACK_STOP_DEG
+# (60 of the 90) and at most THREE_POINT_BACK_MAX_S (5, it was 8); the forward arc carries the other 30 degrees, so the turn-around is the same size with less backing and more forward walking.
+THREE_POINT_BACK_STOP_DEG = 60.0
+THREE_POINT_BACK_MAX_S = 5.0
 THREE_POINT_BACK_TIMED_S = 4.0
 # Dec 18: 19 of 21 back halves ran the full 8 s cap and most turned under 20 degrees (kbkL worst), so he backed straight up for 8 s and still faced the wall. A back gait that has not turned
 # THREE_POINT_BAIL_DEG by THREE_POINT_BAIL_S stops there, and the forward half adds what the back half missed of THREE_POINT_BACK_DEG (the whole forward arc capped at THREE_POINT_FWD_MAX_RAD).
