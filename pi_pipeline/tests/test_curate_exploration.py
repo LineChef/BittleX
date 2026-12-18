@@ -160,3 +160,66 @@ def test_object_hints_are_recorded_for_kept_pictures_only_and_drawn_on_the_sheet
     assert rows["after_bow_1"]["object_hints"] == [{"class": "chair", "score": 0.43, "box": [10.0, 20.0, 90.0, 120.0]}] and rows["after_bow_2"]["object_hints"] == []
     assert m["summary"]["object_hints"] == {"chair": 1} and "chair 1" in ce.summary_text(m)
     assert (tmp_path / "out" / "contact" / "survey__20261007.jpg").exists()
+
+
+def test_a_second_run_with_a_cache_gives_the_same_result_and_only_new_pictures_use_the_models(ce, tmp_path):
+    src = tmp_path / "in"
+    build(str(src))
+    calls = {"person": 0, "objects": 0}
+
+    def person(im):
+        calls["person"] += 1
+        return 0.0
+
+    def objects(im):
+        calls["objects"] += 1
+        return [("chair", 0.43, (10.0, 20.0, 90.0, 120.0))]
+
+    def run(out):
+        cfg = ce.Config(person_detector=person, object_detector=objects, cache_path=str(tmp_path / "cache.json"), cache_tag="t")
+        return ce.curate(str(src), str(tmp_path / out), cfg)
+
+    first = run("out1")
+    first_calls = dict(calls)
+    assert first_calls["person"] > 0 and first_calls["objects"] > 0
+    second = run("out2")
+    assert calls == first_calls                                           # nothing new: no model ran again
+    assert second["summary"] == first["summary"]
+    assert [(r["file"], r["status"], r["quality"], r["object_hints"]) for r in second["pictures"]] == [(r["file"], r["status"], r["quality"], r["object_hints"]) for r in first["pictures"]]
+
+    save(str(src / "survey" / "20261007"), "after_bow_100800", textured(40), time="2026-10-07 10:08:00")   # one new picture
+    run("out3")
+    assert calls["person"] == first_calls["person"] + 1 and calls["objects"] == first_calls["objects"] + 1
+
+    ce.curate(str(src), str(tmp_path / "out4"), ce.Config(person_detector=person, object_detector=objects, cache_path=str(tmp_path / "cache.json"), cache_tag="other model"))
+    assert calls["person"] > first_calls["person"] + 1                    # a different tag (a new model file) starts the cache over
+
+
+def test_a_changed_picture_is_measured_again(ce, tmp_path):
+    src = tmp_path / "in"
+    sv = str(src / "survey" / "20261007")
+    save(sv, "after_bow_1", blocky(1), time="2026-10-07 10:00:00")
+    cfg = lambda: ce.Config(cache_path=str(tmp_path / "cache.json"))     # noqa: E731
+    assert ce.curate(str(src), str(tmp_path / "o1"), cfg())["pictures"][0]["status"] == "kept"
+    save(sv, "after_bow_1", np.full((240, 240), 6, "uint8"), time="2026-10-07 10:00:00")                 # the same file name, now a dark picture
+    assert ce.curate(str(src), str(tmp_path / "o2"), cfg())["pictures"][0]["status"] == "rejected"
+
+
+def test_the_fingerprint_changes_with_a_picture_a_sidecar_a_hand_mark_or_the_extra_text(ce, tmp_path):
+    src = tmp_path / "in"
+    sv = str(src / "survey" / "20261007")
+    save(sv, "after_bow_1", blocky(1), time="2026-10-07 10:00:00")
+    base = ce.inputs_fingerprint(str(src), "x")
+    assert ce.inputs_fingerprint(str(src), "x") == base and ce.inputs_fingerprint(str(src), "y") != base
+    (src / "looks").mkdir()
+    (src / "looks" / "a.jpg").write_bytes(b"z")
+    (src / "guess_verdicts.json").write_text("{}")
+    assert ce.inputs_fingerprint(str(src), "x") == base                   # files curation does not read do not count
+    (src / "people.json").write_text("[]")
+    marked = ce.inputs_fingerprint(str(src), "x")
+    assert marked != base
+    json.dump({"pose": "after_bow", "name": "Mug"}, open(os.path.join(sv, "after_bow_1.json"), "w"))
+    named = ce.inputs_fingerprint(str(src), "x")
+    assert named != marked
+    save(sv, "after_bow_2", blocky(2), time="2026-10-07 10:30:00")
+    assert ce.inputs_fingerprint(str(src), "x") != named

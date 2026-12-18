@@ -33,9 +33,17 @@ case "${1:-run}" in
     mkdir -p "$IN" && rsync -a "$G2_PI:.local/share/g2/explore_pictures/" "$IN/" >> "$LOG" 2>&1 || { say "pull failed"; exit 1; }
     # the class cap (owner-approved 2026-11-17): a class with more pictures than the cap keeps its best ones; the rest are moved aside, never deleted
     "$ROOT/pi_pipeline/.venv/bin/python" "$ROOT/tools/curate_class.py" --all-promoted --cap 250 --apply >> "$LOG" 2>&1 || say "the class cap pass failed (see the log)"
+    # Nothing to curate again when no picture, sidecar or person flag changed since the last curation (and no model or code did): the result on disk is already right.
+    # When something did change, the per-picture cache means only the new or changed pictures are measured and run through the models.
+    FP_FILE="$HOME/Desktop/G2Memory/.curate_fingerprint"; CACHE_FILE="$HOME/Desktop/G2Memory/.curate_cache.json"
+    FP="$("$ROOT/pi_pipeline/.venv/bin/python" "$ROOT/tools/curate_exploration.py" "$IN" --fingerprint 2>/dev/null)"
+    if [ -n "$FP" ] && [ -d "$OUT/keep" ] && [ "$(cat "$FP_FILE" 2>/dev/null)" = "$FP" ]; then
+      say "no new or changed pictures since the last curation: kept the existing result"; exit 0
+    fi
     NEW="$OUT.new"; rm -rf "$NEW"
-    if "$ROOT/pi_pipeline/.venv/bin/python" "$ROOT/tools/curate_exploration.py" "$IN" "$NEW" >> "$LOG" 2>&1; then
+    if "$ROOT/pi_pipeline/.venv/bin/python" "$ROOT/tools/curate_exploration.py" "$IN" "$NEW" --cache "$CACHE_FILE" >> "$LOG" 2>&1; then
       rm -rf "$OUT.old"; [ -d "$OUT" ] && mv "$OUT" "$OUT.old"; mv "$NEW" "$OUT"; rm -rf "$OUT.old"
+      [ -n "$FP" ] && echo "$FP" > "$FP_FILE"
       say "curated: $(find "$OUT/keep" -name '*.jpg' 2>/dev/null | wc -l | tr -d ' ') kept of $(find "$IN" -name '*.jpg' | wc -l | tr -d ' ') pictures -> $OUT"
     else
       rm -rf "$NEW"; say "curation failed (see the log above); the previous result is unchanged"; exit 1

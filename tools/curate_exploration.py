@@ -55,6 +55,9 @@ class Config:
     named_min_keep: int = 5            # fewer kept pictures than this for a name gets a hint
     thumb: int = 150
     cols: int = 6
+    cache_path: str | None = None      # a file that remembers each picture's measurements, person score and object hints, so a re-run measures only new or changed pictures (None = no cache)
+    cache: object = None               # the PicCache in use during one curate() run
+    cache_tag: str = ""                # what the remembered scores depend on besides the picture (the model files, thresholds): a different tag starts the cache over
 
 
 @dataclass
@@ -91,6 +94,86 @@ class Pic:
     def key(self) -> str:
         """What a near-duplicate is judged within: one name, or one survey pose."""
         return self.group if self.named else "survey/" + (self.pose or "picture")
+
+
+MEASURE_VERSION = 1                    # raise it when _measure or the detectors' scoring changes, so old remembered scores are not reused
+
+
+class PicCache:
+    """What was worked out for each picture, remembered between runs (the slow parts: decoding, the quality measures, the person model, the object model). An entry is used only while the
+    picture file has the same size and modification time; a different tag (model files, thresholds) or version starts the whole cache over. Written only when something was added."""
+
+    def __init__(self, path: str | None, tag: str = ""):
+        self.path, self.tag, self.dirty = path, f"{MEASURE_VERSION}:{tag}", False
+        self.entries: dict[str, dict] = {}
+        self.seen: set[str] = set()
+        if path:
+            try:
+                d = json.load(open(path))
+                if d.get("tag") == self.tag:
+                    self.entries = d.get("entries", {})
+            except (OSError, ValueError):
+                pass
+
+    @staticmethod
+    def _stamp(p: "Pic") -> list:
+        st = os.stat(p.path)
+        return [st.st_size, st.st_mtime_ns]
+
+    def entry(self, p: "Pic") -> dict | None:
+        """The remembered scores for this picture, or a fresh empty entry when the file changed; None without a cache."""
+        if not self.path:
+            return None
+        self.seen.add(p.rel)
+        try:
+            stamp = self._stamp(p)
+        except OSError:
+            return None
+        e = self.entries.get(p.rel)
+        if e is None or e.get("stamp") != stamp:
+            e = self.entries[p.rel] = {"stamp": stamp}
+            self.dirty = True
+        return e
+
+    def save(self) -> None:
+        if not self.path:
+            return
+        gone = [k for k in self.entries if k not in self.seen]
+        if not self.dirty and not gone:
+            return
+        for k in gone:
+            del self.entries[k]
+        tmp = self.path + ".tmp"
+        with open(tmp, "w") as f:
+            json.dump({"tag": self.tag, "entries": self.entries}, f)
+        os.replace(tmp, self.path)
+
+
+def inputs_fingerprint(in_dir: str, extra: str = "") -> str:
+    """A short fingerprint of everything a curation reads: the pictures and their sidecars (name, size, modification time), the hand marks for people, the model files and the code itself
+    (`extra` carries those). The same fingerprint as last time means the same result, so the run can be skipped."""
+    import hashlib
+    h = hashlib.sha256(extra.encode())
+    for top in ("survey", "named"):
+        for dirpath, _dirs, files in sorted(os.walk(os.path.join(in_dir, top))):
+            for fn in sorted(files):
+                if fn.lower().endswith((".jpg", ".json")):
+                    st = os.stat(os.path.join(dirpath, fn))
+                    h.update(f"{os.path.relpath(os.path.join(dirpath, fn), in_dir)}|{st.st_size}|{st.st_mtime_ns}\n".encode())
+    try:
+        st = os.stat(os.path.join(in_dir, "people.json"))
+        h.update(f"people|{st.st_size}|{st.st_mtime_ns}".encode())
+    except OSError:
+        pass
+    return h.hexdigest()[:24]
+
+
+def _file_stamp(path: str) -> str:
+    try:
+        st = os.stat(os.path.expanduser(path))
+        return f"{os.path.basename(path)}:{st.st_size}:{st.st_mtime_ns}"
+    except OSError:
+        return f"{os.path.basename(path)}:none"
 
 
 def _load(in_dir: str) -> list[Pic]:
@@ -142,6 +225,24 @@ def _measure(p: Pic) -> bool:
     return True
 
 
+_MEASURED = ("cut_off", "width", "height", "bright", "contrast", "sharp", "clip_high", "clip_low", "hash")
+
+
+def _measure_cached(p: Pic, cache: "PicCache | None") -> bool:
+    """_measure, reusing the remembered numbers when the picture file has not changed."""
+    e = cache.entry(p) if cache else None
+    if e is not None and "m" in e:
+        for k, v in zip(_MEASURED, e["m"]):
+            setattr(p, k, v)
+        return True
+    if not _measure(p):
+        return False
+    if e is not None:
+        e["m"] = [getattr(p, k) for k in _MEASURED]
+        cache.dirty = True
+    return True
+
+
 def _quality(p: Pic, c: Config) -> float:
     s_sharp = min(1.0, p.sharp / 60.0)
     s_bright = 1.0 - min(1.0, abs(p.bright - c.target_brightness) / c.target_brightness)
@@ -188,11 +289,18 @@ def _person_reason(p: Pic, c: Config, marks: set) -> str:
     if _has_person(p, c):
         return "on-camera detector saw a person or face"
     if c.person_detector is not None:
-        try:
-            ImageFile.LOAD_TRUNCATED_IMAGES = True
-            p.person_score = float(c.person_detector(Image.open(p.path)))
-        except Exception:  # noqa: BLE001 -- a detector failure must not stop the curation
-            return ""
+        e = c.cache
+        if e is not None and e.entry(p) is not None and "person" in e.entry(p):
+            p.person_score = float(e.entry(p)["person"])
+        else:
+            try:
+                ImageFile.LOAD_TRUNCATED_IMAGES = True
+                p.person_score = float(c.person_detector(Image.open(p.path)))
+            except Exception:  # noqa: BLE001 -- a detector failure must not stop the curation
+                return ""
+            if e is not None and e.entry(p) is not None:
+                e.entry(p)["person"] = p.person_score
+                e.dirty = True
         if p.person_score >= c.person_threshold:
             return f"person model found a person ({p.person_score:.2f})"
     return ""
@@ -205,8 +313,9 @@ def curate(in_dir: str, out_dir: str, c: Config | None = None, *, write: bool = 
     live: list[Pic] = []
     marks = _read_marks(in_dir)
     measured: list[Pic] = []
+    c.cache = PicCache(c.cache_path, c.cache_tag) if c.cache_path else None
     for p in pics:
-        if not _measure(p):
+        if not _measure_cached(p, c.cache):
             p.status, p.reason = "rejected", "unreadable"
             continue
         p.quality = _quality(p, c)
@@ -235,11 +344,21 @@ def curate(in_dir: str, out_dir: str, c: Config | None = None, *, write: bool = 
     if c.object_detector is not None:
         for p in pics:
             if p.status in ("kept", "weak"):
+                e = c.cache.entry(p) if c.cache else None
+                if e is not None and "hints" in e:
+                    p.hints = [(n, s, tuple(b)) for n, s, b in e["hints"]]
+                    continue
                 try:
                     ImageFile.LOAD_TRUNCATED_IMAGES = True
                     p.hints = list(c.object_detector(Image.open(p.path)))
                 except Exception:  # noqa: BLE001 -- hints are a bonus
                     p.hints = []
+                    continue
+                if e is not None:
+                    e["hints"] = [[n, float(s), [float(v) for v in b]] for n, s, b in p.hints]
+                    c.cache.dirty = True
+    if c.cache:
+        c.cache.save()
     manifest = _manifest(pics, in_dir, out_dir, c)
     if write:
         _write(pics, in_dir, out_dir, c, manifest)
@@ -390,14 +509,22 @@ def main(argv=None) -> int:
     ap.add_argument("--no-object-hints", action="store_true", help="skip the outside model's object class hints and boxes on the kept pictures")
     ap.add_argument("--non-person-labels", default=",".join(Config.non_person_labels),
                     help="detection labels that do not make a picture a people picture (comma separated; any other detection does)")
+    ap.add_argument("--cache", default=None, help="remember each picture's scores in this file between runs, so only new or changed pictures are measured")
+    ap.add_argument("--fingerprint", action="store_true", help="print a fingerprint of everything this run would read, and stop (the same fingerprint as last time means the same result)")
     a = ap.parse_args(argv)
     in_dir = os.path.expanduser(a.in_dir)
+    model_stamp = "none" if a.no_person_model else _file_stamp(a.person_model)
+    if a.fingerprint:
+        code = "".join(_file_stamp(os.path.join(HERE, f)) for f in ("curate_exploration.py", "curate_captures.py", "person_filter.py"))
+        print(inputs_fingerprint(in_dir, f"{code}|{model_stamp}|{a.no_object_hints}|{a.min_brightness},{a.min_sharpness},{a.min_contrast},{a.survey_dup_bits},{a.named_dup_bits},{a.non_person_labels}"))
+        return 0
     if not os.path.isdir(in_dir):
         print(f"no such folder: {in_dir} (run `g2pics pull` first)")
         return 1
     out_dir = os.path.expanduser(a.out_dir) if a.out_dir else os.path.join(ROOT, "training_data", "exploration", time.strftime("%Y%m%d_%H%M"))
     c = Config(min_brightness=a.min_brightness, min_sharpness=a.min_sharpness, min_contrast=a.min_contrast, survey_dup_bits=a.survey_dup_bits,
-               named_dup_bits=a.named_dup_bits, non_person_labels=tuple(x.strip().lower() for x in a.non_person_labels.split(",") if x.strip()))
+               named_dup_bits=a.named_dup_bits, non_person_labels=tuple(x.strip().lower() for x in a.non_person_labels.split(",") if x.strip()),
+               cache_path=os.path.expanduser(a.cache) if a.cache else None, cache_tag=f"{model_stamp}|0.12|0.25|{a.no_object_hints}")
     if not a.no_person_model:
         if os.path.isfile(os.path.expanduser(a.person_model)):
             try:

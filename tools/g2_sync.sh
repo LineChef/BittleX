@@ -4,7 +4,7 @@
 #   g2_sync.sh status                    each task: when it last worked, how old that copy is, and STALE when it is older than it should be
 # The tasks (name, every N minutes, stale after N hours, what it does):
 #   goals      30    24   goal journal / state / lessons / turn log / memory log (tools/g2_goal_pull.sh; it curates on the Pi first) -> ~/Desktop/G2Memory/goals
-#   pictures   30    48   exploration pictures, then the curated library (tools/g2_curate_auto.sh run)
+#   pictures   30    48   exploration pictures, then the curated library (tools/g2_curate_auto.sh run); the curation is skipped when no picture, sidecar or person flag changed, and remembers each picture's scores, so only new ones are measured
 #   gallery    after pictures  72   promoted pictures the Pi's object gallery has not been offered yet are loaded there (tools/g2_gallery_sync.py; ssh to the Pi's own loader, nothing else written there)
 #   walklogs   30    72   automatic walk logs: ingest and the calibration step (tools/g2_cal_auto.sh run)
 #   walls      30    72   wall pictures and the wall estimator's log -> ~/Desktop/G2Memory/g2_pictures/wall
