@@ -29,3 +29,10 @@ def test_log_never_raises(monkeypatch):
     monkeypatch.setenv("G2_DECISIONS_LOG", "/proc/nope/x.jsonl")
     decisions.log("explore", "turn", "x")
     decisions.log_effects("explore", [object()])
+
+
+def test_leg_cap_causes_name_the_rules_that_apply(monkeypatch):
+    from pi_pipeline.behavior import leg_plan
+    monkeypatch.setenv("G2_NAV_BLIND_CAP", "1")
+    monkeypatch.setenv("G2_NAV_SAG_CAP", "1")
+    assert leg_plan.cap_causes(None, 100.0) == ["blind", "sag"]

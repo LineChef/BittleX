@@ -54,6 +54,18 @@ def leg_cap_s(w, now: float) -> float | None:
     return min(caps) if caps else None
 
 
+def cap_causes(w, now: float) -> list[str]:
+    """Which cap rules apply to this leg right now ("blind", "sag"), for the log line that says why a leg was cut."""
+    out = []
+    if nav_switches.on("BLIND_CAP"):
+        age = (now - w.t) if (w is not None and getattr(w, "t", None) is not None) else None
+        if age is None or age > BLIND_LOOK_AGE_S:
+            out.append("blind")
+    if nav_switches.on("SAG_CAP"):
+        out.append("sag")
+    return out
+
+
 class LegLog:
     """Walk seconds since the last re-seat, logged per leg (the data for the sag test): the stand hold between legs resets it."""
 

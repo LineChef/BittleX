@@ -820,6 +820,7 @@ class BehaviorDriver:
     _leg_log: "leg_plan.LegLog | None" = None
     _follow_logged_t: float = -1.0
     _dec_wall = None
+    _cap_logged_leg = None
 
     def note_doorway(self, bearing: float | None) -> None:
         """A navigation look found a doorway (behavior/nav_look.py, `on_doorway`, only with `G2_NAV_DOORWAY` or a destination set): the next explore tick may drive at it (behavior/doorway.py). Called from the look thread."""
@@ -954,6 +955,11 @@ class BehaviorDriver:
         cap = leg_plan.leg_cap_s(w, now)
         if cap is not None:
             self.explorer.cap_leg(cap)                                  # the blind-walking and sag caps (behavior/leg_plan.py; default off)
+            if self.explorer._leg_start != self._cap_logged_leg:
+                self._cap_logged_leg = self.explorer._leg_start         # once per leg: which rule capped it, at how many seconds, how old the wall look was
+                why = "+".join(leg_plan.cap_causes(w, now))
+                logging.getLogger("g2.leglan").info("leg capped at %.1f s by %s (wall look %s old)", cap, why, "none" if w is None or getattr(w, "t", None) is None else f"{now - w.t:.1f} s")
+                decisions.log("explore", "leg_cap", f"leg capped at {cap:.1f} s by {why}", chose={"cap_s": round(cap, 1)}, inputs={"look_age_s": None if w is None or getattr(w, "t", None) is None else round(now - w.t, 1)})
         leg_t0 = self.explorer._leg_start
         d = self.explorer.decide(list(i.frame), now)
         if d.action is ExploreAction.HOLD and d.reason == "leg done" and leg_t0 is not None:
@@ -963,6 +969,7 @@ class BehaviorDriver:
             self._leg_log.reseated()
         if d.action is ExploreAction.TURN and leg_plan.keep_heading(d.reason, d.turn, w, now):
             logging.getLogger("g2.leglan").info("heading kept: a %.0f deg turn dropped (%s), look %.1f s old, nearest %s in", math.degrees(d.turn), d.reason, now - w.t, w.nearest_in)
+            decisions.log("explore", "heading_kept", f"a {math.degrees(d.turn):.0f} deg new-leg turn dropped: clear ahead", inputs={"look_age_s": round(now - w.t, 1), "nearest_in": w.nearest_in})
             d = ExploreDecision(ExploreAction.TURN, turn=0.0, reason=d.reason + " (heading kept: clear ahead)")         # no random turn on a clear path (behavior/leg_plan.py)
         elif d.action is ExploreAction.TURN and nav_switches.on("KEEP_HEADING") and d.reason.startswith("new leg"):
             logging.getLogger("g2.leglan").info("heading not kept: a %.0f deg turn stays (%s), %s", math.degrees(d.turn), d.reason,
