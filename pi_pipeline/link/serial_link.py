@@ -1439,8 +1439,13 @@ class SerialLink:
             if self._snag is None:
                 from ..gait.snag_watch import SnagWatch
                 self._snag = SnagWatch()
+                from ..gait import progress_watch
+                self._snag.on_outcome = progress_watch.get().on_snag          # a persisted trigger over a walk or turn = a stuck verdict (gait/progress_watch.py)
             from ..gait.imu_parse import parse_imu_accel
-            self._snag.frame(math.degrees(r[0]), math.degrees(r[1]), math.degrees(r[2]), parse_imu_accel(line), getattr(self, "last_motion_command", "") or "")
+            cmd = getattr(self, "last_motion_command", "") or ""
+            self._snag.frame(math.degrees(r[0]), math.degrees(r[1]), math.degrees(r[2]), parse_imu_accel(line), cmd)
+            from ..gait import progress_watch
+            progress_watch.get().frame(math.degrees(r[2]), cmd)
         except Exception:  # noqa: BLE001
             log.debug("snag watch failed", exc_info=True)
 

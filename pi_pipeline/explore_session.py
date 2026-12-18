@@ -28,6 +28,8 @@ import time
 import types
 from dataclasses import dataclass, field
 
+from .gait import progress_watch
+
 log = logging.getLogger("g2.explore_session")
 CMD_FILE = os.path.expanduser("~/.g2_explore_cmd")
 
@@ -96,7 +98,8 @@ def _start_interest(survey, saver, vision, rt, settings, args):
     from .behavior import nav_look
     nav = nav_look.NavLook(on_obstacle=rt.driver.note_obstacle,                        # the navigation look (behavior/nav_look.py): floor, furniture overhead, boredom; reactions only with G2_NAV_ACT=1
                            on_bored=lambda bearing: rt.driver.explorer.note_bored(time.monotonic(), nav_look.BORED_S, bearing),
-                           doorway=lambda img: nav_look.doorway_bearing(img, gallery, scorer.embedder))
+                           doorway=lambda img: nav_look.doorway_bearing(img, gallery, scorer.embedder),
+                           on_doorway=rt.driver.note_doorway)                  # a doorway seen on any look (G2_NAV_DOORWAY or a destination), behavior/doorway.py
     rt.nav_look = nav
 
     def nav_snap(snap):
@@ -147,6 +150,8 @@ def parse_args(argv=None):
     ap.add_argument("--hz", type=float, default=8.0)
     args = ap.parse_args(argv)
     args.arm_on_start = args.arm_on_start or not args.stationary
+    from .behavior import nav_switches
+    args.roam_s = nav_switches.clamp_roam(args.roam_s)             # the house-roam cap (plan item 6): 15 minutes unless G2_ROAM_MAX_S says otherwise (0 = none)
     return args
 
 
@@ -596,6 +601,7 @@ def _run_session(args, shared: SharedParts | None = None) -> str:
             return True
 
         started = time.monotonic()
+        progress_watch.get().reset_roam()                                      # the per-roam stuck report (plan item 14) counts from here
         armed_at: float | None = None
         was_exploring, left_at = False, None
         ended_by = ""
@@ -670,6 +676,10 @@ def _run_session(args, shared: SharedParts | None = None) -> str:
             if listener is not None:
                 listener.stop()
             log.info("ending the exploration session")
+            try:
+                progress_watch.get().write_roam(ended_by)                      # stuck seconds, recoveries, net distance, rooms: one line for the diag report
+            except Exception:  # noqa: BLE001
+                log.debug("roam progress record failed", exc_info=True)
             try:
                 if fell.is_set() or ended_by in ("fell", "board_silent"):
                     ended_by = "board_silent" if ended_by == "board_silent" else "fell"                                         # he is on his side or back: no stand-up, no "complete" jingle, no second rest (the fall already stopped and rested him); only let the "I fell" announcement finish

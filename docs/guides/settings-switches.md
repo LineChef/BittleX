@@ -103,6 +103,9 @@ Exploration and walls
 - `G2_HIT_WALL`: Default: on. `0` turns off the hit-a-wall sequence
 - `G2_CLEAR_PATH`: Default: on. `0` turns off the exploration's clear-path check (after a turn away, the first look must show a clear path or he turns again)
 - `G2_GO_AROUND`: Default: off. `1` makes an exploring G2 pass something narrow ahead (45 degrees aside, about 15 in, 45 degrees back) instead of turning away
+- `G2_NAV_ALL`, `G2_NAV_WATCHDOG`, `G2_NAV_LADDER`, `G2_NAV_SNAG_ACT`, `G2_NAV_KEEP_HEADING`, `G2_NAV_WALL_FOLLOW`, `G2_NAV_DOORWAY`, `G2_NAV_DESTINATION`, `G2_NAV_BLIND_CAP`, `G2_NAV_SAG_CAP`: Default: off. `1` turns on one house-navigation item (`ALL` turns on every one; a single switch set to `0` or `1` wins). What each does: [Exploration mode](exploration-mode.md)
+- `G2_ROAM_MAX_S`: Default: 900. The longest a roam may run, in seconds; `0` removes the cap
+- `G2_ROAM_PROGRESS_LOG`, `G2_DOORWAY_MIN_WIDTH_IN`, `G2_DOORWAY_MAX_RIDGE_IN`: Default: `~/g2_runs/roam_progress.jsonl` (`off` = none), 12, 0.5. The roam-progress record and the doorway's width and ridge placeholders
 - `G2_WALL_DRYRUN`: Default: on. `0` turns off the wall estimator and its log entirely
 - `G2_PLACE_LOG`: Default: on. `0` stops the place-memory record of survey stops (`place_stops.jsonl` beside the exploration pictures)
 - `G2_EXPERIENCES`: Default: `~/.local/share/g2/experiences.jsonl`. Where the per-session exploration recaps are kept (on the Pi)

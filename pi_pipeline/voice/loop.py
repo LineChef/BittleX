@@ -750,7 +750,7 @@ class VoiceLoop:
         if cmd == "fall_clear":
             self._clear_fall_by_voice()
             return
-        if cmd not in ("goal", "practice", "explore", "punt", "lob"):          # (those start a new activity, which clears a fall itself)
+        if cmd not in ("goal", "practice", "explore", "go_to", "punt", "lob"):          # (those start a new activity, which clears a fall itself)
             self._fall_hint()
         if cmd == "practice":
             self._practise(user_text)
@@ -792,6 +792,25 @@ class VoiceLoop:
             self._cue.set("speaking")
             self._speak("Lobbing.")                      # said BEFORE the hand-over: the launch stops this service
             self._events(arm_lob=True)
+            self._set_session()
+            self._cue.set("idle")
+            return
+        if cmd == "go_to":                               # "go to the kitchen": set the destination, then the same roam as "explore" (behavior/destination.py)
+            from ..behavior import destination
+            said = destination.request(user_text) or "I can't go there."
+            if destination.target() is None:             # the switch is off: say so, no roam
+                self._cue.set("speaking")
+                self._speak(said)
+                self._set_session()
+                self._cue.set("idle")
+                return
+            log.info("go to %s (voice)", destination.target())
+            self._ask_floor()
+            self._cue.set("speaking")
+            from . import prompt_tones
+            self._speak(said)
+            prompt_tones.play_start_horn(wait=True)
+            self._events(arm_explore=True)
             self._set_session()
             self._cue.set("idle")
             return

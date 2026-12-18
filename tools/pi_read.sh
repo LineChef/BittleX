@@ -7,6 +7,7 @@
 #   pi_read.sh goal-log [N]                the last N (default 20) lines of the goal session log
 #   pi_read.sh goal-running                prints RUNNING or IDLE (a goal session holds ~/.local/share/g2/goal_running)
 #   pi_read.sh data NAME [N]               the last N (default 40) lines of one named data log: stand_episodes, sag_events, liedown_events, leg_check, motion_events, command_log (or "list" for what exists, with sizes)
+#   pi_read.sh snag [KIND [N]]             the last N (default 400, up to 5000) lines of one kind in the snag log (segment, event, outcome, flag, run, result), each cut at 900 characters (the frames of an event are cut off)
 #   pi_read.sh pics [STAMP]                the basket run's picture folders (newest 10), or the file names in one (STAMP like 20261205_092000)
 #   pi_read.sh pics-pull STAMP [DEST]      copy one picture folder from the Pi to DEST on this Mac (default $TMPDIR/g2_pics/STAMP) and print the path; reads the Pi only
 #   pi_read.sh goal-journal [N]            the last N (default 5, up to 200) goal journal records (JSON lines, each cut at 2000 characters)
@@ -39,10 +40,13 @@ case "$sub" in
   goal-running) r 'test -e ~/.local/share/g2/goal_running && echo RUNNING || echo IDLE' ;;
   data) name="${1:-list}"; n="${2:-40}"; [[ "$n" =~ ^[0-9]+$ ]] || { echo "refused: N must be a number" >&2; exit 2; }
         case "$name" in
-          list) r 'cd ~/.local/share/g2 && for f in stand_episodes sag_events liedown_events leg_check motion_events command_log; do if [ -e $f.jsonl ]; then echo "$f.jsonl $(wc -l < $f.jsonl) lines, newest $(stat -c %y $f.jsonl | cut -c1-19)"; else echo "$f.jsonl MISSING"; fi; done' ;;
-          stand_episodes|sag_events|liedown_events|leg_check|motion_events|command_log) r "tail -n $n ~/.local/share/g2/$name.jsonl 2>&1 | cut -c1-1500" ;;
-          *) echo "refused: NAME must be list, stand_episodes, sag_events, liedown_events, leg_check, motion_events or command_log" >&2; exit 2 ;;
+          list) r 'cd ~/.local/share/g2 && for f in stand_episodes sag_events liedown_events leg_check motion_events command_log snag_log wall_turns; do if [ -e $f.jsonl ]; then echo "$f.jsonl $(wc -l < $f.jsonl) lines, newest $(stat -c %y $f.jsonl | cut -c1-19)"; else echo "$f.jsonl MISSING"; fi; done' ;;
+          stand_episodes|sag_events|liedown_events|leg_check|motion_events|command_log|snag_log|wall_turns) r "tail -n $n ~/.local/share/g2/$name.jsonl 2>&1 | cut -c1-1500" ;;
+          *) echo "refused: NAME must be list, stand_episodes, sag_events, liedown_events, leg_check, motion_events, command_log, snag_log or wall_turns" >&2; exit 2 ;;
         esac ;;
+  snag) kind="${1:-segment}"; n="${2:-400}"; [[ "$kind" =~ ^(segment|event|outcome|flag|run|result)$ ]] || { echo "refused: KIND is segment, event, outcome, flag, run or result" >&2; exit 2; }
+        [[ "$n" =~ ^[0-9]+$ ]] && [ "$n" -ge 1 ] && [ "$n" -le 5000 ] || { echo "refused: N is a number from 1 to 5000" >&2; exit 2; }
+        r "grep -h '\"type\": \"$kind\"' ~/.local/share/g2/snag_log.jsonl | tail -n $n | cut -c1-900" ;;
   pics) stamp="${1:-}"
         if [ -z "$stamp" ]; then r 'ls -t ~/g2_runs/basket_run/pictures | head -10'
         else [[ "$stamp" =~ ^[0-9_]+$ ]] || { echo "refused: STAMP is digits and _ only" >&2; exit 2; }; r "ls ~/g2_runs/basket_run/pictures/$stamp"; fi ;;

@@ -37,6 +37,7 @@ from . import gait_cycle
 from ..body import FALL_DEG
 from ..link import opencat
 from . import ball_color_store
+from . import recovery
 from . import wall_rules
 from ..vision import miss_log
 from ..vision.ball_finder import BallReading, find_ball
@@ -484,13 +485,14 @@ class ChasePlanner:
     def hit_action(self, wall: "WallSeen | None", side: int, why: str) -> Action:
         """The hit sequence in the chase, the driver's `_hit_wall`: back up `wall_rules.HIT_BACK_S`, turn `wall_rules.HIT_TURN_RAD` (about 150 deg) toward the open side (`side`: +1 right).
         The loop runs it (`_run_hit`); a bump runs the same one."""
-        if not self._can_back(wall_rules.HIT_BACK_S):         # the back-up budget (no edge detector: BACK_BUDGET_S keeps it small on a desk) still holds: with none left the answer is the plain turn away
+        plan = recovery.hit_plan(why, "right" if side > 0 else "left", state=self.wall_state)       # the shared ladder (rule R29): the sizes are the exploration's too
+        if not self._can_back(plan.back_s):                   # the back-up budget (no edge detector: BACK_BUDGET_S keeps it small on a desk) still holds: with none left the answer is the plain turn away
             plain = math.degrees(wall_rules.turn_rad(False)) * side
             return Action("wall_turn", abs(plain) / self._turn_rate(side, False), plain, why + " (no back-up budget left: a plain turn away)")
-        self.back_s += wall_rules.HIT_BACK_S
-        deg = math.degrees(wall_rules.HIT_TURN_RAD) * side
+        self.back_s += plan.back_s
+        deg = math.degrees(plan.turn_rad)                       # signed: +right (the ladder's second rung turns the other side)
         self.wall_state.log_reaction("hit", abs(deg), None if wall is None else wall.nearest_in, "right" if side > 0 else "left", why=why, now=None if wall is None else wall.t)
-        return Action("hit", wall_rules.HIT_BACK_S, deg, why)
+        return Action("hit", plan.back_s, deg, why)
 
     def decide(self, ball: BallReading | None, wall: "WallSeen | None" = None) -> Action:
         if (JUMP_GUARD and ball is not None and self.lost == 0 and self.prev_seen_dist is not None and self.prev_seen_dist <= JUMP_NEAR_IN
@@ -1225,6 +1227,9 @@ class SerialRobot:
             self.last_preposition = self._lk.ease_into(token)
         drift0 = self._yaw if yaw0 is None else None                  # heading before a plain walk or back-up, to say how far it drifted (data first, 2026-11-15)
         head0 = yaw0 if yaw0 is not None else self._yaw               # the heading before ANY gait (turns and scans too), for the heading record
+        watch_walk = yaw0 is None and token == "kwkF"       # the shared progress watch (gait/progress_watch.py) judges a scripted walk (rule R29)
+        if watch_walk:
+            _progress().clear()
         self._tx(token)
         t0, state = self._clock(), "ok"
         limit = seconds
@@ -1242,6 +1247,10 @@ class SerialRobot:
         while self._clock() - t0 < limit:
             if self._fell():
                 state = "fell"
+                break
+            if watch_walk and _progress().take() is not None:
+                self.bumped = True                          # judged stuck (no progress): the caller answers it like a bump, with the shared recovery (behavior/recovery.py)
+                ended_by = "stuck"
                 break
             if yaw0 is not None:
                 if self._yaw is not None and self._yaw != last_yaw:
@@ -2249,14 +2258,19 @@ def _log_full(path: str) -> bool:
 DECISION_LOG = "~/.local/share/g2/decision_log.jsonl"
 
 
-def _run_hit(robot, planner, degrees: float) -> str:
+def _progress():
+    from ..gait import progress_watch
+    return progress_watch.get()
+
+
+def _run_hit(robot, planner, degrees: float, back_s: float | None = None) -> str:
     """Carry out the hit sequence (`ChasePlanner.hit_action`): back up `wall_rules.HIT_BACK_S`, then turn `degrees` (about 150, toward the open side). Returns the robot's state.
     With the 3-point turn on (every mode, owner 2026-12-17) it is the 3-point turn, as the exploration's hit: the turning back-up gives the first THREE_POINT_BACK_DEG, the forward turn the rest."""
     if wall_rules.three_point_on() and callable(getattr(robot, "three_point_turn", None)):
         side = 1 if degrees > 0 else -1
         fwd = max(abs(degrees) - wall_rules.THREE_POINT_BACK_DEG, 30.0) * side
         return robot.three_point_turn(fwd, THREE_POINT_BACK_S, abs(fwd) / planner._turn_rate(side, False))
-    state = robot.back(wall_rules.HIT_BACK_S)
+    state = robot.back(back_s if back_s is not None else wall_rules.HIT_BACK_S)
     if state not in ("fell", "board_silent"):
         side = 1 if degrees > 0 else -1
         state = robot.turn(degrees, abs(degrees) / planner._turn_rate(side, False))
@@ -2504,7 +2518,7 @@ def _chase_loop(robot: Robot, camera: Camera, stop: Callable[[], bool], *, plann
         elif act.kind == "hit":                                  # the same hit sequence as the exploration's (wall_rules: back up, turn around), asked for by a wall turned away from REPEAT_N times
             note(kind="wall", event="bump", wall_in=None if wall is None else wall.nearest_in, why=act.why)
             planner.track.clear()
-            state = _run_hit(robot, planner, act.degrees)
+            state = _run_hit(robot, planner, act.degrees, act.seconds)
         elif act.kind in ("turn", "search_turn", "align"):
             robot.lineup_ball_in = None if ball is None else float(ball.distance_in)          # the line-up turn picks arc or pivot by how far the ball is (link/opencat.lineup_tokens)
             if act.pivot:
@@ -2538,7 +2552,7 @@ def _chase_loop(robot: Robot, camera: Camera, stop: Callable[[], bool], *, plann
                 if state != "fell":                                              # a bump runs the exploration's hit sequence (wall_rules): back up, turn around toward the open side
                     side = 1 if (wall is None or wall.turn in (None, "right")) else -1
                     hit = planner.hit_action(wall, side, "bumped into something: back up and turn around")
-                    state = _run_hit(robot, planner, hit.degrees) if hit.kind == "hit" else robot.turn(hit.degrees, hit.seconds)      # no back-up budget left: just the turn
+                    state = _run_hit(robot, planner, hit.degrees, hit.seconds) if hit.kind == "hit" else robot.turn(hit.degrees, hit.seconds)      # no back-up budget left: just the turn
                 last_move = None
                 ball = None                                                       # no pace sample from a walk that ended on a bump
             if act.kind == "walk":

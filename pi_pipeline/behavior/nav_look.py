@@ -95,10 +95,11 @@ def doorway_bearing(img, gallery, embedder, *, names=("doorway", "door")) -> flo
 
 
 class NavLook:
-    def __init__(self, *, on_obstacle=None, on_bored=None, doorway=None, reader=None, embed=None, clock=time.monotonic, wall=time.time, path=None):
+    def __init__(self, *, on_obstacle=None, on_bored=None, doorway=None, on_doorway=None, reader=None, embed=None, clock=time.monotonic, wall=time.time, path=None):
         self.on_obstacle = on_obstacle             # (why) -> None: the mode's reaction to a rug ahead / furniture overhead (only with G2_NAV_ACT=1)
         self.on_bored = on_bored                   # (bearing | None) -> None
         self.doorway = doorway                     # (PIL picture) -> bearing | None
+        self.on_doorway = on_doorway               # (bearing) -> None: a doorway seen on any look, not only when bored (G2_NAV_DOORWAY or a destination set; behavior/doorway.py)
         self._reader = reader
         self._embed = embed
         self._clock, self._wall = clock, wall
@@ -191,6 +192,18 @@ class NavLook:
                     self.on_obstacle(why)
                 except Exception:  # noqa: BLE001
                     log.debug("on_obstacle failed", exc_info=True)
+        if self.on_doorway is not None and self.doorway is not None and not row.get("bored_start") and self._doorway_wanted() and now - self._last_doorway >= DOORWAY_EVERY_S:
+            self._last_doorway = now
+            try:
+                b = self.doorway(img)
+            except Exception:  # noqa: BLE001
+                b = None
+            row["doorway_bearing_deg"] = None if b is None else round(float(np.degrees(b)), 1)
+            if b is not None:
+                try:
+                    self.on_doorway(b)
+                except Exception:  # noqa: BLE001
+                    log.debug("on_doorway failed", exc_info=True)
         if row.get("bored_start") and self.on_bored is not None:
             bearing = None
             if self.doorway is not None and now - self._last_doorway >= DOORWAY_EVERY_S:
@@ -208,6 +221,11 @@ class NavLook:
         if row.get("acted") or row.get("bored_start") or row["dark_top"] or row.get("new_place"):
             log.info("navigation look: %s", {k: row[k] for k in ("light", "floor", "dark_top", "familiar_sim", "bored_start", "new_place", "acted") if k in row})
         return row
+
+    @staticmethod
+    def _doorway_wanted() -> bool:
+        from . import destination, nav_switches
+        return nav_switches.on("DOORWAY") or destination.seeking()
 
     def _tile_switch(self) -> list:
         """Two tile readings in a row while the floor label is not tile: the label becomes tile (every walk and turn then plays the tile walk); two of another floor while a label this module

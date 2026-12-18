@@ -97,6 +97,12 @@ class ExploreListener:
                 except Exception:  # noqa: BLE001
                     log.debug("gait beep failed", exc_info=True)
             return self._reply(said)
+        if cmd == "go_to":                                  # "go to the kitchen": the destination (behavior/destination.py), the same call as in the voice service
+            from . import destination
+            said = destination.request(text) or "I can't go there."
+            if destination.target() is not None:
+                self._rt.post(arm_explore=True)
+            return self._reply(said)
         if cmd == "explore":
             if self._on_arm:
                 self._on_arm()

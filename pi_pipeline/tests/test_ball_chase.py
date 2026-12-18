@@ -1666,7 +1666,7 @@ def test_the_exploration_hit_back_up_uses_the_same_plan(monkeypatch):
     assert [t for t, _s in plan] == ["kbkF", "kbkL"]                    # the driver builds its hit back-up from this plan (behavior/driver.py)
     import inspect
     from pi_pipeline.behavior import driver
-    assert "back_straight.plan(self.HIT_BACK_S)" in inspect.getsource(driver)
+    assert "back_straight.plan(back_s)" in inspect.getsource(driver)
 
 
 def test_the_straightened_back_up_is_one_move_with_a_single_balance_at_the_end():

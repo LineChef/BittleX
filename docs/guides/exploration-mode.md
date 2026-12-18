@@ -103,6 +103,22 @@ Code: `behavior/nav_look.py` (each walking look), `vision/floor_reader.py`, `mem
 - Room map: when the sure room changes within one roam, the two rooms are linked in the places memory; `python -m pi_pipeline.memory place map` lists the links, and the room summaries name the rooms each one connects to. "Where are you?" is answered on the Pi from the latest guess (under 15 minutes old), else the room he was told.
 - Logs: `g2nav report` (floor readings, dark-top readings, boredom, reactions, floor examples on hand), `g2snag report`, and the `room_guess` field of each line in `place_stops.jsonl`.
 
+Navigation switches (all off by default, untested on G2)
+--------------------------------------------------------
+
+Items that move him differently ship off; `G2_NAV_ALL=1` turns all on, `G2_NAV_<NAME>=1` or `=0` one (the single switch wins). Every mode that walks asks the same shared code, so each applies to the exploration, the ball chase and the goals alike where it has a place to act.
+
+- Progress watch (`G2_NAV_WATCHDOG`): the motion watch labels each trigger 4 s later as persisted or cleared; a persisted one while walking or turning is a stuck verdict, taken by the exploration's tick and the chase's walk loop. Off, it is only counted ("would act"). It also keeps a live odometer.
+- Recovery ladder (`G2_NAV_LADDER`): one answer to every wall hit and stuck verdict: back up, turn 90 degrees to the open side, then 90 the other way, then 180, then 180 with the spot marked blocked for 5 minutes (a later approach turns away at once). It resets after 90 s of quiet. Off, the old fixed hit sizes are used and the ladder's choice is logged as a would row.
+- Claw snag (`G2_NAV_SNAG_ACT`): the claw snag line (heading jitter 2.0 degrees per frame on `kwkF`) backs up about 4 in and turns about 45 degrees away.
+- Keep the heading (`G2_NAV_KEEP_HEADING`): a new leg does not turn when the last wall look shows 24 in or more clear.
+- Follow the wall (`G2_NAV_WALL_FOLLOW`): after a wall turn he walks along the wall (up to 12 s) and turns 60 degrees toward the wall's side when it ends.
+- Doorway (`G2_NAV_DOORWAY`): a doorway the look recognises, within about 35 degrees of his heading and with no wall straight ahead, is walked at for 10 s. The width and threshold-ridge rules are placeholders (`G2_DOORWAY_MIN_WIDTH_IN`, `G2_DOORWAY_MAX_RIDGE_IN`) until measured by eye.
+- Destination (`G2_NAV_DESTINATION`): "go to the kitchen" (a room the places memory knows) sets a target; the roam is kept turning and the sure room guess is checked every 5 s, over the room map's links; it gives up after 10 minutes. Off, he answers "I can't go to a room on my own yet."
+- Blind and sag caps (`G2_NAV_BLIND_CAP`, `G2_NAV_SAG_CAP`): a leg is 4 s when the last wall look is older than 16 s (the stand-in for no camera picture), and at most 12 s so the stand hold re-seats the legs between legs.
+- Roam cap: on by default, a roam lasts at most 15 minutes. `G2_ROAM_MAX_S=0` removes the cap, another number sets it.
+- Roam report: each session writes its stuck seconds, recoveries, net distance and rooms to the roam-progress log; `python -m pi_pipeline.diag report` prints and the HTML report shows it. `python tools/nav_report.py --wall FILE --motion FILE` counts the go-around would rows and groups the `kbalance` settles by the walk length before the stop.
+
 Known limits
 ------------
 

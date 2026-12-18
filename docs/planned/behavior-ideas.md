@@ -881,7 +881,7 @@ scaffolding that makes its decisions actionable and remembered is the work.
 Owner, 2026-12-17 (later, not now): turn away from a couch, chair or table G2 could walk under, before he is under it. The dark-top reading of the navigation look
 (`behavior/nav_look.py`) only sees the furniture once he is beneath it, when a straight back-out may not work. The idea: read the low dark gap under the furniture from a distance
 (a dark band above a lit floor, a foot or two ahead) in the walking looks, and turn as for a wall. First see how the back-out from the dark-top reading performs; the nav logs
-(`g2nav report`) and the saved looks are the data to fit the far reading on.
+(`g2nav report`) and the saved looks are the data to fit the far reading on. Dec 18: the go-around's would rows (`python tools/nav_report.py --wall FILE`) are the first data; none had been logged yet in the pulled files, so the decision waits for them.
 
 ## Authoring
 

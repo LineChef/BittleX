@@ -35,7 +35,10 @@ from enum import Enum
 from ..personality.mood import IdleBias, Mood, MoodConfig, MoodModel
 from ..personality.traits import BehaviorParams
 from ..vision.feed import Frame
-from . import wall_rules
+from ..gait import progress_watch
+from . import destination, leg_plan, nav_switches, recovery, wall_rules
+from .doorway import DoorwayApproach, TURN_S as DOORWAY_TURN_S
+from .wall_follow import WallFollow
 from .approach import ApproachConfig, ApproachTarget
 from .attentive import AttentiveConfig, AttentiveLook
 from .chirps import ChirpMood, Chirper
@@ -601,6 +604,8 @@ class BehaviorDriver:
         if kind is None:
             return None
         if kind == "parallel":
+            if nav_switches.on("WALL_FOLLOW"):
+                return None                       # follow the wall toward its opening instead of pivoting away (behavior/wall_follow.py; `_follow_step` runs it)
             return self._wall_parallel(now, w, w.parallel)
         blocked = kind == "blocked"
         around = self._go_around(w, now, blocked)
@@ -752,9 +757,7 @@ class BehaviorDriver:
             return None
         contact = os.environ.get("G2_IMU_CONTACT", "1") != "0" and self._contact_t > self._contact_seen and time.monotonic() - self._contact_t <= self.CONTACT_FRESH_S
         fresh = w is not None and w.t > self._wall_seen_t and now - w.t <= self.HIT_STALE_S and not self._wall_unbelieved(w)
-        stuck = (fresh and w.nearest_in is not None and w.prev_nearest_in is not None and w.prev_age_s is not None and 1.5 <= w.prev_age_s <= 7.0
-                 and w.nearest_in <= self.STUCK_NEAREST_IN and w.prev_nearest_in <= self.STUCK_NEAREST_IN and abs(w.nearest_in - w.prev_nearest_in) <= 2.0 and w.near_groups >= 3
-                 and self._last_wall_reaction < w.t - w.prev_age_s)            # two looks in a row at the same close wall and no turn in between: he is not getting anywhere
+        stuck = fresh and progress_watch.looks_static(w) and self._last_wall_reaction < w.t - w.prev_age_s            # two looks in a row at the same close wall and no turn in between: he is not getting anywhere (gait/progress_watch.looks_static, shared)
         seen = fresh and (w.state == "blocked" or (w.nearest_in is not None and w.nearest_in <= self.HIT_NEAREST_IN and w.near_groups >= 3) or stuck)
         if not (seen or contact or force):
             return None
@@ -768,8 +771,9 @@ class BehaviorDriver:
         side = turn or "right"
         if self._steer_side and now - self._steer_t <= self.WALL_TURN_HOLD_S + self.STEER_KEEP_SIDE_S:
             side = self._steer_side               # he was just turning away toward this side: keep it, so the turn-around does not undo the turn-away
-        rad = self.HIT_TURN_RAD * (1.0 if side == "right" else -1.0)
-        self._wall_state.log_reaction("hit", math.degrees(self.HIT_TURN_RAD), near, side, why=("contact" if contact and not seen else "repeat" if force else "seen"), now=now)
+        plan = recovery.hit_plan(force or ("contact" if contact and not seen else "wall"), side, now, state=self._wall_state)      # the shared recovery ladder (behavior/recovery.py; default off: the HIT sizes)
+        rad, back_s = plan.turn_rad, plan.back_s
+        self._wall_state.log_reaction("hit", abs(math.degrees(rad)), near, side, why=("contact" if contact and not seen else "repeat" if force else "seen"), now=now)
         why = (f"{force}: oof, back up, turn {side}" if force and not contact and not seen else
                f"hit something (IMU: pushing without moving, {state}): oof, back up, turn {side}" if contact and not seen else
                f"{'stuck at a wall' if stuck and state != 'blocked' else 'hit a wall'} ({near if near is not None else 0:g} in, {state}): oof, back up, turn {side}")
@@ -779,7 +783,7 @@ class BehaviorDriver:
         if self.chirper is not None:
             self.chirper.fired(now)
             steps.append((0.0, Effect(EffectKind.CHIRP, ChirpMood.HIT, why)))
-        if wall_rules.three_point_on():                                            # the 3-point turn (owner, 2026-12-17): the turning back-up gives the first 90 degrees, the forward turn the rest of the turn-around
+        if wall_rules.three_point_on() and abs(rad) > math.radians(wall_rules.THREE_POINT_BACK_DEG) + 0.1:      # the 3-point turn (owner, 2026-12-17): the turning back-up gives the first 90 degrees, the forward turn the rest of the turn-around
             fwd = max(abs(rad) - math.radians(wall_rules.THREE_POINT_BACK_DEG), 0.5) * (1.0 if rad >= 0 else -1.0)
             steps.append((0.3, Effect(EffectKind.TURN, ThreePointTurn(fwd), "hit: 3-point turn around")))
             self._choreo.start("hit", steps, now=now)
@@ -787,21 +791,113 @@ class BehaviorDriver:
         else:
             from ..gait import back_straight
             t = 0.3
-            for token, secs in back_straight.plan(self.HIT_BACK_S):                    # the same back-up as every mode (gait/back_straight.plan: the long mix at this length)
+            for token, secs in back_straight.plan(back_s):                    # the same back-up as every mode (gait/back_straight.plan: the long mix at this length)
                 steps.append((t, Effect(EffectKind.SKILL, token, "hit: back up")))
                 t += secs
-            steps += [(0.3 + self.HIT_BACK_S, Effect(EffectKind.SKILL, "kbalance", "hit: stop backing up")),
-                      (0.3 + self.HIT_BACK_S + 0.5, Effect(EffectKind.TURN, UrgentTurn(rad), "hit: turn around"))]
+            steps += [(0.3 + back_s, Effect(EffectKind.SKILL, "kbalance", "hit: stop backing up")),
+                      (0.3 + back_s + 0.5, Effect(EffectKind.TURN, UrgentTurn(rad), "hit: turn around"))]
             self._choreo.start("hit", steps, now=now)
-            self._hit_until = now + 0.3 + self.HIT_BACK_S + 0.5 + 9.0             # no new reaction until the turn-around should be done
+            self._hit_until = now + 0.3 + back_s + 0.5 + 9.0             # no new reaction until the turn-around should be done
         self._wall_turn_until = self._hit_until
         self._last_reason = why
         return self._choreo.pump(now)
+
+    _blocked_check_t = -1e9
+    _dest_check_t = -1e9
+    _wall_follow: WallFollow | None = None
+    _doorway: DoorwayApproach | None = None
+    _leg_log: "leg_plan.LegLog | None" = None
+
+    def note_doorway(self, bearing: float | None) -> None:
+        """A navigation look found a doorway (behavior/nav_look.py, `on_doorway`, only with `G2_NAV_DOORWAY` or a destination set): the next explore tick may drive at it (behavior/doorway.py). Called from the look thread."""
+        if self._doorway is None:
+            self._doorway = DoorwayApproach()
+        self._doorway.note(bearing, time.monotonic())
+
+    def _follow_step(self, i: DriverInputs, now: float) -> list | None:
+        """Wall following (behavior/wall_follow.py, `G2_NAV_WALL_FOLLOW`): keep walking along a parallel wall; when it ends, turn toward where it was."""
+        if not nav_switches.on("WALL_FOLLOW"):
+            return None
+        if self._wall_follow is None:
+            self._wall_follow = WallFollow()
+        got = self._wall_follow.update(i.wall, now)
+        if got is None:
+            return None
+        kind, rad = got
+        w = i.wall
+        side = "right" if rad >= 0 else "left"
+        if kind == "follow":
+            self._wall_state.log_reaction("follow", 0.0, w.nearest_in, w.parallel, why="parallel wall: following it", now=now)
+            logging.getLogger("g2.wall.steer").info("wall follow: parallel to a wall on the %s (%s in): walking along it", w.parallel, w.nearest_in)
+            return None
+        if kind == "give_up":
+            self._wall_state.log_reaction("follow_end", 0.0, w.nearest_in, None, why="followed it as long as allowed", now=now)
+            return None
+        why = f"wall follow: the wall on the {side} ended: turn {abs(math.degrees(rad)):.0f} deg {side} to look around the corner"
+        self._wall_state.log_reaction("follow_opening", abs(math.degrees(rad)), w.nearest_in, side, why, now=now)
+        logging.getLogger("g2.wall.steer").info("%s", why)
+        self._steer_side, self._steer_t = side, now
+        self._wall_turn_until = now + self.WALL_TURN_HOLD_S
+        return [Effect(EffectKind.DIAG, ("wall.follow_opening", why), why), Effect(EffectKind.TURN, UrgentTurn(rad), why)]
+
+    def _doorway_step(self, i: DriverInputs, now: float) -> list | None:
+        """Drive at a recognised doorway (behavior/doorway.py, `G2_NAV_DOORWAY`, or while a destination is set): turn to its bearing, then walk straight across."""
+        if self._doorway is None or not (nav_switches.on("DOORWAY") or destination.seeking(now)):
+            return None
+        got = self._doorway.approach(i.wall, now)
+        if got is None:
+            return None
+        rad, walk_s = got
+        why = f"doorway: turn {math.degrees(rad):+.0f} deg to it, then walk straight across ({walk_s:g} s; width {self._doorway_width_note()})"
+        self._wall_state.log_reaction("doorway", abs(math.degrees(rad)), None if i.wall is None else i.wall.nearest_in, "right" if rad >= 0 else "left", why, now=now)
+        logging.getLogger("g2.wall.steer").info("%s", why)
+        steps = [(0.0, Effect(EffectKind.TURN, UrgentTurn(rad), why)),
+                 (DOORWAY_TURN_S, Effect(EffectKind.WALK, 0.0, "doorway: across")),
+                 (DOORWAY_TURN_S + 1.0, Effect(EffectKind.WALK, 0.0, "doorway: across")),
+                 (DOORWAY_TURN_S + walk_s, Effect(EffectKind.DIAG, ("doorway", "crossed"), "doorway: done"))]
+        self._choreo.start("doorway", steps, now=now)
+        return [Effect(EffectKind.DIAG, ("doorway", why), why)] + self._choreo.pump(now)
+
+    @staticmethod
+    def _doorway_width_note() -> str:
+        from . import doorway
+        return f"rule to measure: min {doorway.MIN_WIDTH_IN:g} in, ridge {doorway.MAX_RIDGE_IN:g} in"
+
+    def _destination_step(self, now: float) -> None:
+        """Every few seconds: the room guess feeds the roam's rooms-visited count and, with a destination set, keeps the roam seeking (behavior/destination.py)."""
+        if now - self._dest_check_t < 5.0:
+            return
+        self._dest_check_t = now
+        try:
+            from ..memory.room_map import latest_guess
+            end = destination.step(now, self.explorer, latest_guess())
+            if end:
+                logging.getLogger("g2.wall.steer").info("destination: %s", end)
+        except Exception:  # noqa: BLE001
+            logging.getLogger("g2.wall.steer").debug("destination step failed", exc_info=True)
+
+    def _progress_reason(self, now: float) -> str | None:
+        """The shared progress watch's stuck verdict (gait/progress_watch.py: a walk that persisted without moving, the claw snag line, a stalled turn), or a spot ahead marked blocked earlier by the
+        recovery ladder: the reason the hit sequence runs with. None when all is well or the switches are off (G2_NAV_WATCHDOG / G2_NAV_LADDER; off = only logged)."""
+        try:
+            v = progress_watch.get().take()
+            if v is not None:
+                return v.reason
+            if nav_switches.on("LADDER") and now - self._blocked_check_t >= 20.0:
+                x, y, h = progress_watch.get().pose()
+                if recovery.get().blocked_ahead(x, y, h):
+                    self._blocked_check_t = now
+                    return "blocked spot"
+        except Exception:  # noqa: BLE001
+            logging.getLogger("g2.wall.hit").debug("progress reason failed", exc_info=True)
+        return None
 
     def _from_explore(self, i: DriverInputs, now: float) -> list:
         if self.survey is not None:
             self.survey.closed(now)                  # a survey stop that just ended: its measured length counts toward the stops' share of the roam
         why, self._obstacle_why = self._obstacle_why, None
+        if why is None:
+            why = self._progress_reason(now)
         hit = self._hit_wall(i, now, force=why) if why else self._hit_wall(i, now)
         if hit is not None:
             return hit
@@ -811,6 +907,13 @@ class BehaviorDriver:
         clear = self._clear_path_check(i, now)
         if clear is not None:
             return clear
+        self._destination_step(now)
+        follow = self._follow_step(i, now)
+        if follow is not None:
+            return follow
+        door = self._doorway_step(i, now)
+        if door is not None:
+            return door
         if self._roam_began_at is None:
             self._roam_began_at = now
         # A wall turn-away that has just finished is also a place to stop for a picture (2026-10-18: in a tight space a leg never ends cleanly, the wall reflex fires every few seconds,
@@ -824,7 +927,18 @@ class BehaviorDriver:
         w = i.wall
         if w is not None and w.nearest_in is not None and now - w.t <= self.WALL_STALE_S and w.nearest_in <= 60.0:
             self.explorer.cap_leg(max(1.5, (w.nearest_in - self.LEG_MARGIN_IN) / self.LEG_SPEED_IN_S))      # a wall ahead: cut this leg to what is left before it (look once per leg, shorten the walk)
+        cap = leg_plan.leg_cap_s(w, now)
+        if cap is not None:
+            self.explorer.cap_leg(cap)                                  # the blind-walking and sag caps (behavior/leg_plan.py; default off)
+        leg_t0 = self.explorer._leg_start
         d = self.explorer.decide(list(i.frame), now)
+        if d.action is ExploreAction.HOLD and d.reason == "leg done" and leg_t0 is not None:
+            if self._leg_log is None:
+                self._leg_log = leg_plan.LegLog()
+            self._leg_log.leg_done(now - leg_t0)           # the stand hold between legs re-seats the legs: one leg's walk is the walk since the last re-seat
+            self._leg_log.reseated()
+        if d.action is ExploreAction.TURN and leg_plan.keep_heading(d.reason, d.turn, w, now):
+            d = ExploreDecision(ExploreAction.TURN, turn=0.0, reason=d.reason + " (heading kept: clear ahead)")         # no random turn on a clear path (behavior/leg_plan.py)
         if (d.action is ExploreAction.TURN and w is not None and w.turn in ("left", "right") and w.nearest_in is not None and w.nearest_in <= 60.0
                 and now - w.t <= self.WALL_STALE_S and os.environ.get("G2_LEG_TURN_OPEN", "1") != "0"):
             side = 1.0 if w.turn == "right" else -1.0                          # a wall was just seen ahead: the new heading goes toward the open side, not a random one (existing looks only, no extra camera use)

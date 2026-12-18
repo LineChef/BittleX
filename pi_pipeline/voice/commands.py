@@ -500,7 +500,7 @@ def asks_battery(text: str) -> bool:
 
 
 def match_local_command(text: str) -> str | None:
-    """Return ``"halt"``, ``"resume"``, ``"mic_status"``, ``"mic_off"``, ``"mic_on"``, ``"fall_clear"``, ``"shutdown"``, ``"come"``, ``"gait"``, ``"walk"``, ``"explore"``, ``"practice"``, ``"goal"``, ``"punt"``, ``"lob"``,
+    """Return ``"halt"``, ``"resume"``, ``"mic_status"``, ``"mic_off"``, ``"mic_on"``, ``"fall_clear"``, ``"shutdown"``, ``"come"``, ``"gait"``, ``"walk"``, ``"explore"``, ``"go_to"``, ``"practice"``, ``"goal"``, ``"punt"``, ``"lob"``,
     ``"unexplore"``, ``"end_explore"``, ``"forget"``, ``"sleep"``, ``"dismiss"``, ``"chirps_on"``, ``"chirps_off"``, ``"voice_language"``,
     ``"narration_level"``, ``"character"``, ``"floor"``, ``"floor_query"``, ``"room_query"``, ``"battery_query"``, ``"recap_query"``, ``"learned_query"``, ``"converse"``, ``"end_converse"``, or ``None``. Checked in that order
     -- an emergency stop wins over everything."""
@@ -521,6 +521,9 @@ def match_local_command(text: str) -> str | None:
         return "fall_clear"
     if _hit(n, _SHUTDOWN) or n in _SHUTDOWN_EXACT or _has_verb(n, ("shutdown",)):
         return "shutdown"
+    from ..behavior import destination as _destination
+    if _destination.parse_go_to(text) is not None:
+        return "go_to"                                 # "go to the kitchen" (a room the places memory knows): before "come" and "walk"
     if _hit(n, _COME):
         return "come"
     from ..gait.gait_mode import parse_gait_command

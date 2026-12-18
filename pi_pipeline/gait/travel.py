@@ -80,6 +80,47 @@ def summarize(rows: list[dict]) -> dict:
     return out
 
 
+class Track:
+    """The same dead reckoning, streamed one frame at a time (the live odometer, `gait/progress_watch.py`). x, y in inches, heading in degrees (the gyro's own, unwrapped)."""
+
+    def __init__(self):
+        self.x = self.y = self.heading = 0.0
+        self.path = self.farthest = self.stuck_s = 0.0
+        self._kind = None
+        self._kind_s = 0.0
+        self._last_yaw = None
+
+    def step(self, dt: float, kind: str, yaw_deg: float | None, stuck: bool = False) -> None:
+        dt = max(0.0, min(dt, 1.0))
+        if yaw_deg is not None:
+            if self._last_yaw is not None:
+                d = (yaw_deg - self._last_yaw + 180.0) % 360.0 - 180.0
+                if abs(d) < 90.0:
+                    self.heading += d
+            self._last_yaw = yaw_deg
+        if kind != self._kind:
+            self._kind, self._kind_s = kind, 0.0
+        self._kind_s += dt
+        speed = 0.0
+        if kind in ("walk", "joints"):
+            if stuck:
+                self.stuck_s += dt
+            elif self._kind_s > WALK_START_S:
+                speed = WALK_IN_S
+        elif kind == "back":
+            speed = -BACK_IN_S
+        if speed:
+            d = speed * dt
+            self.x += d * math.cos(math.radians(self.heading))
+            self.y += d * math.sin(math.radians(self.heading))
+            self.path += abs(d)
+            self.farthest = max(self.farthest, math.hypot(self.x, self.y))
+
+    @property
+    def net_in(self) -> float:
+        return math.hypot(self.x, self.y)
+
+
 def log_path() -> Path | None:
     from . import snag_watch
     return snag_watch.log_path()

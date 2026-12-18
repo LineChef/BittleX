@@ -191,6 +191,11 @@ def build(session: str | None = None, since: float | None = None, until: float |
         rep["travel"] = travel.summary_between(t0, t1)       # the snag log's moves as a track (gait/travel.py): net distance, stuck seconds, turn stalls
     except Exception:  # noqa: BLE001
         rep["travel"] = None
+    try:
+        from ..gait import progress_watch
+        rep["roam_progress"] = progress_watch.read_roams(t0, t1)
+    except Exception:  # noqa: BLE001
+        rep["roam_progress"] = []
     rep["camera"] = {"timeouts": sum(1 for _e, m in msgs if _CAMERA.search(m)),
                      "worker_restarts": _count(e.get("worker", "?") for e in evs if e.get("name") == "worker.restart"),
                      "workers_gave_up": [e.get("worker") for e in evs if e.get("name") == "worker.gave_up"]}
@@ -294,6 +299,9 @@ def to_text(rep: dict) -> str:
     if tr:
         L.append(f"travel (estimate from the snag log): net {tr['net_in']:g} in from the start, farthest {tr['farthest_in']:g} in, path {tr['path_in']:g} in; walking {tr['walk_s']:g} s, backing {tr['back_s']:g} s, "
                  f"stuck {tr['stuck_s']:g} s; {tr['turns']} turns, {tr['turn_stalls']} stalled")
+    for rp in rep.get("roam_progress") or []:
+        L.append(f"roam progress: net {rp.get('net_in', 0):g} in, farthest {rp.get('farthest_in', 0):g} in, stuck {rp.get('stuck_s', 0):g} s, {rp.get('recoveries', 0)} recoveries "
+                 f"({rp.get('verdicts', 0)} stuck verdicts, {rp.get('would_act', 0)} not acted on), rooms: {', '.join(rp.get('rooms') or []) or 'none noted'}; ended: {rp.get('ended_by') or '?'}")
     if rep.get("falls_recorded"):
         L.append("fall records: " + ", ".join(rep["falls_recorded"]))
     if rep.get("checks"):
@@ -340,6 +348,7 @@ def to_html(rep: dict) -> str:
             f"<h2>Behaviour</h2><p>{e(_fmt(rep['behavior']['events']))}</p>",
             f"<h2>API</h2><pre>{e(str(a.get('summary', '-')))}</pre>",
             f"<h2>Camera and workers</h2><p>{c['timeouts']} camera timeouts; worker restarts {e(_fmt(c['worker_restarts']))}" + (f"; <span class=bad>gave up: {e(', '.join(map(str, c['workers_gave_up'])))}</span>" if c["workers_gave_up"] else "") + "</p>",
+            *([f"<h2>Roam progress</h2><p>" + "</p><p>".join(e(f"net {r.get('net_in', 0):g} in, farthest {r.get('farthest_in', 0):g} in, stuck {r.get('stuck_s', 0):g} s, {r.get('recoveries', 0)} recoveries, rooms: {', '.join(r.get('rooms') or []) or 'none noted'}; ended: {r.get('ended_by') or '?'}") for r in rep["roam_progress"]) + "</p>"] if rep.get("roam_progress") else []),
             "<h2>Problems (WARN and worse)</h2>" + (f"<pre>{e(chr(10).join(rep['problems']))}</pre>" if rep["problems"] else "<p class=mut>none</p>")]
     if rep["profile"]:
         out.append(f"<h2>Profile</h2><pre>{e(rep['profile'])}</pre>")
