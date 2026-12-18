@@ -5,7 +5,7 @@
 # The tasks (name, every N minutes, stale after N hours, what it does):
 #   goals      30    24   goal journal / state / lessons / turn log / memory log (tools/g2_goal_pull.sh; it curates on the Pi first) -> ~/Desktop/G2Memory/goals
 #   pictures   30    48   exploration pictures, then the curated library (tools/g2_curate_auto.sh run)
-#   gallery    30    72   promoted pictures the Pi's object gallery has not been offered yet are loaded there (tools/g2_gallery_sync.py; ssh to the Pi's own loader, nothing else written there)
+#   gallery    after pictures  72   promoted pictures the Pi's object gallery has not been offered yet are loaded there (tools/g2_gallery_sync.py; ssh to the Pi's own loader, nothing else written there)
 #   walklogs   30    72   automatic walk logs: ingest and the calibration step (tools/g2_cal_auto.sh run)
 #   walls      30    72   wall pictures and the wall estimator's log -> ~/Desktop/G2Memory/g2_pictures/wall
 #   memorydb   1440  48   a snapshot of the memory DB, conversations and facts (tools/g2_memory_backup.sh; read-only on the Pi); keeps 14 daily and 8 weekly copies
@@ -24,7 +24,7 @@ MEM="$HOME/Desktop/G2Memory"
 STATUS="$MEM/sync_status.json"
 LOG="$HOME/g2_logs/sync.log"
 mkdir -p "$HOME/g2_logs" "$MEM"
-TASKS="goals:30:24 pictures:30:48 gallery:30:72 walklogs:30:72 walls:30:72 memorydb:1440:48 logs:1440:72 groom:100000000:336 charts:100000000:336"
+TASKS="goals:30:24 pictures:30:48 gallery:100000000:72 walklogs:30:72 walls:30:72 memorydb:1440:48 logs:1440:72 groom:100000000:336 charts:100000000:336"
 PROGRESS="$MEM/sync_progress.json"
 
 LASTFILE="$(dirname "$STATUS")/sync_last.json"
@@ -199,6 +199,7 @@ case "${1:-status}" in
       if [ -n "$force" ]; then { [ "$force" = all ] || [ "$force" = "$name" ]; } || continue      # --force TASK: only that task
       else [ "$(minutes_since_ok "$name")" -lt "$((every - 2))" ] && continue; fi                  # not due yet
       todo="$todo $name"
+      [ "$name" = pictures ] && { [ -z "$force" ] || [ "$force" = pictures ]; } && todo="$todo gallery"                 # the gallery check has no timer of its own: it follows every picture copy
     done
     total=$(( $(echo $todo | wc -w | tr -d ' ') + 1 )); step=1
     trap 'rm -rf "$LOCK"; progress done' EXIT
