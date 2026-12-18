@@ -92,6 +92,21 @@ def _jsonl_rows(path, t0: float, t1: float, key: str, fmt: str) -> list[dict]:
     return out
 
 
+def _fall_records(t0: float, t1: float) -> list[str]:
+    """The fall records (`gait/fall_recorder.py`, one file per fall) written in the window, as their stamps. The walk sidecars say `fall` only for a walk that ended in one, so a fall that
+    came after a `kbalance` stop, or in a stand-up, showed as "0 falls" (Dec 17 and 18). Two records within 5 s are one fall. Never raises."""
+    try:
+        from ..gait import fall_recorder
+        stamps = []
+        for f in sorted(fall_recorder.folder().glob("*.json")):
+            t = _ts(f.stem, "%Y%m%d_%H%M%S")
+            if t is not None and t0 - 1 <= t <= t1 + 1 and (not stamps or t - stamps[-1][0] > 5):
+                stamps.append((t, f.stem))
+        return [s for _t, s in stamps]
+    except Exception:  # noqa: BLE001
+        return []
+
+
 def latest_of_kind(kind: str) -> str | None:
     """The newest session folder whose manifest says it was started as `kind` ("explore", "voice", ...), or None."""
     from .core import _sessions
@@ -170,6 +185,12 @@ def build(session: str | None = None, since: float | None = None, until: float |
     except Exception:  # noqa: BLE001
         rep["api"] = {}
 
+    rep["falls_recorded"] = _fall_records(t0, t1)
+    try:
+        from ..gait import travel
+        rep["travel"] = travel.summary_between(t0, t1)       # the snag log's moves as a track (gait/travel.py): net distance, stuck seconds, turn stalls
+    except Exception:  # noqa: BLE001
+        rep["travel"] = None
     rep["camera"] = {"timeouts": sum(1 for _e, m in msgs if _CAMERA.search(m)),
                      "worker_restarts": _count(e.get("worker", "?") for e in evs if e.get("name") == "worker.restart"),
                      "workers_gave_up": [e.get("worker") for e in evs if e.get("name") == "worker.gave_up"]}
@@ -182,6 +203,7 @@ def build(session: str | None = None, since: float | None = None, until: float |
 
 # targets for the checks: what the 2026-10-18 fixes are meant to reach (STATUS "Open problems" has the numbers they started from)
 MAX_LATE_TICKS_PCT = 5.0            # was 30 to 32% in the 2026-10-18 explorations
+MAX_STUCK_PCT = 10.0                # stuck walking seconds as a share of the walking seconds (the Dec 17 roams: three walks of 18 to 25 s moved nothing in a 5-minute roam)
 MAX_SPEECH_S = 8.0                  # the narrator's own late limit; was 7 to 17 s
 UNKNOWN_FLOORS = ("unknown", "", None)
 
@@ -190,7 +212,13 @@ def checks(rep: dict) -> list[tuple[str, bool | None, str]]:
     """(name, ok, detail) for the numbers a roam is read for. ok is None when the session has nothing to judge it by."""
     w, s, c, wk = rep["walks"], rep["speech"], rep["camera"], rep.get("wake") or {}
     out: list[tuple[str, bool | None, str]] = []
-    out.append(("no falls", w["falls"] == 0 if w["count"] else None, f"{w['falls']} of {w['count']} walks ended in a fall"))
+    rec = rep.get("falls_recorded") or []
+    falls = max(w["falls"], len(rec))
+    out.append(("no falls", falls == 0 if (w["count"] or rec) else None, f"{w['falls']} of {w['count']} walks ended in a fall; {len(rec)} fall records in the window"))
+    tr = rep.get("travel")
+    if tr and tr.get("walk_s"):
+        pct = 100.0 * tr["stuck_s"] / tr["walk_s"]
+        out.append((f"stuck under {MAX_STUCK_PCT:g}% of the walking", pct <= MAX_STUCK_PCT, f"{tr['stuck_s']:g} s of {tr['walk_s']:g} s walking ({pct:.0f}%), {tr['turn_stalls']} turn stalls, {tr['pushes']} pushes"))
     lt = w["late_ticks_pct_median"]
     out.append((f"late walk ticks under {MAX_LATE_TICKS_PCT:g}%", None if lt is None else lt <= MAX_LATE_TICKS_PCT, f"median {_fmt(lt)}%, max {_fmt(w['late_ticks_pct_max'])}%"))
     out.append(("camera answered every time", c["timeouts"] == 0, f"{c['timeouts']} timeouts"))
@@ -262,6 +290,12 @@ def to_text(rep: dict) -> str:
          f"wake word: {_fmt(wk.get('triggers'))} triggers, {_fmt(wk.get('ignored_by_gates'))} ignored by the gates, {_fmt(wk.get('looked_real'))} looked real, {_fmt(wk.get('looked_false'))} looked false",
          f"API: {_fmt(a.get('billed_calls'))} billed calls, {_fmt(a.get('errors'))} errors",
          f"camera: {c['timeouts']} timeouts; worker restarts {_fmt(c['worker_restarts'])}" + (f"; GAVE UP: {', '.join(map(str, c['workers_gave_up']))}" if c["workers_gave_up"] else "")]
+    tr = rep.get("travel")
+    if tr:
+        L.append(f"travel (estimate from the snag log): net {tr['net_in']:g} in from the start, farthest {tr['farthest_in']:g} in, path {tr['path_in']:g} in; walking {tr['walk_s']:g} s, backing {tr['back_s']:g} s, "
+                 f"stuck {tr['stuck_s']:g} s; {tr['turns']} turns, {tr['turn_stalls']} stalled")
+    if rep.get("falls_recorded"):
+        L.append("fall records: " + ", ".join(rep["falls_recorded"]))
     if rep.get("checks"):
         L.append("checks (" + headline(rep).split(": ", 1)[1].split(";")[0] + "):")
         L += [f"  [{'ok' if ok else 'CHECK' if ok is False else '--'}] {n}: {d}" for n, ok, d in rep["checks"]]
