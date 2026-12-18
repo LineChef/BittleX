@@ -15,7 +15,7 @@ Pose2Paw (an outside browser app, built for Quaddle) turns a person's body angle
 The claw: the arm stays RAISED (lift 60 to 120; never lower, the claw drags on the floor when down) and the pan moves only while it is raised (owner rule: never pan or open from the carry position). The jaw is not driven until
 `JAW_CLOSED_DEG` and `JAW_OPEN_DEG` are set from the `jaw_range` measurement (the open and closed angles of G2's claw are not recorded).
 
-UNVERIFIED ON G2: the signs and gains of every mapping below (measure on hardware first: one leg, small angles, hands near, on his feet). Nothing here sends a stand-up, a skill or any token but `I`.
+CONFIRMED ON G2 (Dec 18, one-leg stream): the knee sign (a higher value bends the knee up, as the firmware poses say). UNVERIFIED ON G2: the knee gain and the signs and gains of every other mapping below (measure on hardware first: one leg, small angles, hands near, on his feet). Nothing here sends a stand-up, a skill or any token but `I`.
 """
 from __future__ import annotations
 
