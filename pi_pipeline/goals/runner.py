@@ -79,6 +79,18 @@ class GoalSession:
         else:
             fn()
 
+    def _right_and_go_on(self, since: float) -> bool:
+        """A fall that the approach did not recover from itself (the basket goal does, in `_after_fall`): the shared rule, `self_right.go_on_after_fall` (righted within the two tries: the session goes on with the
+        next attempt; else it ends "fell")."""
+        if getattr(self.approach, "recovers_from_falls", False):
+            return False
+        from ..behavior import self_right
+        link = getattr(getattr(self.approach, "_shared", None), "link", None)
+        ok = self_right.go_on_after_fall(link, since=since, stop=self.stop)
+        if ok:
+            self.say("fell, and the self-righting rolled him back onto his belly: the session goes on")
+        return ok
+
     def _flush_after_throw(self) -> None:
         fn = getattr(self.approach, "flush_after_throw", None)
         if callable(fn):
@@ -219,7 +231,7 @@ class GoalSession:
                     if not (outcome.success and getattr(self.approach, "got_it_announced", False)):      # (the active look already said "Got it." right after the punt)
                         said = "Got it." if outcome.success else "Missed."
                         self._after_throw(lambda said=said: self._speak(said))
-                if (outcome.fell or result.ended == "fell") and not getattr(result, "go_on", False):          # (a fall after a successful punt is scored as the punt, but the session still ends; `go_on`: the approach
+                if (outcome.fell or result.ended == "fell") and not getattr(result, "go_on", False) and not (i < g.attempts and self._right_and_go_on(attempt_mono)):          # (a fall after a successful punt is scored as the punt, but the session still ends; `go_on`: the approach
                     why = "fell"                                                                             # recovered from it, the basket goal after a righted self-righting)
                     break
                 if result.ended == "battery":

@@ -574,6 +574,22 @@ def stand_after_righting(link, stand=None) -> str:
         return "fell"
 
 
+def go_on_after_fall(link, *, since: float | None, stop=None) -> bool:
+    """THE test-and-goal rule after a fall (owner, 2026-12-18: "update all tests and goal runs to continue after a fall, assuming the recovery move worked in the first 2 tries, if they failed to flip him
+    over, end the run"). Waits for the self-righting; True only when it ended "righted" (he lies on his belly, the fall latch cleared without a stand-up: the next attempt or step stands him the eased way
+    from rest). False in every other case (two misses, not on a side, no IMU, no link, a stop asked): the run ends as it did before. Never raises."""
+    try:
+        if link is None or (stop is not None and stop()):
+            return False
+        res = wait_until_done(since=since, start_grace_s=START_GRACE_S)
+        if (res or {}).get("result") != "righted":
+            return False
+        return stand_after_righting(link, lambda: "ok") == "ok"
+    except Exception:  # noqa: BLE001
+        log.exception("going on after a righted fall failed")
+        return False
+
+
 def start(link, *, new_consumer, release_consumer) -> threading.Thread | None:
     """The guard's hook: run `recover` on its own thread with its own copy of the IMU stream. None when switched off or not on a real serial link."""
     global _latest

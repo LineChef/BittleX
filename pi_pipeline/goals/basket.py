@@ -121,6 +121,7 @@ def miss_code(after: dict | None) -> str:
 
 @register("basket")
 class BasketGoal:
+    recovers_from_falls = True            # its own `_after_fall` (self-right, stand, search, line up); the runner's shared go-on rule skips it
     name = "basket"
     announce_power_level = True      # says "Power level N percent." once, before the first attempt of every session (owner, 2026-12-12; the chained sessions run this same goal)
     diagnosis = DIAGNOSIS

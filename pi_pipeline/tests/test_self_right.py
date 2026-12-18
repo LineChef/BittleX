@@ -906,3 +906,23 @@ def test_the_exploration_goes_on_after_a_righted_fall_through_the_shared_stand_u
     assert "if not _go_on_after_fall():" in text                                         # the main loop asks before it ends the session on a fall
     basket = (Path(__file__).resolve().parents[1] / "goals" / "basket.py").read_text()
     assert "self_right.stand_after_righting(link, stand)" in basket                      # the basket goal uses the same one
+
+
+def test_go_on_after_fall_is_true_only_for_a_righted_fall_and_clears_the_latch_without_standing(monkeypatch):
+    class Link:
+        fall_latched_at = 1.0
+        cleared = []
+
+        def clear_fall(self, by=None):
+            self.cleared.append(by)
+            self.fall_latched_at = None
+    link = Link()
+    monkeypatch.setattr(SR, "wait_until_done", lambda *a, **k: {"result": "righted"})
+    assert SR.go_on_after_fall(link, since=0.0) is True and link.cleared == ["self_right"]
+    monkeypatch.setattr(SR, "wait_until_done", lambda *a, **k: {"result": "failed"})
+    assert SR.go_on_after_fall(link, since=0.0) is False
+    monkeypatch.setattr(SR, "wait_until_done", lambda *a, **k: None)
+    assert SR.go_on_after_fall(link, since=0.0) is False
+    assert SR.go_on_after_fall(None, since=0.0) is False
+    monkeypatch.setattr(SR, "wait_until_done", lambda *a, **k: {"result": "righted"})
+    assert SR.go_on_after_fall(link, since=0.0, stop=lambda: True) is False
