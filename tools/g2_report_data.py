@@ -235,6 +235,8 @@ def main(argv: list) -> int:
     ov_path = os.path.join(out, "overlay.json")
     overlay = json.load(open(ov_path)) if os.path.exists(ov_path) else {}
     start = opts.get("session-start") or overlay.get("session_start") or session_start(sessions)
+    if not any((x.get("start") or "") >= start for x in sessions):         # the hardware session had no basket run yet: show the last session that did
+        start = session_start(sessions)
     import datetime
     newest = max((a["time"] for a in attempts if a.get("time")), default="")
     outputs.append(("runs.json", build_runs(sessions, attempts, start, overlay)))
