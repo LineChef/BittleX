@@ -740,6 +740,7 @@ class BehaviorDriver:
         self._contact_t = time.monotonic()
         logging.getLogger("g2.wall.hit").info("IMU contact signal: %s", ev)
 
+    _last_blind_side: str | None = None          # the side of the last hit that had no wall look to choose by (alternated, behavior/driver `_hit_wall`)
     _obstacle_why: str | None = None             # a navigation look asked for the hit sequence (behavior/nav_look.py: a rug ahead, under furniture), taken on the next explore tick
 
     def note_obstacle(self, why: str) -> None:
@@ -768,12 +769,18 @@ class BehaviorDriver:
         wall_t, turn, state, near = (w.t, w.turn, w.state, w.nearest_in) if w is not None else (self._wall_seen_t, None, "none", None)
         self._wall_seen_t = max(self._wall_seen_t, wall_t)
         self._last_wall_reaction = now
-        side = turn or "right"
+        side = turn or None
+        side_from = "wall" if side else ""
+        if side is None:                          # no wall look to say which way is open (a progress-watch or IMU hit): alternate with the last such hit, so he does not always turn the same way
+            side = "left" if self._last_blind_side == "right" else "right"
+            self._last_blind_side = side
+            side_from = "alternated"
         if self._steer_side and now - self._steer_t <= self.WALL_TURN_HOLD_S + self.STEER_KEEP_SIDE_S:
             side = self._steer_side               # he was just turning away toward this side: keep it, so the turn-around does not undo the turn-away
+            side_from = "steer"
         plan = recovery.hit_plan(force or ("contact" if contact and not seen else "wall"), side, now, state=self._wall_state)      # the shared recovery ladder (behavior/recovery.py; default off: the HIT sizes)
         rad, back_s = plan.turn_rad, plan.back_s
-        self._wall_state.log_reaction("hit", abs(math.degrees(rad)), near, side, why=("contact" if contact and not seen else ("repeat" if str(force).startswith("wall turned away") else "progress" if force else "seen")), now=now)
+        self._wall_state.log_reaction("hit", abs(math.degrees(rad)), near, side, why=("contact" if contact and not seen else ("repeat" if str(force).startswith("wall turned away") else "progress" if force else "seen")), now=now, rung=plan.rung, side_from=side_from, turn_signed_deg=round(math.degrees(rad)), back_s=round(back_s, 1))
         why = (f"{force}: oof, back up, turn {side}" if force and not contact and not seen else
                f"hit something (IMU: pushing without moving, {state}): oof, back up, turn {side}" if contact and not seen else
                f"{'stuck at a wall' if stuck and state != 'blocked' else 'hit a wall'} ({near if near is not None else 0:g} in, {state}): oof, back up, turn {side}")

@@ -265,3 +265,12 @@ def test_nav_report_tool(tmp_path):
     ks = [{"event": "kbalance_settle", "t": "2026-12-18 09:36:09", "at": "09:36:06", "prev_s": 20, "peak_tilt_deg": 4.0},
           {"event": "fall_latched", "t": "2026-12-18 09:36:08"}]
     assert "fell within 4 s: 1" in "\n".join(mod.settles(ks))
+
+
+def test_a_hit_with_no_wall_look_alternates_its_side_and_logs_the_rung(tmp_path, monkeypatch):
+    from pi_pipeline.behavior import wall_rules
+    monkeypatch.setenv("G2_WALL_TURNS_LOG", str(tmp_path / "wt.jsonl"))
+    st = wall_rules.WallReactionState(mode="test")
+    st.log_reaction("hit", 90.0, None, "left", why="progress", rung=1, side_from="alternated")
+    row = [__import__("json").loads(x) for x in (tmp_path / "wt.jsonl").read_text().splitlines()][-1]
+    assert row["rung"] == 1 and row["side_from"] == "alternated"

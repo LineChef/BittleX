@@ -147,10 +147,10 @@ class WallReactionState:
     def count(self) -> int:
         return len(self._hist)
 
-    def log_reaction(self, kind: str, turn_deg: float, before_in: float | None, side: str | None, why: str = "", now: float | None = None) -> None:
-        """One line for a reaction (kind: turn, blocked, parallel, hit); the next look's distance follows through `log_after`."""
+    def log_reaction(self, kind: str, turn_deg: float, before_in: float | None, side: str | None, why: str = "", now: float | None = None, **extra) -> None:
+        """One line for a reaction (kind: turn, blocked, parallel, hit; `extra` adds fields such as the recovery rung and the side's source); the next look's distance follows through `log_after`."""
         self._pending = {"t0": self._clock() if now is None else now, "kind": kind, "before_in": before_in}
-        self._write({"event": "reaction", "mode": self.mode, "kind": kind, "turn_deg": round(turn_deg, 1), "before_in": before_in, "side": side, "repeat_count": len(self._hist), "why": why})
+        self._write({"event": "reaction", "mode": self.mode, "kind": kind, "turn_deg": round(turn_deg, 1), "before_in": before_in, "side": side, "repeat_count": len(self._hist), "why": why, **extra})
 
     def log_would(self, kind: str, w) -> None:
         """One line for a reaction a switched-off behavior would have made (the go-around while `G2_GO_AROUND` is off): the data for deciding whether to turn it on."""
