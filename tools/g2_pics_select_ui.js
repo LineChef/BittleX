@@ -76,6 +76,7 @@ async function acceptGuesses(){                                                 
  const by=new Map();for(const p of selected())if(p.guess&&p.guess.label&&!p.name){(by.get(p.guess.label)||by.set(p.guess.label,[]).get(p.guess.label)).push(p.path)}
  if(!by.size){toast("None of the selected pictures has a guess from G2");return}
  const done=[];let n=0;try{for(const [label,paths] of by){done.push(await api("/api/pictures/name",{paths,name:label}));n+=paths.length}}catch(e){toast("Failed: "+e.message);if(done.length)load();return}
+ try{await api("/api/pictures/guess",{paths:[...by.values()].flat(),verdict:"right"})}catch(e){}       // accepting a guess counts as right in his hit rate
  sel.clear();last=null;toast("Named "+n+" picture(s) with G2's guesses ("+[...by.keys()].join(", ")+")",undoNames(done));load()}
 function update(){
  for(const [path,r] of reg){const on=sel.has(path);if(r.input.checked!==on)r.input.checked=on;r.card.classList.toggle("picked",on)}
@@ -94,6 +95,10 @@ window.picSelect={
   const input=document.createElement("input");input.type="checkbox";input.className="selbox";input.title="Pick this picture (Shift-click another to pick everything between)";input.setAttribute("aria-label","Pick this picture");
   input.checked=sel.has(p.path);if(input.checked)card.classList.add("picked");
   input.onclick=ev=>{ev.stopPropagation();click(group,p.path,input.checked,ev.shiftKey);update()};
+  const im=card.querySelector("img");                                                    // a click anywhere on the picture ticks its box; a double-click opens the large view (the click's two toggles cancel out)
+  if(im){const big=im.onclick;im.title="Click to pick this picture, double-click to enlarge it";
+   im.onclick=ev=>{ev.stopPropagation();input.checked=!input.checked;click(group,p.path,input.checked,ev.shiftKey);update()};
+   im.ondblclick=ev=>{ev.stopPropagation();if(big)big.call(im,ev)}}
   card.append(input);reg.set(p.path,{p,card,input,group})},
  groupButtons(group){                                                                        // "Select all N" / "Select none" in a group's header
   const b=el("button","btn","");b.style.cssText="margin-left:6px;padding:1px 8px;font-size:.78rem";
