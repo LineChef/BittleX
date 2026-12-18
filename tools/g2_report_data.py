@@ -143,7 +143,7 @@ def _mtime(path: str) -> str:
     return datetime.datetime.fromtimestamp(os.path.getmtime(path)).strftime("%Y-%m-%d %H:%M:%S") if os.path.exists(path) else ""
 
 
-def session_start(sessions: list, gap_h: float = 12.0) -> str:
+def session_start(sessions: list, gap_h: float = 6.0) -> str:
     """Start of the newest hardware session: walk back from the newest basket run while the gap to the one before stays under gap_h hours."""
     import datetime
     ts = sorted(s["start"] for s in sessions if s.get("start"))
@@ -234,9 +234,7 @@ def main(argv: list) -> int:
         outputs += [("memory_sessions.json", mem_sessions), ("memory_series.json", mem_series)]
     ov_path = os.path.join(out, "overlay.json")
     overlay = json.load(open(ov_path)) if os.path.exists(ov_path) else {}
-    start = opts.get("session-start") or overlay.get("session_start") or session_start(sessions)
-    if not any((x.get("start") or "") >= start for x in sessions):         # the hardware session had no basket run yet: show the last session that did
-        start = session_start(sessions)
+    start = opts.get("session-start") or session_start(sessions)         # always the last session that had basket runs (all its runs), whenever the report is made; overlay session_start no longer decides
     import datetime
     newest = max((a["time"] for a in attempts if a.get("time")), default="")
     outputs.append(("runs.json", build_runs(sessions, attempts, start, overlay)))
