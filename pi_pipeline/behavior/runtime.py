@@ -144,10 +144,10 @@ class BehaviorRuntime:
     def resume(self) -> None:
         self._paused = False
 
-    def halt(self) -> None:
+    def halt(self, chirp: bool = True) -> None:
         """EMERGENCY STOP -- freeze G2 now. Latches the driver's stop and
-        immediately dispatches it, ignoring `pause`. Call `release()` to clear."""
-        self.driver.estop.halt()
+        immediately dispatches it, ignoring `pause`. Call `release()` to clear. `chirp=False`: no alert chirp (a fall has its own horn)."""
+        self.driver.estop.halt(chirp)
         try:
             self.bindings.dispatch(self.driver.tick(self._assemble(self._clock())))
         except Exception:  # noqa: BLE001 -- a halt must never raise

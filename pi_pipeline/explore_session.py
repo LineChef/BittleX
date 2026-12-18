@@ -481,7 +481,7 @@ def _run_session(args, shared: SharedParts | None = None) -> str:
                 fall_at["token"] = rt.driver.estop.freeze_token
             fell.set()
             rt.driver.estop.freeze_token = "d"                # the emergency "hold stance" is the stand pose; on his side that is a get-up attempt, so after a fall the hold is rest
-            rt.halt()
+            rt.halt(chirp=False)                              # the fall horn says it: no second alert chirp (owner, 2026-12-18)
             try:
                 link.send("gb", read_reply=False, settle=0.0)         # balance off: lying (or held) upside down, the gyro balance loop fights the servos and G2 twitches
             except Exception:  # noqa: BLE001

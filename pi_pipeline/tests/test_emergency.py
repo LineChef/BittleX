@@ -130,3 +130,13 @@ def test_a_held_stop_is_re_asserted_only_every_few_seconds_not_every_tick():
         t[0] += 0.125
         sent += len(es.effects())
     assert sent == 2                                # one re-assert at about 5 s and one at about 10 s, not 96
+
+
+def test_a_halt_without_the_chirp_leaves_out_the_alert_sound_only():
+    es = EmergencyStop(clock=Clk())
+    es.halt(chirp=False)
+    kinds = [e.kind for e in es.effects("fall")]
+    assert EffectKind.CHIRP not in kinds and EffectKind.STOP in kinds
+    es.release()
+    es.halt()
+    assert EffectKind.CHIRP in [e.kind for e in es.effects("stop")]       # a plain emergency stop still chirps

@@ -40,12 +40,13 @@ class EmergencyStop:
     def halted(self) -> bool:
         return self._halted
 
-    def halt(self) -> bool:
-        """Latch the stop. Returns True if this call is what triggered it."""
+    def halt(self, chirp: bool = True) -> bool:
+        """Latch the stop. Returns True if this call is what triggered it. `chirp=False` leaves out the entry alert chirp: after a fall the fall horn already says it (owner, 2026-12-18: "we don't need both")."""
         newly = not self._halted
         self._halted = True
         if newly:
             self._announced = False
+            self._chirp = chirp
         return newly
 
     def release(self) -> bool:
@@ -65,7 +66,7 @@ class EmergencyStop:
             self._last_stop = self._clock()
             return [
                 Effect(EffectKind.DIAG, ("safety", "emergency_halt"), reason),
-                Effect(EffectKind.CHIRP, ChirpMood.ALERT, "emergency stop"),
+                *([Effect(EffectKind.CHIRP, ChirpMood.ALERT, "emergency stop")] if getattr(self, "_chirp", True) else []),
                 Effect(EffectKind.STOP, None, "emergency: halt locomotion"),
                 Effect(EffectKind.SKILL, self.freeze_token, "emergency: hold stance"),
             ]
