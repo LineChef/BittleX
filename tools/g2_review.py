@@ -44,6 +44,15 @@ KINDS = ("facts", "exchanges", "observations")
 PICTURE_BUDGET_MB = 100.0        # the storage budget of the pictures gallery (tools/gallery_report.py GALLERIES); the Pictures tab shows the size against it
 
 
+def read_guess_verdicts() -> dict:
+    """File name -> "right" or "wrong": the owner's verdict on G2's suggested label for a picture (kept next to the pictures on this Mac)."""
+    try:
+        d = json.loads((CACHE / "guess_verdicts.json").read_text())
+        return {str(k): v for k, v in d.items() if v in ("right", "wrong")}
+    except (OSError, ValueError, AttributeError):
+        return {}
+
+
 def read_people_marks() -> set:
     """Pictures marked by hand as containing a person (`people.json` in the pictures folder; the curation tool leaves them out of the object library)."""
     try:
@@ -963,7 +972,9 @@ class App:
         verdicts, promoted = curation_verdicts(), read_promoted()
         self._auto_promote(items, verdicts, promoted, marks)
         promoted, rooms = read_promoted(), read_rooms()
+        gv = read_guess_verdicts()
         for p in items:
+            p["guess_verdict"] = gv.get(p["path"].rsplit("/", 1)[-1], "")
             p["room"] = rooms.get(p["path"].rsplit("/", 1)[-1], "") if p.get("group") != "looks" else ""
             p["cut_off"] = picture_is_cut_off(CACHE / p["path"])
             p["person"] = p["path"] in marks
@@ -1042,6 +1053,19 @@ class App:
         CACHE.mkdir(parents=True, exist_ok=True)
         (CACHE / "people.json").write_text(json.dumps(sorted(marks), indent=1))
         return {"marked": rels if value else [], "unmarked": [] if value else rels}
+
+    def mark_guesses(self, paths: list[str], verdict):
+        """Record whether G2's suggested label was right or wrong ("right", "wrong", or None to clear), so his hit rate can be counted. Kept on this Mac only, keyed by file name (a picture's path changes when it is named); nothing is deleted."""
+        marks = read_guess_verdicts()
+        for p in paths:
+            f = self._rel(p).rsplit("/", 1)[-1]
+            if verdict in ("right", "wrong"):
+                marks[f] = verdict
+            else:
+                marks.pop(f, None)
+        CACHE.mkdir(parents=True, exist_ok=True)
+        (CACHE / "guess_verdicts.json").write_text(json.dumps(dict(sorted(marks.items())), indent=1))
+        return {"verdict": verdict, "files": len(paths)}
 
     def set_rooms(self, rooms: dict):
         """Set the room of pictures by hand ({picture path: room}; an empty room clears it). Survey and named pictures only: the look pictures are throwaways. Returns the rooms they had, for the Undo."""
@@ -1320,6 +1344,8 @@ def make_handler(app: App, token: str, port: int, presence: Presence | None = No
                     return self._json(app.set_rooms(dict(body["rooms"])))
                 if u.path == "/api/pictures/person":
                     return self._json(app.mark_people(list(body["paths"]), bool(body["value"])))
+                if u.path == "/api/pictures/guess":
+                    return self._json(app.mark_guesses(list(body["paths"]), body.get("verdict")))
                 if u.path == "/api/pictures/promote":
                     return self._json(app.promote_pictures(list(body["paths"]), bool(body.get("value", True))))
                 if u.path == "/api/pictures/restore":
@@ -1362,8 +1388,8 @@ button{font:inherit;cursor:pointer}.row{display:flex;gap:10px;align-items:flex-s
 .btn{border:1px solid var(--line);background:var(--surface);color:var(--ink);border-radius:6px;padding:6px 12px}.btn.danger{color:var(--x);border-color:var(--x)}
 .grid{display:grid;grid-template-columns:repeat(auto-fill,minmax(230px,1fr));gap:12px}.card{position:relative;background:var(--surface);border:1px solid var(--line);border-radius:8px;overflow:hidden}
 .card img{width:100%;aspect-ratio:1;object-fit:contain;display:block;background:#000;cursor:zoom-in}.pbtn{display:inline-block;margin:4px 0 6px 6px;background:rgba(255,255,255,.88);color:#13201f;border:1px solid var(--line);border-radius:4px;padding:1px 7px;font-size:.72rem}.nbtn{display:inline-block;margin:4px 0 6px 6px;background:rgba(255,255,255,.88);color:#13201f;border:1px solid var(--line);border-radius:4px;padding:1px 7px;font-size:.72rem}.rbtn{display:inline-block;margin:4px 0 6px 6px;background:rgba(255,255,255,.88);color:#13201f;border:1px solid var(--line);border-radius:4px;padding:1px 7px;font-size:.72rem}.rbtn.set{background:var(--accent);color:#fff}.isperson img{opacity:.35}.isperson .pbtn{background:#b83227;color:#fff}.badge{position:absolute;left:6px;top:6px;background:#b8860b;color:#fff;border-radius:4px;padding:1px 6px;font-size:.7rem}.lb{position:fixed;inset:0;background:rgba(0,0,0,.88);display:none;align-items:center;justify-content:center;z-index:9;cursor:zoom-out}.lb img{max-width:95vw;max-height:92vh;object-fit:contain;background:#000}.lb div{position:absolute;bottom:14px;left:0;right:0;text-align:center;color:#ddd;font-size:.85rem}.card .cap{padding:6px 8px;font-size:.78rem;color:var(--ink2)}
-.card .x{position:absolute;top:6px;right:6px;background:rgba(255,255,255,.85)}.group{margin:16px 0 6px;font-weight:600;color:var(--ink2)}
-.toast{position:fixed;left:50%;bottom:20px;transform:translateX(-50%);background:var(--ink);color:var(--bg);padding:10px 14px;border-radius:8px;display:none;gap:12px;align-items:center;max-width:90vw}
+.cbtns{display:flex;flex-wrap:wrap;gap:4px;padding:0 6px 6px}.cbtns button{margin:0}.card .x{position:absolute;top:6px;right:6px;background:rgba(255,255,255,.85)}.group{margin:16px 0 6px;font-weight:600;color:var(--ink2)}
+.toast{z-index:30;position:fixed;left:50%;bottom:20px;transform:translateX(-50%);background:var(--ink);color:var(--bg);padding:10px 14px;border-radius:8px;display:none;gap:12px;align-items:center;max-width:90vw}
 .toast button{background:none;border:0;color:var(--bg);text-decoration:underline}.empty{color:var(--muted);padding:24px 0}
 </style></head><body><div class="wrap">
 <h1>G2 Review</h1><div class="sub" id="status">connecting to the Pi…</div><div class="sub" id="lastsync"></div>
@@ -1408,7 +1434,10 @@ function guessLine(p){                                                  // G2's 
  if(!p.guess||p.name||p.group==="named")return null;const g=p.guess,d=el("div","meta");
  if(g.label){d.append(document.createTextNode("G2 thinks: "+g.label+" ("+g.score+(g.source==="detector"?", the camera":"")+") "));
   const b=el("button","btn","Accept");b.style.cssText="padding:0 8px;font-size:.74rem";b.title="Name this picture "+g.label+" (it moves into that object's folder; Name changes it)";
-  b.onclick=async(ev)=>{ev.stopPropagation();try{const r=await api("/api/pictures/name",{paths:[p.path],name:g.label});window.lastName=g.label;toast("Named: "+g.label,async()=>{await api("/api/pictures/move",{pairs:r.named.map(m=>[m.to,m.from])})});load()}catch(e){toast("Failed: "+e.message)}};d.append(b)}
+  b.onclick=async(ev)=>{ev.stopPropagation();try{const r=await api("/api/pictures/name",{paths:[p.path],name:g.label});await api("/api/pictures/guess",{paths:[p.path],verdict:"right"});window.lastName=g.label;toast("Named: "+g.label,async()=>{await api("/api/pictures/move",{pairs:r.named.map(m=>[m.to,m.from])})});load()}catch(e){toast("Failed: "+e.message)}};
+  const wr=el("button","btn",p.guess_verdict==="wrong"?"Undo wrong":"Wrong");wr.style.cssText="padding:0 8px;font-size:.74rem;margin-left:4px";wr.title=p.guess_verdict==="wrong"?"Take back the wrong verdict":"G2's guess is wrong: counts against his hit rate (the picture stays unlabeled)";
+  wr.onclick=async(ev)=>{ev.stopPropagation();const v=p.guess_verdict==="wrong"?null:"wrong";try{await api("/api/pictures/guess",{paths:[p.path],verdict:v});p.guess_verdict=v||"";render()}catch(e){toast("Failed: "+e.message)}};
+  if(p.guess_verdict==="wrong")d.append(document.createTextNode(" marked wrong "));else d.append(b);d.append(wr)}
  else{const c=(g.objects||[]).filter(o=>o.closest&&o.sim!=null).sort((a,b)=>b.sim-a.sim)[0];d.append(document.createTextNode("G2 does not know what this is"+(c?" (closest named: "+c.closest+", "+c.sim+")":"")))}
  return d}
 function obsLabels(r){const d=el("div","meta",r.ts+(r.labels?" \u00b7 detector: ":""));const labs=(r.labels||"").split(",").map(x=>x.trim()).filter(Boolean);
@@ -1488,6 +1517,8 @@ function render(){if(window.foldTab!==tab)foldLoad();const list=$("#list"),f=$("
   const nl=named.reduce((n,g)=>n+groups[g].length,0),nu=survey.reduce((n,g)=>n+groups[g].length,0);
   const sum=el("div","labelsum");sum.append(el("b","","Labels so far: "));
   sum.append(document.createTextNode(named.length?named.map(g=>g.slice(7)+" ("+groups[g].length+")").join(" \u00b7 "):"none yet"));
+  {const all=items.filter(q=>q.guess_verdict),rt=all.filter(q=>q.guess_verdict==="right").length,wg=all.length-rt,open=items.filter(q=>q.group!=="named"&&q.group!=="looks"&&q.guess&&q.guess.label&&!q.guess_verdict).length;
+   sum.append(el("div","sub","G2's guesses: "+(all.length?rt+" right, "+wg+" wrong ("+Math.round(100*rt/all.length)+"% right)":"none judged yet")+" \u00b7 "+open+" waiting for your verdict (Accept = right, Wrong = wrong)."))}
   sum.append(el("div","sub",nl+" labeled, "+nu+" not labeled yet. Name a picture with its Name button; labeled pictures are listed first."));list.append(sum);
   const order=[...named,...survey];if(named.length&&survey.length){order.splice(named.length,0,"\u0000divider")}
   window.closedSections=window.closedSections||{};let sec="Labeled";const isClosed=n=>window.closedSections[n]!==false;      // the two sections (Labeled, Not labeled yet) fold too (user, 2026-11-01); both start collapsed
@@ -1502,13 +1533,13 @@ function render(){if(window.foldTab!==tab)foldLoad();const list=$("#list"),f=$("
 
    for(const p of groups[g]){const c=el("div","card");const im=el("img");im.loading="lazy";im.src="/img/"+p.path.split("/").map(encodeURIComponent).join("/")+"?t="+TOKEN;im.alt=picLabel(p)||"picture";
     im.onclick=()=>{const lb=$("#lb");lb.querySelector("img").src=im.src;lb.querySelector("div").textContent=picLabel(p)+" \u00b7 "+p.time+(p.cut_off?" \u00b7 cut off by the camera: only the top part is real, the rest is gray":"");lb.style.display="flex"};if(p.cut_off)c.append(el("div","badge","cut off"));if(["rejected","duplicate","people"].includes(p.status)){const sb=el("div","badge",p.status==="duplicate"?"duplicate":p.status==="people"?"person":"filtered: "+p.reason);sb.title=p.reason||"";c.append(sb)}if(p.person)c.classList.add("isperson");
-    const pb=el("button","pbtn",p.person?"Person \u2713":"Person");pb.title=p.person?"Flagged as a person. Click to remove the flag":"Flag this picture: a person is in it (it is kept out of the object library)";pb.onclick=async(ev)=>{ev.stopPropagation();try{await api("/api/pictures/person",{paths:[p.path],value:!p.person});p.person=!p.person;render();const now=p.person;toast(now?"Flagged: a person is in it":"Person flag removed",async()=>{await api("/api/pictures/person",{paths:[p.path],value:!now});p.person=!now;render()})}catch(e){toast("Failed: "+e.message)}};c.append(pb);
-    if(tab==="pictures"&&p.group==="named"&&!p.promoted){const pr=el("button","pbtn","Promote");pr.title="Add this labelled picture to the training data (it was set aside or taken out)";pr.onclick=async(ev)=>{ev.stopPropagation();try{const r=await api("/api/pictures/promote",{paths:[p.path],value:!p.promoted});p.promoted=!p.promoted;render();const g=r.gallery||{};toast(!p.promoted?"Taken out of the training data (it stays in the robot's gallery)":g.error?"Promoted to the training data; the robot's gallery could not be reached: "+g.error:g.deferred?"Promoted; the robot's gallery learns it at the next exploration start":(g.conflicts&&g.conflicts.length)?"Promoted, but the gallery has a look-alike with a different name: not loaded":"Promoted: in the training data and the robot's gallery")}catch(e){toast("Failed: "+e.message)}};c.append(pr)}
-    if(p.group!=="looks"){const rb=el("button","rbtn"+(p.room?" set":""),p.room?"Room: "+p.room:"Room");rb.title="Which room is this picture from? (kitchen, hallway, ...). Used for G2's place memory; leave empty to clear";rb.onclick=async(ev)=>{ev.stopPropagation();const grp=(window.picSelect?picSelect.targets(p):[p]).filter(q=>q.group!=="looks");const r=prompt(grp.length>1?"Which room are all "+grp.length+" ticked pictures from? (empty clears it)":"Which room is this picture from? (empty clears it)",p.room||window.lastRoom||"");if(r===null)return;if(window.picSelect&&grp.length>1)picSelect.clear();await setRooms(grp,r)};c.append(rb)}
+    const bt=el("div","cbtns");const pb=el("button","pbtn",p.person?"Person \u2713":"Person");pb.title=p.person?"Flagged as a person. Click to remove the flag":"Flag this picture: a person is in it (it is kept out of the object library)";pb.onclick=async(ev)=>{ev.stopPropagation();try{await api("/api/pictures/person",{paths:[p.path],value:!p.person});p.person=!p.person;render();const now=p.person;toast(now?"Flagged: a person is in it":"Person flag removed",async()=>{await api("/api/pictures/person",{paths:[p.path],value:!now});p.person=!now;render()})}catch(e){toast("Failed: "+e.message)}};bt.append(pb);
+    if(tab==="pictures"&&p.group==="named"&&!p.promoted){const pr=el("button","pbtn","Promote");pr.title="Add this labelled picture to the training data (it was set aside or taken out)";pr.onclick=async(ev)=>{ev.stopPropagation();try{const r=await api("/api/pictures/promote",{paths:[p.path],value:!p.promoted});p.promoted=!p.promoted;render();const g=r.gallery||{};toast(!p.promoted?"Taken out of the training data (it stays in the robot's gallery)":g.error?"Promoted to the training data; the robot's gallery could not be reached: "+g.error:g.deferred?"Promoted; the robot's gallery learns it at the next exploration start":(g.conflicts&&g.conflicts.length)?"Promoted, but the gallery has a look-alike with a different name: not loaded":"Promoted: in the training data and the robot's gallery")}catch(e){toast("Failed: "+e.message)}};bt.append(pr)}
+    if(p.group!=="looks"){const rb=el("button","rbtn"+(p.room?" set":""),p.room?"Room: "+p.room:"Room");rb.title="Which room is this picture from? (kitchen, hallway, ...). Used for G2's place memory; leave empty to clear";rb.onclick=async(ev)=>{ev.stopPropagation();const grp=(window.picSelect?picSelect.targets(p):[p]).filter(q=>q.group!=="looks");const r=prompt(grp.length>1?"Which room are all "+grp.length+" ticked pictures from? (empty clears it)":"Which room is this picture from? (empty clears it)",p.room||window.lastRoom||"");if(r===null)return;if(window.picSelect&&grp.length>1)picSelect.clear();await setRooms(grp,r)};bt.append(rb)}
     const nb=el("button","nbtn","Name");nb.title="Name what is in this picture (it moves into that object's folder in the library)";nb.onclick=async(ev)=>{ev.stopPropagation();const grp=window.picSelect?picSelect.targets(p):[p];const nm=prompt(grp.length>1?"What is this? Names all "+grp.length+" ticked pictures":"What is this? (for example: dishwasher)",p.name||(p.guess&&p.guess.label)||window.lastName||"");if(!nm||!nm.trim())return;
-     try{const r=await api("/api/pictures/name",{paths:grp.map(q=>q.path),name:nm.trim()});window.lastName=nm.trim();if(window.picSelect)picSelect.clear();toast("Named "+(grp.length>1?grp.length+" pictures: ":"")+nm.trim(),async()=>{await api("/api/pictures/move",{pairs:r.named.map(m=>[m.to,m.from])})});load()}catch(e){toast("Failed: "+e.message)}};c.append(nb);
+     try{const r=await api("/api/pictures/name",{paths:grp.map(q=>q.path),name:nm.trim()});window.lastName=nm.trim();if(window.picSelect)picSelect.clear();toast("Named "+(grp.length>1?grp.length+" pictures: ":"")+nm.trim(),async()=>{await api("/api/pictures/move",{pairs:r.named.map(m=>[m.to,m.from])})});load()}catch(e){toast("Failed: "+e.message)}};bt.append(nb);
     c.append(im,xbtn(async()=>{try{await api("/api/pictures/trash",{paths:[p.path]});data=data.filter(d=>d!==p);render();toast("Picture moved to the Trash",async()=>{await api("/api/pictures/restore",{paths:[p.path]})})}catch(e){toast("Failed: "+e.message)}}));
-    c.append(picCaption(p));if(window.picSelect)picSelect.attach(c,p,groups[g]);grid.append(c)}list.append(grid)}}if(window.picSelect)picSelect.end();return}
+    c.append(picCaption(p),bt);if(window.picSelect)picSelect.attach(c,p,groups[g]);grid.append(c)}list.append(grid)}}if(window.picSelect)picSelect.end();return}
  if(tab==="trash"){const m=data.memory.map(t=>({t,txt:t.kind+": "+(t.row.fact||t.row.caption||t.row.user_text||"")})),pics=data.pictures;
   const b=el("button","btn danger","Empty trash");b.onclick=async()=>{if(Date.now()-confirmAt>4000){confirmAt=Date.now();b.textContent="Click again to delete for good";return}
    try{const r=await api("/api/empty-trash",{});toast("Deleted for good: "+r.memory.removed+" records, "+(r.pictures.removed+((r.walls||{}).removed||0))+" pictures");load()}catch(e){toast("Failed: "+e.message)}};$("#extra").append(b);

@@ -183,6 +183,20 @@ def test_marking_a_picture_as_a_person_is_remembered_beside_the_pictures_and_is_
         app.mark_people(["../../etc/passwd.jpg"], True)                                              # paths are checked like every other picture action
 
 
+def test_a_verdict_on_g2s_guess_is_remembered_by_file_name_and_can_be_cleared(tmp_path, monkeypatch):
+    monkeypatch.setattr(G, "CACHE", tmp_path)
+    app = G.App(G.Remote("pi", runner=FakePi()))
+    rel = "survey/20261007/after_bow_1.jpg"
+    app.mark_guesses([rel], "wrong")
+    assert G.read_guess_verdicts() == {"after_bow_1.jpg": "wrong"}
+    app.mark_guesses(["named/mug/after_bow_1.jpg"], "right")                                   # accepting moves the picture: the verdict follows the file name
+    assert G.read_guess_verdicts() == {"after_bow_1.jpg": "right"}
+    app.mark_guesses([rel], None)
+    assert G.read_guess_verdicts() == {}
+    with pytest.raises(ValueError):
+        app.mark_guesses(["../../etc/passwd.jpg"], "wrong")
+
+
 def test_counts_give_the_true_totals_for_the_tab_labels(tmp_path):
     app = G.App(G.Remote("pi", runner=FakePi()))
     c = app.counts()
