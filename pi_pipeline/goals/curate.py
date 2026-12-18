@@ -160,7 +160,8 @@ def check_lessons(journal, store, goals: dict, dry: bool, now: float | None = No
 def rotate_turn_log(dry: bool, now: float | None = None) -> int:
     """Old lines of the turn log and the decision log go to the trash files."""
     return (_rotate_log("G2_TURN_LOG", "~/.local/share/g2/turn_log.jsonl", "turn_log.jsonl", dry, now)
-            + _rotate_log("G2_DECISION_LOG", "~/.local/share/g2/decision_log.jsonl", "decision_log.jsonl", dry, now))
+            + _rotate_log("G2_DECISION_LOG", "~/.local/share/g2/decision_log.jsonl", "decision_log.jsonl", dry, now)
+            + _rotate_log("G2_DECISIONS_LOG", "~/.local/share/g2/decisions.jsonl", "decisions.jsonl", dry, now))
 
 
 def _rotate_log(env: str, default: str, trash_name: str, dry: bool, now: float | None = None) -> int:

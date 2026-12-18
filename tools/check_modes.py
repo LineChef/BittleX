@@ -170,6 +170,8 @@ def violations() -> list[dict]:
                 add("R29", n, "a second recovery ladder: recovery.hit_plan(...) is the one answer to a wall hit or a stuck verdict (back-up and turn sizes) in every mode", True)
             if rel not in ("behavior/nav_switches.py", "tests/conftest.py") and re.search(r"(environ|getenv).*G2_NAV_(ALL|WATCHDOG|LADDER|SNAG_ACT|KEEP_HEADING|BLIND_CAP|SAG_CAP|WALL_FOLLOW|DOORWAY|DESTINATION)\b", line) and not line.lstrip().startswith("#"):
                 add("R30", n, "a second reader of the navigation switches: call nav_switches.on(NAME) (G2_NAV_ALL=1 turns them all on)", True)
+            if rel not in ("decisions.py", "behavior/ball_chase.py", "goals/curate.py", "tests/conftest.py") and re.search(r"(environ|getenv).*G2_DECISIONS_LOG|decisions\.jsonl", line) and not line.lstrip().startswith("#"):
+                add("R32", n, "a second decision log: call decisions.log(mode, kind, why, ...) (pi_pipeline/decisions.py), the one file of what G2 chose and why", True)
             if rel in ("behavior/driver.py", "behavior/ball_chase.py") and re.search(r"prev_nearest_in", line) and not line.lstrip().startswith("#"):
                 add("R31", n, "a second stuck-at-a-wall rule: call gait/progress_watch.looks_static(w)", True)
             if rel != "pose2paw_switch.py" and "G2_POSE2PAW" in line and re.search(r"environ|getenv", line) and not line.lstrip().startswith("#"):

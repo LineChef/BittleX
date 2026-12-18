@@ -2289,6 +2289,9 @@ def log_decision(step: int, act, ball, wall, planner, t: float) -> None:
                          "back_s": round(planner.back_s, 1), "nudges": planner.nudges, "align_turns": planner.align_turns,
                          "punts_in_range": planner.punts_in_range, "last_side": planner.last_side, "seen_ball": planner.seen_ball, "search_order": SEARCH_ORDER},
                "passed_over": list(planner.considered)}
+        from .. import decisions
+        decisions.log("ball_chase", act.kind, act.why, chose={"deg": row["degrees"], "s": row["seconds"]},
+                      inputs={"ball": row["ball"], "wall_in": row["wall_in"], "lost": planner.lost, "search_i": planner.search_i, "step": step})      # the one decision log (pi_pipeline/decisions.py)
         if _log_full(path):
             return
         with open(path, "a") as f:

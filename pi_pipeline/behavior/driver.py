@@ -36,6 +36,7 @@ from ..personality.mood import IdleBias, Mood, MoodConfig, MoodModel
 from ..personality.traits import BehaviorParams
 from ..vision.feed import Frame
 from ..gait import progress_watch
+from .. import decisions
 from . import destination, leg_plan, nav_switches, recovery, wall_follow, wall_rules
 from .doorway import DoorwayApproach, TURN_S as DOORWAY_TURN_S
 from .wall_follow import WallFollow
@@ -818,6 +819,7 @@ class BehaviorDriver:
     _doorway: DoorwayApproach | None = None
     _leg_log: "leg_plan.LegLog | None" = None
     _follow_logged_t: float = -1.0
+    _dec_wall = None
 
     def note_doorway(self, bearing: float | None) -> None:
         """A navigation look found a doorway (behavior/nav_look.py, `on_doorway`, only with `G2_NAV_DOORWAY` or a destination set): the next explore tick may drive at it (behavior/doorway.py). Called from the look thread."""
@@ -1080,6 +1082,7 @@ class BehaviorDriver:
         i = i or DriverInputs()
         now = self._clock() if i.now is None else i.now
         effects: list = []
+        self._dec_wall = i.wall
 
         # 0. EMERGENCY STOP -- latching, outranks everything. While halted the
         #    driver computes nothing else: just stop + hold until `release`.
@@ -1295,6 +1298,20 @@ class BehaviorDriver:
                             reason=f"idle: {self.idle.last_reason}")
 
     # --- wrap-up: prepend DIAG transitions, stamp reason -----------------
+    def _decision_inputs(self, reason: str) -> dict:
+        """What he saw and which switches were on when this tick decided (for `decisions.log_effects`). Never raises."""
+        try:
+            w = self._dec_wall
+            out: dict = {"tick": reason[:120]}
+            if w is not None:
+                out["wall"] = {"state": w.state, "in": w.nearest_in, "groups": w.pattern, "parallel": w.parallel, "angled": w.angled, "age_s": round(self._clock() - w.t, 1) if getattr(w, "t", None) else None}
+            on = [n for n in nav_switches.NAMES if nav_switches.on(n)]
+            if on:
+                out["nav"] = on
+            return out
+        except Exception:  # noqa: BLE001
+            return {}
+
     def _finish(self, mode: Mode, effects: list, now: float, *, reason: str) -> DriverTick:
         self._last_reason = reason
         diags: list = []
@@ -1321,6 +1338,7 @@ class BehaviorDriver:
                                 ("sleep", f"{self._prev_sleep.value}->{self.sleep.state.value}"),
                                 self.sleep.last_reason))
             self._prev_sleep = self.sleep.state
+        decisions.log_effects("explore" if mode in (Mode.EXPLORE, Mode.APPROACH) else mode.value, diags + effects, self._decision_inputs(reason))      # the one decision log (pi_pipeline/decisions.py)
         return DriverTick(mode=mode, posture=self.idle.posture,
                           enroll_state=self.enroll.state,
                           effects=diags + effects, reason=reason,
