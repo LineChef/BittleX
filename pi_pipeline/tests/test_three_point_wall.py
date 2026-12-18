@@ -109,3 +109,27 @@ def test_the_chase_answers_a_wall_with_the_3_point_turn_and_its_back_half_ends_o
     bc.SerialRobot.three_point_turn(R(), 45.0, bc.THREE_POINT_BACK_S, 2.0)
     assert calls[0] == ("kbkL", round(wall_rules.THREE_POINT_BACK_MAX_S / 1.5, 2), wall_rules.THREE_POINT_BACK_DEG)
     assert calls[1] == ("kwkR", 2.0, None)
+
+
+def test_the_forward_arc_makes_up_what_the_back_half_missed_capped():
+    f = wall_rules.three_point_forward_rad
+    assert f(math.radians(50), None) == math.radians(50)                       # no gyro: as asked
+    assert abs(f(math.radians(50), 90.0) - math.radians(50)) < 1e-9            # a full back half: unchanged
+    assert abs(f(math.radians(50), 60.0) - math.radians(80)) < 1e-9
+    assert f(math.radians(80), 0.0) == wall_rules.THREE_POINT_FWD_MAX_RAD      # capped near 150 degrees
+    assert f(-math.radians(80), 0.0) == -wall_rules.THREE_POINT_FWD_MAX_RAD    # the sign follows the ask
+
+
+def test_a_back_up_that_does_not_turn_stops_at_the_bail_time_and_the_forward_arc_grows(monkeypatch):
+    monkeypatch.setattr(wall_rules, "THREE_POINT_STOP_S", 0.05)
+    monkeypatch.setattr(wall_rules, "THREE_POINT_BAIL_S", 0.3)
+    monkeypatch.setattr(wall_rules, "THREE_POINT_BACK_MAX_S", 8.0)
+    lk = FakeLink()
+    w = WalkerSink(lk, turn_threshold=0.15)
+    w.yaw_fn = lambda: 0.0                                                     # the heading never changes
+    t0 = time.time()
+    w.three_point(math.radians(45))
+    while "kwkR" not in lk.sent and time.time() - t0 < 3.0:
+        time.sleep(0.02)
+    assert "kwkR" in lk.sent and time.time() - t0 < 3.0                        # far under the 8 s cap
+    assert w.last_back_turn_deg is not None and w.last_back_turn_deg < 15.0

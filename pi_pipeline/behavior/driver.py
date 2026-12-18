@@ -815,7 +815,7 @@ class BehaviorDriver:
             self._roam_began_at = now
         # A wall turn-away that has just finished is also a place to stop for a picture (2026-10-18: in a tight space a leg never ends cleanly, the wall reflex fires every few seconds,
         # and a 3-minute roam took no survey picture). The usual cooldown and gate apply; `G2_SURVEY_AFTER_WALL=0` turns it off.
-        after_wall = (self._last_wall_reaction > -1e8 and self._wall_turn_until <= now < self._wall_turn_until + 6.0 and os.environ.get("G2_SURVEY_AFTER_WALL", "1") != "0")
+        after_wall = (self._last_wall_reaction > -1e8 and self._wall_turn_until <= now < self._wall_turn_until + 1.5 and os.environ.get("G2_SURVEY_AFTER_WALL", "1") != "0")
         if self.survey is not None and self._vision and not self.explorer.listening(now):
             shot = self._survey_shot(now, good_moment=after_wall)
             if shot:

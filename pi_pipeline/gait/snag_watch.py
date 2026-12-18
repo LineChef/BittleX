@@ -20,6 +20,7 @@ What it writes, one JSON line each, to `~/.local/share/g2/snag_log.jsonl` (`G2_S
 from __future__ import annotations
 
 import json
+import logging
 import math
 import os
 import statistics
@@ -27,6 +28,8 @@ import sys
 import time
 from collections import deque
 from pathlib import Path
+
+log = logging.getLogger("g2.snag")
 
 SEGMENT_MIN_S = 1.0          # a move shorter than this is not summarised
 SETTLE_S = 1.0               # the first second of a move is left out of its signals (the start rocks him)
@@ -258,6 +261,8 @@ class SnagWatch:
                 continue
             seg["fired"].add(sig)
             self.events += 1
+            log.info("snag watch: %s %s (line %s) on %s, %.1f s into the move%s", sig, val, line if sig == "walk_jitter_deg" else CANDIDATES[sig], seg["cmd"], now - seg["t0"],
+                     f", run {seg['run'].get('run')}" if seg.get("run") else "")       # one journal line per trigger (owner, 2026-12-18), so the triggers can be counted from the journal too
             self._write({"type": "event", "time": time.strftime("%Y-%m-%d %H:%M:%S", time.localtime(self._wall())), "signal": sig, "value": val, "line": line if sig == "walk_jitter_deg" else CANDIDATES[sig],
                          "cmd": seg["cmd"], "kind": seg["kind"], "into_move_s": round(now - seg["t0"], 1), "signals": s, "frames": self._frames(now - EVENT_FRAMES_S, now),
                          **({"after_hold_s": round(now - self._last_hold, 1)} if self._last_hold is not None and now - self._last_hold <= HOLD_MARK_S else {})}, run=seg.get("run"))

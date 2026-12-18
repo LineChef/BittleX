@@ -1,7 +1,7 @@
 #!/usr/bin/env bash
 # Supervised exploration test on G2's Pi. g2-voice is stopped while it runs and is ALWAYS started again when it ends (systemd ExecStopPost),
 # however it ends: a stop, a crash, a timeout or a reboot-free kill. Needs G2_PI (user@host) in the environment, like the other tools.
-#   g2_explore.sh start [ROAM_S, default 300; 0 = no cap] | stationary [ROAM_S] | arm | disarm | halt | release | stop | status | logs | heard | report [html]
+#   g2_explore.sh [start] [ROAM_S, default 300; 0 = no cap] (no argument = start; owner 2026-12-18) | stationary [ROAM_S] | arm | disarm | halt | release | stop | status | logs | heard | report [html]
 #   `start` / `stationary` ask for the floor first when its label is unknown or over an hour old (see floor_gate below); `report` shows the last roam's report.
 #   `start` roams at once (Tier 1 is the default, user 2026-10-07); `stationary` is the opt-in stay-put mode (Tier 0) until `arm`.
 set -euo pipefail
@@ -31,10 +31,10 @@ floor_gate() {
   return 3
 }
 
-case "${1:-status}" in
+case "${1:-start}" in
   start|stationary)
     floor_gate || exit $?
-    EXTRA=""; [ "$1" = stationary ] && EXTRA=" --stationary"
+    EXTRA=""; [ "${1:-start}" = stationary ] && EXTRA=" --stationary"
     ssh "$G2_PI" "rm -f ~/.g2_explore_cmd; sudo systemd-run --unit=$UNIT --collect --uid=\$(id -un) \
       -p WorkingDirectory=\$HOME/bittleX -p KillSignal=SIGTERM -p TimeoutStopSec=15 \
       -p ExecStartPre='+/bin/systemctl stop g2-voice' \

@@ -160,6 +160,40 @@ class StandGuard:
         self.holds = 0
         self.hold_refusals: dict = {}               # why a due stand hold was not sent -> how many times (logged at info every 30 s: the holds sent only show as a count, so a hold that never runs must say why)
         self._hold_refusal_logged = -1e9
+        self._kb = None                             # the open `kbalance` settle watch (see _watch_kbalance)
+
+    KB_WATCH_S = 3.0                     # how long the tilt is recorded after each `kbalance` (owner 2026-12-18: three falls came about 2 s after one)
+    KB_BEFORE_S = 1.0                    # and how much of the tilt just before it is kept with it
+
+    def _watch_kbalance(self, now: float) -> None:
+        """One line in motion_events.jsonl (`kbalance_settle`) for every `kbalance` the link sends, in every mode (the guard runs in all of them): the tilt trace from 1 s before to 3 s after,
+        the peak tilt and what ended the watch (the next move or the 3 s). Run 7 (12-17) and run 8 (12-18, twice) each fell about 2 s after a `kbalance` out of a walk or a survey stop; this
+        shows how the `kbalance` that did NOT fall settled, to compare. Observation only: sends nothing. Never raises."""
+        try:
+            t = self._link_cmd_t()
+            cmd = (getattr(self._link, "last_motion_command", None) or "").strip()
+            kb = self._kb
+            if kb is not None:
+                if t != kb["cmd_t"]:
+                    self._close_kb(now, cmd or "other")
+                elif now - kb["t0"] >= self.KB_WATCH_S:
+                    self._close_kb(now, "time")
+            if self._kb is None and t is not None and cmd == "kbalance" and (kb is None or t != kb["cmd_t"]):
+                self._kb = {"cmd_t": t, "t0": now, "wall": time.time()}
+        except Exception:  # noqa: BLE001
+            self._kb = None
+
+    def _close_kb(self, now: float, ended_by: str) -> None:
+        kb, self._kb = self._kb, None
+        try:
+            from ..link import motion_events
+            rows = [x for x in self._hist if kb["t0"] - self.KB_BEFORE_S <= x[0] <= now]
+            if not rows:
+                return
+            motion_events.write("kbalance_settle", at=time.strftime("%H:%M:%S", time.localtime(kb["wall"])), watched_s=round(now - kb["t0"], 1), ended_by=ended_by,
+                                peak_tilt_deg=round(max(max(abs(r), abs(p)) for _t, r, p in rows), 1), trace=sag_log.thin(rows, kb["t0"]))
+        except Exception:  # noqa: BLE001
+            log.debug("kbalance settle log failed", exc_info=True)
 
     OFF_RESEND_S = 30.0
     FIRST_FRAME_RESEND_S = 3.0           # before the first frame: send `gP` again this often (the deaf-board verdict is at 20 s)
@@ -508,6 +542,7 @@ class StandGuard:
                 self._track_episode(now, math.degrees(r[0]), math.degrees(r[1]))
                 if self._rec is not None:
                     self._rec.feed(now, line)
+        self._watch_kbalance(now)
         if self._on_fall is not None:
             for line in lines:                        # a fall at any time, walking or not (the walk loops have their own detector); before the busy / quiet checks
                 r = parse_imu_line(line)

@@ -556,3 +556,49 @@ def test_a_guard_that_never_saw_note_activity_still_logs_the_idle_stand_after_a_
     g.tick()
     rows = _read_jsonl(sag_log.episode_path())
     assert [r["started_by"] for r in rows] == ["kbalance", "kpickF"] and all(r["idle_s"] >= 9.5 for r in rows)
+
+
+# ---- the kbalance settle log (owner 2026-12-18)
+
+def _kb_events(path):
+    import json
+    return [e for e in (json.loads(x) for x in path.read_text().splitlines()) if e["event"] == "kbalance_settle"] if path.exists() else []
+
+
+def _kb_guard(monkeypatch, tmp_path):
+    p = tmp_path / "motion_events.jsonl"
+    monkeypatch.setenv("G2_MOTION_EVENTS", str(p))
+    link, clock = FakeLink(), Clock()
+    link.last_motion_command, link._last_motion_t = "kwkF", 1.0
+    g = StandGuard(link, clock=clock, sleep=lambda s: None, balance_off_idle=False)
+    return g, link, clock, p
+
+
+def test_a_kbalance_writes_one_settle_line_with_the_tilt_trace_and_peak(monkeypatch, tmp_path):
+    g, link, clock, p = _kb_guard(monkeypatch, tmp_path)
+    for i in range(10):                                         # walking: no kbalance yet
+        clock.t += 0.2; link.queue = [imu_line(2, 1)]; g.tick()
+    link.last_motion_command, link._last_motion_t = "kbalance", 2.0
+    for i in range(20):                                         # 4 s after it: one line when 3 s are over
+        clock.t += 0.2; link.queue = [imu_line(3, 25 if i == 8 else 4)]; g.tick()
+    ev = _kb_events(p)
+    assert len(ev) == 1 and ev[0]["ended_by"] == "time" and ev[0]["peak_tilt_deg"] == 25.0
+    assert ev[0]["trace"] and ev[0]["trace"][0][0] < 0 < ev[0]["trace"][-1][0]      # from before it to after it
+
+
+def test_the_next_move_ends_the_settle_watch_early_and_says_which(monkeypatch, tmp_path):
+    g, link, clock, p = _kb_guard(monkeypatch, tmp_path)
+    link.last_motion_command, link._last_motion_t = "kbalance", 2.0
+    for i in range(5):
+        clock.t += 0.2; link.queue = [imu_line(1, 1)]; g.tick()
+    link.last_motion_command, link._last_motion_t = "kwkF", 3.0
+    clock.t += 0.2; link.queue = [imu_line(1, 1)]; g.tick()
+    ev = _kb_events(p)
+    assert len(ev) == 1 and ev[0]["ended_by"] == "kwkF" and ev[0]["watched_s"] < 3.0
+
+
+def test_no_kbalance_no_settle_line(monkeypatch, tmp_path):
+    g, link, clock, p = _kb_guard(monkeypatch, tmp_path)
+    for i in range(30):
+        clock.t += 0.2; link.queue = [imu_line(1, 1)]; g.tick()
+    assert _kb_events(p) == []

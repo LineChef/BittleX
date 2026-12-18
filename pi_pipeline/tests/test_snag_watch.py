@@ -241,3 +241,17 @@ def test_no_hold_no_marks(tmp_path):
     rows = _rows(tmp_path)
     assert "holds_s" not in next(r for r in rows if r["type"] == "segment")
     assert all("after_hold_s" not in r for r in rows if r["type"] == "event")
+
+
+def test_every_trigger_writes_one_journal_line(tmp_path, caplog):
+    import logging
+    c = Clock()
+    w = _watch(tmp_path, c)
+    with caplog.at_level(logging.INFO, logger="g2.snag"):
+        for k in range(60):
+            c.t += 0.2
+            snag = k > 25
+            w.frame(1.0, 2.0 + (12.0 if snag else 0.0), 10.0 + ((k % 2) * 14.0 if snag else 0.0), (0.0, 0.0, 9.8), "kwkF")
+        w.frame(0.0, 0.0, 0.0, None, "d")
+    lines = [r.getMessage() for r in caplog.records if r.getMessage().startswith("snag watch:")]
+    assert len(lines) == w.events == 3 and any("walk_jitter_deg" in x for x in lines)

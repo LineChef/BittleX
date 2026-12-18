@@ -39,6 +39,21 @@ LOG_PATH = "~/.local/share/g2/wall_turns.jsonl"
 THREE_POINT_BACK_DEG = 90.0
 THREE_POINT_BACK_MAX_S = 8.0
 THREE_POINT_BACK_TIMED_S = 4.0
+# Dec 18: 19 of 21 back halves ran the full 8 s cap and most turned under 20 degrees (kbkL worst), so he backed straight up for 8 s and still faced the wall. A back gait that has not turned
+# THREE_POINT_BAIL_DEG by THREE_POINT_BAIL_S stops there, and the forward half adds what the back half missed of THREE_POINT_BACK_DEG (the whole forward arc capped at THREE_POINT_FWD_MAX_RAD).
+THREE_POINT_BAIL_S = 3.0
+THREE_POINT_BAIL_DEG = 15.0
+THREE_POINT_FWD_MAX_RAD = 2.6
+
+
+def three_point_forward_rad(rad: float, achieved_deg) -> float:
+    """The forward arc of a 3-point turn: `rad`, plus the part of THREE_POINT_BACK_DEG the back half did not turn (same sign), at most THREE_POINT_FWD_MAX_RAD. No gyro reading: `rad` as asked."""
+    import math
+    if achieved_deg is None:
+        return float(rad)
+    miss = math.radians(max(0.0, THREE_POINT_BACK_DEG - float(achieved_deg)))
+    mag = min(abs(float(rad)) + miss, max(THREE_POINT_FWD_MAX_RAD, abs(float(rad))))
+    return math.copysign(mag, float(rad))
 THREE_POINT_STOP_TOKEN = "kbalance"   # the walker's 3-point turn first stops the running gait into the stand ...
 THREE_POINT_STOP_S = 1.0              # ... and waits this long before the turning back-up (run 5, Dec 17: the back gait sent into a running turn, while the board ran its own `up`, tipped him over)
 

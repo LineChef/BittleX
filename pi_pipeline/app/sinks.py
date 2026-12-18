@@ -237,13 +237,15 @@ class WalkerSink:
                     d = dd
                     if acc + d >= align_stop_at(wall_rules.THREE_POINT_BACK_DEG):
                         break
+                    if run_s >= wall_rules.THREE_POINT_BAIL_S and acc + d < wall_rules.THREE_POINT_BAIL_DEG:
+                        break                           # the back gait is not turning him: stop backing up (Dec 18), the forward half makes up the rest
                 self.last_back_turn_deg = None if y0 is None else round(acc + d, 1)
                 if self._turn_until != until or self._fell():
                     self._turn_until = 0.0 if self._turn_until == until else self._turn_until
                     return                              # cancelled (a hold, a fall, a newer urgent turn)
                 log.info("3-point turn: the back half turned %s deg in %.1f s", self.last_back_turn_deg, self._clock() - start)
                 self._turn_until = 0.0                  # the forward half is an ordinary urgent turn (it ends on the gyro)
-                self.turn(float(rad), urgent=True)
+                self.turn(wall_rules.three_point_forward_rad(float(rad), self.last_back_turn_deg), urgent=True)
             except Exception:  # noqa: BLE001
                 log.debug("3-point turn failed", exc_info=True)
                 self._turn_until = 0.0
