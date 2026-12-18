@@ -25,6 +25,10 @@ WALK_SIGNALS = ("accel_quiet_ratio", "walk_jitter_deg", "jitter_deg")
 TURN_SIGNALS = ("turn_stall_deg",)
 SNAG_LINE_SIGNALS = ("walk_jitter_deg",)          # the claw snag line (owner, 2026-12-18): a different, smaller recovery
 
+# The claw-snag ACT needs a higher jitter than the snag watch's log line (2.0 on `kwkF`): roam 1 on hardwood (owner, 2026-12-18) logged 3.0 to 4.4 on ordinary walking and the act backed him up nine
+# times with a clear path ahead (the owner saw false back-ups). The line itself stays as it is, so the log keeps measuring; below this value a persisted claw-snag trigger is logged and not acted on.
+SNAG_ACT_MIN_JITTER_DEG = 4.5
+
 # The wall-look rule of "stuck at a wall" (the driver's own, moved here so every mode shares it): two looks in a row this close and not moving.
 STUCK_NEAREST_IN = 16.0
 STUCK_DELTA_IN = 2.0
@@ -111,12 +115,15 @@ class ProgressWatch:
         except Exception:  # noqa: BLE001
             log.debug("progress frame failed", exc_info=True)
 
-    def on_snag(self, sig: str, cmd: str, outcome: str, after_s: float) -> None:
+    def on_snag(self, sig: str, cmd: str, outcome: str, after_s: float, value: float | None = None) -> None:
         """The snag watch's outcome label for one trigger: `persisted` over a walk or turn command latches a verdict. Called from the IMU reader thread."""
         try:
             if outcome != "persisted":
                 return
             kind = snag_watch.kind_of(cmd or "")
+            if sig in SNAG_LINE_SIGNALS and value is not None and abs(value) < SNAG_ACT_MIN_JITTER_DEG:
+                log.info("progress watch: claw snag line crossed (%s %.1f) but under the act line %.1f: logged only", sig, value, SNAG_ACT_MIN_JITTER_DEG)
+                return
             if sig in WALK_SIGNALS and kind in ("walk", "joints"):
                 reason = "claw snag" if sig in SNAG_LINE_SIGNALS else "stuck walking"
             elif sig in TURN_SIGNALS and kind == "turn":

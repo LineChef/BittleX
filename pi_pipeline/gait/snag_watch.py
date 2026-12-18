@@ -153,7 +153,7 @@ class SnagWatch:
         self.segments = self.events = self.flags = 0
         self._last_hold: float | None = None
         self._outcomes: list[dict] = []          # triggers waiting for their outcome
-        self.on_outcome = None                   # optional callback(sig, cmd, outcome, after_s): the progress watch (gait/progress_watch.py) listens here
+        self.on_outcome = None                   # optional callback(sig, cmd, outcome, after_s, value): the progress watch (gait/progress_watch.py) listens here
 
     # --- the log ---
     def _write(self, row: dict, run=_CURRENT) -> None:
@@ -307,7 +307,7 @@ class SnagWatch:
         log.info("snag watch: %s on %s -> %s after %.1f s%s", o["sig"], o["cmd"], outcome, after_s, f" (next: {next_cmd})" if next_cmd else "")
         if self.on_outcome is not None:
             try:
-                self.on_outcome(o["sig"], o["cmd"], outcome, after_s)
+                self.on_outcome(o["sig"], o["cmd"], outcome, after_s, o["val"])
             except Exception:  # noqa: BLE001
                 log.debug("snag outcome listener failed", exc_info=True)
 

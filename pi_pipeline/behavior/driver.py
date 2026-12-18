@@ -773,7 +773,7 @@ class BehaviorDriver:
             side = self._steer_side               # he was just turning away toward this side: keep it, so the turn-around does not undo the turn-away
         plan = recovery.hit_plan(force or ("contact" if contact and not seen else "wall"), side, now, state=self._wall_state)      # the shared recovery ladder (behavior/recovery.py; default off: the HIT sizes)
         rad, back_s = plan.turn_rad, plan.back_s
-        self._wall_state.log_reaction("hit", abs(math.degrees(rad)), near, side, why=("contact" if contact and not seen else "repeat" if force else "seen"), now=now)
+        self._wall_state.log_reaction("hit", abs(math.degrees(rad)), near, side, why=("contact" if contact and not seen else ("repeat" if str(force).startswith("wall turned away") else "progress" if force else "seen")), now=now)
         why = (f"{force}: oof, back up, turn {side}" if force and not contact and not seen else
                f"hit something (IMU: pushing without moving, {state}): oof, back up, turn {side}" if contact and not seen else
                f"{'stuck at a wall' if stuck and state != 'blocked' else 'hit a wall'} ({near if near is not None else 0:g} in, {state}): oof, back up, turn {side}")

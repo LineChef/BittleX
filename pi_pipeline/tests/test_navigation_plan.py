@@ -78,6 +78,14 @@ def test_persisted_walk_signal_latches_a_verdict_only_with_the_switch(monkeypatc
     assert pw.take() is None
 
 
+def test_a_claw_snag_under_the_act_line_is_logged_not_acted_on():
+    pw = progress_watch.ProgressWatch(clock=lambda: 10.0)
+    pw.on_snag("walk_jitter_deg", "kwkF", "persisted", 4.0, 3.4)
+    assert pw.peek() is None
+    pw.on_snag("walk_jitter_deg", "kwkF", "persisted", 4.0, progress_watch.SNAG_ACT_MIN_JITTER_DEG + 0.1)
+    assert pw.peek().reason == "claw snag"
+
+
 def test_verdict_reasons_and_expiry():
     now = [10.0]
     pw = progress_watch.ProgressWatch(clock=lambda: now[0])
