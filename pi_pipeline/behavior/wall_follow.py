@@ -12,7 +12,7 @@ FOLLOW_MAX_S = 12.0
 OPENING_LOOKS = 2
 OPENING_DEG = 60.0
 ALIGN_DEG = 45.0              # a wall at an angle (3 groups, centre included): turn this far toward the open side, so he ends up along it instead of facing it
-ALIGN_MIN_IN = 12.0           # nearer than this the wall reflex (turn away / hit) keeps the job
+ALIGN_MIN_IN = 8.0            # the camera's closest reading (8 in, a floor): roam 3 saw all 4 angled walls at exactly 8 in, so 12 never aligned; a blocked wall still goes to the wall reflex
 
 
 class WallFollow:

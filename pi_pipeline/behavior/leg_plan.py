@@ -16,6 +16,7 @@ from . import nav_switches
 log = logging.getLogger("g2.leglan")
 
 CLEAR_IN = 24.0              # the driver's CLEAR_PATH_IN: nothing this close ahead
+KEEP_CLEAR_IN = 30.0          # a new-leg turn is dropped only when nothing is within this far ahead (roam 3 dropped turns with a wall at 24 in)
 LOOK_FRESH_S = 8.0           # the look that says "clear" must be this fresh (the wall look's own stale limit)
 BLIND_LOOK_AGE_S = 16.0      # the slow look cadence (10 s) plus the 6 s the camera is given
 BLIND_LEG_S = 4.0
@@ -39,7 +40,7 @@ def keep_heading(reason: str, turn: float, w, now: float) -> bool:
         return False
     if abs(turn) <= 1e-3:
         return False
-    return clear_ahead(w, now)
+    return clear_ahead(w, now) and (w.nearest_in is None or w.nearest_in > KEEP_CLEAR_IN)
 
 
 def leg_cap_s(w, now: float) -> float | None:

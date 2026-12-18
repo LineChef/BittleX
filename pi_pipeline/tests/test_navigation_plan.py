@@ -294,4 +294,16 @@ def test_wall_follow_aligns_along_an_angled_wall_and_not_when_too_near(monkeypat
     got = WallFollow().update(w, 1.0)
     assert got[0] == "align" and math.isclose(got[1], -math.radians(ALIGN_DEG))          # the wall is on the right: turn left, along it
     near = WallReading(2.0, "near", 8.0, "left", True, 3, 2, angled="right", pattern="..NNN")
-    assert WallFollow().update(near, 2.0) is None
+    assert WallFollow().update(near, 2.0)[0] == "align"              # the camera's closest reading (8 in) still aligns: roam 3 saw every angled wall there
+    blocked = WallReading(3.0, "blocked", 8.0, "left", True, 3, 2, angled="right", pattern="..NNN")
+    assert WallFollow().update(blocked, 3.0) is None
+
+
+def test_keep_heading_does_not_drop_a_turn_with_a_wall_at_24_in(monkeypatch):
+    from pi_pipeline.behavior import leg_plan
+    from pi_pipeline.vision.wall_distance import WallReading
+    monkeypatch.setenv("G2_NAV_KEEP_HEADING", "1")
+    near = WallReading(10.0, "far", 24.0, "left", True)
+    far = WallReading(10.0, "clear", None, None, False)
+    assert not leg_plan.keep_heading("new leg", 0.5, near, 10.5)
+    assert leg_plan.keep_heading("new leg", 0.5, far, 10.5)

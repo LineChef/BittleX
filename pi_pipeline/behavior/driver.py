@@ -27,6 +27,7 @@ from __future__ import annotations
 import logging
 import math
 import os
+import re
 
 import time
 from dataclasses import dataclass, field
@@ -784,7 +785,7 @@ class BehaviorDriver:
             side_from = "steer"
         plan = recovery.hit_plan(force or ("contact" if contact and not seen else "wall"), side, now, state=self._wall_state)      # the shared recovery ladder (behavior/recovery.py; default off: the HIT sizes)
         rad, back_s = plan.turn_rad, plan.back_s
-        self._wall_state.log_reaction("hit", abs(math.degrees(rad)), near, side, why=("contact" if contact and not seen else ("repeat" if str(force).startswith("wall turned away") else "progress" if force else "seen")), now=now, rung=plan.rung, side_from=side_from, turn_signed_deg=round(math.degrees(rad)), back_s=round(back_s, 1))
+        self._wall_state.log_reaction("hit", abs(math.degrees(rad)), near, side, why=("contact" if contact and not seen else ("repeat" if str(force).startswith("wall turned away") else "progress" if force else "seen")), now=now, rung=plan.rung if plan.rung is not None else (plan.why or "default"), side_from=side_from, turn_signed_deg=round(math.degrees(rad)), back_s=round(back_s, 1))
         why = (f"{force}: oof, back up, turn {side}" if force and not contact and not seen else
                f"hit something (IMU: pushing without moving, {state}): oof, back up, turn {side}" if contact and not seen else
                f"{'stuck at a wall' if stuck and state != 'blocked' else 'hit a wall'} ({near if near is not None else 0:g} in, {state}): oof, back up, turn {side}")
@@ -971,8 +972,8 @@ class BehaviorDriver:
             logging.getLogger("g2.leglan").info("heading kept: a %.0f deg turn dropped (%s), look %.1f s old, nearest %s in", math.degrees(d.turn), d.reason, now - w.t, w.nearest_in)
             decisions.log("explore", "heading_kept", f"a {math.degrees(d.turn):.0f} deg new-leg turn dropped: clear ahead", inputs={"look_age_s": round(now - w.t, 1), "nearest_in": w.nearest_in})
             d = ExploreDecision(ExploreAction.TURN, turn=0.0, reason=d.reason + " (heading kept: clear ahead)")         # no random turn on a clear path (behavior/leg_plan.py)
-        elif d.action is ExploreAction.TURN and nav_switches.on("KEEP_HEADING") and d.reason.startswith("new leg"):
-            logging.getLogger("g2.leglan").info("heading not kept: a %.0f deg turn stays (%s), %s", math.degrees(d.turn), d.reason,
+        elif d.action is ExploreAction.TURN and abs(d.turn) > 1e-3 and nav_switches.on("KEEP_HEADING") and d.reason.startswith("new leg"):
+            logging.getLogger("g2.leglan").info("heading not kept: a %.0f deg turn stays (%s), %s", math.degrees(d.turn), re.sub(r" \(\d+/\d+\)", "", d.reason),
                                                 "no wall look" if w is None else f"look {now - w.t:.1f} s old, nearest {w.nearest_in} in, {w.state}")
         if (d.action is ExploreAction.TURN and w is not None and w.turn in ("left", "right") and w.nearest_in is not None and w.nearest_in <= 60.0
                 and now - w.t <= self.WALL_STALE_S and os.environ.get("G2_LEG_TURN_OPEN", "1") != "0"):
