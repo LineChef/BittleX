@@ -92,6 +92,7 @@ def test_a_commit_mismatch_falls_back_and_starts_the_cooldown(mac, monkeypatch):
     monkeypatch.setattr(mac_embedder, "git_head", lambda: "zzz999")
     monkeypatch.setattr(m.speech, "commit", "abc123")
     monkeypatch.setattr(mac_embedder, "same_code", lambda ours, theirs, subtree="x": False)
+    sys.modules["mac_embed_service"]._guard_cache.clear()                    # the service keeps its guard answer for a few seconds
     with pytest.raises(ms.MacSpeechDown):
         m.synth("hi")
     assert not m.available()

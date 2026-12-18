@@ -107,6 +107,32 @@ def get_embedder(key: str):
         return e
 
 
+GUARD_TTL_S = 5.0
+_guard_cache: dict = {}
+_guard_lock = threading.Lock()
+
+
+def guard_reply(theirs: str, subtree: str = "pi_pipeline/vision", now: float | None = None):
+    """None when the Mac may answer a caller on commit `theirs`, else (409, message bytes). The git checks cost about 200 ms (three git runs), most of an embed's round trip, so the answer
+    is kept for GUARD_TTL_S per (commit, subtree): an edit or a new commit is seen within that time."""
+    t = time.monotonic() if now is None else now
+    key = (theirs, subtree)
+    with _guard_lock:
+        hit = _guard_cache.get(key)
+        if hit and t - hit[0] < GUARD_TTL_S:
+            return hit[1]
+    ours = mac_embedder.git_head()
+    if not mac_embedder.same_code(ours, theirs, subtree):
+        res = (409, f"commit mismatch: mac {ours[:8]} caller {theirs[:8]}".encode())
+    elif mac_embedder.vision_dirty(subtree=subtree):
+        res = (409, f"uncommitted changes in {subtree} on the Mac".encode())
+    else:
+        res = None
+    with _guard_lock:
+        _guard_cache[key] = (t, res)
+    return res
+
+
 class Handler(BaseHTTPRequestHandler):
     server_version = "g2-mac-embed"
 
@@ -132,11 +158,9 @@ class Handler(BaseHTTPRequestHandler):
         body = self.rfile.read(n) if n else b""
         what = u.path[len("/stt/"):]
         if what == "open":
-            ours, theirs = mac_embedder.git_head(), (q.get("commit") or [""])[0]
-            if not mac_embedder.same_code(ours, theirs, "pi_pipeline/voice"):
-                return self._reply(409, f"commit mismatch: mac {ours[:8]} caller {theirs[:8]}".encode())
-            if mac_embedder.vision_dirty(subtree="pi_pipeline/voice"):
-                return self._reply(409, b"uncommitted changes in pi_pipeline/voice on the Mac")
+            bad = guard_reply((q.get("commit") or [""])[0], "pi_pipeline/voice")
+            if bad:
+                return self._reply(*bad)
             if not os.path.exists(VOSK_MODEL):
                 return self._reply(404, b"no speech model")
             try:
@@ -171,11 +195,9 @@ class Handler(BaseHTTPRequestHandler):
         if n <= 0 or n > 4000:
             return self._reply(400, b"bad size")
         text = self.rfile.read(n).decode("utf-8", "replace")
-        ours, theirs = mac_embedder.git_head(), (q.get("commit") or [""])[0]
-        if not mac_embedder.same_code(ours, theirs, "pi_pipeline/voice"):
-            return self._reply(409, f"commit mismatch: mac {ours[:8]} caller {theirs[:8]}".encode())
-        if mac_embedder.vision_dirty(subtree="pi_pipeline/voice"):
-            return self._reply(409, b"uncommitted changes in pi_pipeline/voice on the Mac")
+        bad = guard_reply((q.get("commit") or [""])[0], "pi_pipeline/voice")
+        if bad:
+            return self._reply(*bad)
         name = (q.get("model") or [""])[0]
         if get_voice(name) is None:
             return self._reply(404, b"no such voice")
@@ -197,15 +219,13 @@ class Handler(BaseHTTPRequestHandler):
             return self._reply(404, b"not found")
         q = parse_qs(u.query)
         key, theirs = (q.get("key") or ["histogram"])[0], (q.get("commit") or [""])[0]
-        ours = mac_embedder.git_head()
         n = int(self.headers.get("Content-Length") or 0)
         if n <= 0 or n > MAX_BODY:
             return self._reply(400, b"bad size")
         body = self.rfile.read(n)
-        if not mac_embedder.same_code(ours, theirs):
-            return self._reply(409, f"commit mismatch: mac {ours[:8]} caller {theirs[:8]}".encode())
-        if mac_embedder.vision_dirty():
-            return self._reply(409, b"uncommitted changes in pi_pipeline/vision on the Mac")
+        bad = guard_reply(theirs)
+        if bad:
+            return self._reply(*bad)
         e = get_embedder(key)
         if e is None:
             return self._reply(404, b"no such model")

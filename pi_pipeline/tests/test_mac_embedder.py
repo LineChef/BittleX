@@ -266,3 +266,27 @@ def test_perf_summary_shows_the_mismatch_share():
             {"feature": "embed", "machine": "pi", "pose2paw": True, "total_ms": 5, "why": "timeout"}]
     r = perf_log.summary(rows)[0]
     assert r["commit_mismatch_share"] == 0.5 and r["fallbacks"] == {"commit_mismatch": 1, "timeout": 1}
+
+
+def test_service_guard_runs_the_git_checks_once_per_window(monkeypatch):
+    """The git checks cost about 200 ms of an embed's 400 ms round trip: the service keeps each answer for GUARD_TTL_S per commit and subtree."""
+    svc = _service_module()
+    calls = {"n": 0}
+
+    def head():
+        calls["n"] += 1
+        return "abc12345"
+
+    monkeypatch.setattr(svc.mac_embedder, "git_head", head)
+    monkeypatch.setattr(svc.mac_embedder, "same_code", lambda ours, theirs, subtree="x": ours == theirs)
+    monkeypatch.setattr(svc.mac_embedder, "vision_dirty", lambda root=None, subtree="x": False)
+    assert svc.guard_reply("abc12345", now=100.0) is None
+    assert svc.guard_reply("abc12345", now=102.0) is None
+    assert calls["n"] == 1                                              # the second call came from the cache
+    assert svc.guard_reply("abc12345", now=100.0 + svc.GUARD_TTL_S + 1) is None
+    assert calls["n"] == 2                                              # expired: checked again
+    bad = svc.guard_reply("deadbeef", now=100.0)
+    assert bad[0] == 409 and b"commit mismatch" in bad[1]
+    monkeypatch.setattr(svc.mac_embedder, "vision_dirty", lambda root=None, subtree="x": True)
+    dirty = svc.guard_reply("abc12345", "pi_pipeline/voice", now=100.0)
+    assert dirty[0] == 409 and b"uncommitted" in dirty[1]
