@@ -403,17 +403,6 @@ class VoiceLoop:
         self._set_session()
         self._cue.set("idle")
 
-    def _fall_hint(self) -> None:
-        """Once per fall: say that he is staying put and how to free him, so a refused move is not taken for a deaf G2. Never raises."""
-        try:
-            at = getattr(self._serial_link(), "fall_latched_at", None)
-            if at is None or getattr(self, "_fall_hint_for", None) == at:
-                return
-            self._fall_hint_for = at
-            self._speak("I fell, so I'm staying put. Once I'm back on my feet, say: G2, you're back up.")
-        except Exception:  # noqa: BLE001
-            log.debug("the fall hint failed", exc_info=True)
-
     def _set_session(self, expects_reply: bool = False) -> None:
         """Decide whether the next turn needs the wake word. G2 listens on without it only for the short question window
         (when its reply asked something) or the general follow-up window (off on the robot). In conversation mode the
@@ -750,8 +739,6 @@ class VoiceLoop:
         if cmd == "fall_clear":
             self._clear_fall_by_voice()
             return
-        if cmd not in ("goal", "practice", "explore", "go_to", "punt", "lob"):          # (those start a new activity, which clears a fall itself)
-            self._fall_hint()
         if cmd == "practice":
             self._practise(user_text)
             return

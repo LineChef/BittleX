@@ -145,6 +145,6 @@ def test_the_voice_loop_says_once_why_he_stays_put_and_frees_him_on_the_phrase()
     lp._act = act
     _run(lp, 5)
     hints = [s for s in tts.said if "staying put" in s]
-    assert len(hints) == 1                                                                  # once per fall, not on every turn
+    assert hints == []                                                                      # he no longer says "I fell, so I'm staying put" (owner, 2026-12-18)
     assert cleared == ["voice", "voice"] and any("move again" in s for s in tts.said) and any("nothing to clear" in s for s in tts.said)
     assert "G2, you're back up" not in conv.sent                                            # handled locally, never sent to Claude
