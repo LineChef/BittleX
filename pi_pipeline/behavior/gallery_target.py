@@ -13,7 +13,7 @@ from __future__ import annotations
 import os
 from pathlib import Path
 
-MIN_SIM = float(os.environ.get("G2_TARGET_MIN_SIM", "0.45"))     # below the gallery's "a guess" line (0.55) on purpose: the bout follows slowly, and a wrong look is cheap
+MIN_SIM = float(os.environ.get("G2_TARGET_MIN_SIM", "0.45"))     # below the guess line of vision/guess_labels.py (0.80) on purpose: the bout follows slowly, and a wrong look is cheap
 MAX_CANDIDATES = 3
 
 

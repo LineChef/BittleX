@@ -14,7 +14,7 @@ pictures' sidecars, scored, and the judge tunes how often he looks and when he g
 
 Success is capturing usable survey pictures (owner, 2026-11-12, confirmed). It is NOT a new gallery candidate: survey pictures never feed the gallery by themselves (2026-10-10: they wait for the
 filter, your label and a promotion), so the old rule (`new_object`: a new candidate in the gallery) could never be met and every roam was scored `nothing_new`. Each picture gets a suggested label
-(vision/guess_labels.py: the closest named object, or the camera detector's label) that you review and change in the Pictures tab of g2pics.
+(vision/guess_labels.py: the closest named object) that you review and change in the Pictures tab of g2pics.
 
 A usable picture: a survey picture (not a throwaway look), no person detected in it, sensibly exposed. The pictures are filed under the room he was told he is in (memory/places.py) and
 appear in the Pictures tab of g2pics unnamed: you name them there, or he asks "what am I looking at?". Nothing here calls the API.

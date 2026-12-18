@@ -2,7 +2,6 @@
 
 When the exploration saves a survey picture, this looks at it once in the background and writes a `guess` into the picture's sidecar:
   - the closest NAMED object in the gallery (the embedding of each object-like region against what you have named: a read-only match, the gallery is never changed), or
-  - the label of the camera's own detector when it fired (it only knows a few classes, so mostly it does not),
   - or nothing: "unknown", with the closest name and its similarity kept so you can see how near it was.
 The Pictures tab of g2pics shows it as "G2 thinks: ..." with Accept; naming a picture there is still what feeds the gallery (survey pictures never do by themselves, 2026-10-10). A picture with a person
 in it gets no guess. Nothing here calls the API; the work runs on one background thread so a look is never held up by it.
@@ -19,9 +18,9 @@ from pathlib import Path
 
 log = logging.getLogger("g2.guess_labels")
 
-MIN_SIM = float(os.environ.get("G2_GUESS_MIN_SIM", "0.55"))     # the closest named object counts as a guess at this cosine similarity or more (the gallery calls 0.80 "the same thing")
+MIN_SIM = float(os.environ.get("G2_GUESS_MIN_SIM", "0.80"))     # the closest named object counts as a guess at this cosine similarity or more: the gallery's "the same thing" line. Held-out test (2026-12-17, labeled pictures matched on regions): 0.55 was right 54% of the time, 0.80 89%, and on empty floor/wall survey pictures 0.55 still answered 23 of 54, 0.80 none
 PEOPLE = frozenset({"person", "face", "human"})
-DETECTOR_MIN = 0.30                                              # the camera detector's own score for its label to count
+DETECTOR_MIN = 0.30                                              # only used to tell that a person is in the picture (no label guess from the detector: all 3 reviewed were wrong, on pictures with no object found)
 
 
 def make_guess(meta: dict, regions: list[dict], *, min_sim: float = MIN_SIM) -> dict:
@@ -31,10 +30,6 @@ def make_guess(meta: dict, regions: list[dict], *, min_sim: float = MIN_SIM) -> 
     if best is not None and best["sim"] >= min_sim:
         guess.update(label=best["closest"], score=round(float(best["sim"]), 2), source="gallery")
         return guess
-    dets = [d for d in (meta.get("detections") or []) if str(d.get("label", "")) and float(d.get("score", 1.0)) >= DETECTOR_MIN]
-    if dets:
-        top = max(dets, key=lambda d: float(d.get("score", 0.0)))
-        guess.update(label=str(top["label"]).lower(), score=round(float(top.get("score", 0.0)), 2), source="detector")
     return guess
 
 

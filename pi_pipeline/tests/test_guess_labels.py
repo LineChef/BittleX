@@ -8,14 +8,13 @@ from pi_pipeline.vision import guess_labels as GL
 
 
 def test_the_closest_named_object_is_the_guess_when_it_is_close_enough_else_the_camera_label_else_none():
-    near = [{"box": [0, 0, 1, 1], "closest": "dishwasher", "sim": 0.71}, {"box": [0, 0, 1, 1], "closest": "door", "sim": 0.4}]
+    near = [{"box": [0, 0, 1, 1], "closest": "dishwasher", "sim": 0.84}, {"box": [0, 0, 1, 1], "closest": "door", "sim": 0.4}]
     g = GL.make_guess({}, near)
-    assert g["label"] == "dishwasher" and g["score"] == 0.71 and g["source"] == "gallery"
+    assert g["label"] == "dishwasher" and g["score"] == 0.84 and g["source"] == "gallery"
     far = [{"box": [0, 0, 1, 1], "closest": "door", "sim": 0.41}]
     assert GL.make_guess({}, far)["label"] is None                                              # too far: unknown, the closest is kept for the page
-    det = GL.make_guess({"detections": [{"label": "cat", "score": 0.8}, {"label": "dog", "score": 0.4}]}, far)
-    assert det["label"] == "cat" and det["source"] == "detector"                                 # the camera's own label when the gallery has nothing close
-    assert GL.make_guess({"detections": [{"label": "cat", "score": 0.1}]}, far)["label"] is None  # a weak detection is not a guess
+    assert GL.make_guess({}, [{"box": [0, 0, 1, 1], "closest": "door", "sim": 0.64}])["label"] is None   # 0.64 was wrong every time reviewed
+    assert GL.make_guess({"detections": [{"label": "cat", "score": 0.8}]}, far)["label"] is None          # the camera detector's label is no longer a guess
 
 
 class _Img:
@@ -25,7 +24,7 @@ class _Img:
         return types.SimpleNamespace(size=(box[2] - box[0], box[3] - box[1]))
 
 
-def _labeler(monkeypatch, tmp_path, *, sim=0.8, name="mug", quality=1.0, boxes=((0.1, 0.1, 0.6, 0.6),), min_sim=0.55, threaded=False):
+def _labeler(monkeypatch, tmp_path, *, sim=0.8, name="mug", quality=1.0, boxes=((0.1, 0.1, 0.6, 0.6),), min_sim=0.80, threaded=False):
     import pi_pipeline.vision.embedder as E
     import pi_pipeline.vision.interest as I
     monkeypatch.setattr(E, "to_image", lambda b: _Img())
@@ -46,10 +45,10 @@ def _picture(tmp_path, meta=None):
 
 def test_the_guess_is_written_into_the_sidecar_and_the_rest_of_it_is_kept(monkeypatch, tmp_path):
     jpg = _picture(tmp_path)
-    lab = _labeler(monkeypatch, tmp_path, sim=0.77, name="mug")
+    lab = _labeler(monkeypatch, tmp_path, sim=0.85, name="mug")
     g = lab.guess_for(jpg)
     meta = json.loads((tmp_path / "after_bow_1.json").read_text())
-    assert g["label"] == "mug" and meta["guess"]["label"] == "mug" and meta["guess"]["score"] == 0.77 and meta["kind"] == "after_bow" and meta["file"] == "after_bow_1.jpg"
+    assert g["label"] == "mug" and meta["guess"]["label"] == "mug" and meta["guess"]["score"] == 0.85 and meta["kind"] == "after_bow" and meta["file"] == "after_bow_1.jpg"
     assert meta["guess"]["objects"][0]["closest"] == "mug" and not list(tmp_path.glob("*.tmp"))
 
 
