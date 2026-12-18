@@ -602,3 +602,12 @@ def test_no_kbalance_no_settle_line(monkeypatch, tmp_path):
     for i in range(30):
         clock.t += 0.2; link.queue = [imu_line(1, 1)]; g.tick()
     assert _kb_events(p) == []
+
+
+def test_the_settle_line_names_the_sender_and_the_walk_before_it(tmp_path, monkeypatch):
+    from pi_pipeline.link import command_log
+    monkeypatch.setattr(command_log, "path", lambda: None)
+    command_log.sent("kwkF", source="x.walk")
+    command_log.sent("kbalance", source="behavior.ball_chase._tx")
+    ctx = command_log.kbalance_context()
+    assert ctx["sender"] == "behavior.ball_chase._tx" and ctx["prev_cmd"] == "kwkF" and ctx["prev_s"] >= 0.0

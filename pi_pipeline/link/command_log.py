@@ -92,12 +92,28 @@ def _append(row: dict) -> None:
         log.debug("command log not written", exc_info=True)
 
 
+_motion: tuple | None = None        # (command, monotonic time) of the last skill command that was not `kbalance`
+_kb_context: dict | None = None     # who sent the newest `kbalance`, and what ran before it and for how long (the guard's `kbalance_settle` line carries it)
+
+
+def kbalance_context() -> dict | None:
+    return dict(_kb_context) if _kb_context else None
+
+
 def sent(command: str, source: str | None = None) -> None:
     """A command the Pi wrote to the board. Never raises."""
-    global _last_skill_t, _last_rest_t
+    global _last_skill_t, _last_rest_t, _motion, _kb_context
     c = (command or "").strip()
     if not c or _is_stream(c):
         return
+    try:
+        if c == "kbalance":
+            now = time.monotonic()
+            _kb_context = {"sender": source or _caller(), "prev_cmd": _motion[0] if _motion else None, "prev_s": round(now - _motion[1], 1) if _motion else None}
+        elif c[:1] in ("k", "K") or c == "d":
+            _motion = (c, time.monotonic())
+    except Exception:  # noqa: BLE001
+        pass
     if c[:1] in ("k", "K") or c == "d":
         _last_skill_t = time.monotonic()
     if c in ("krest", "d"):

@@ -179,7 +179,12 @@ class StandGuard:
                 elif now - kb["t0"] >= self.KB_WATCH_S:
                     self._close_kb(now, "time")
             if self._kb is None and t is not None and cmd == "kbalance" and (kb is None or t != kb["cmd_t"]):
-                self._kb = {"cmd_t": t, "t0": now, "wall": time.time()}
+                try:
+                    from ..link import command_log
+                    ctx = command_log.kbalance_context() or {}
+                except Exception:  # noqa: BLE001
+                    ctx = {}
+                self._kb = {"cmd_t": t, "t0": now, "wall": time.time(), "ctx": ctx}
         except Exception:  # noqa: BLE001
             self._kb = None
 
@@ -190,7 +195,7 @@ class StandGuard:
             rows = [x for x in self._hist if kb["t0"] - self.KB_BEFORE_S <= x[0] <= now]
             if not rows:
                 return
-            motion_events.write("kbalance_settle", at=time.strftime("%H:%M:%S", time.localtime(kb["wall"])), watched_s=round(now - kb["t0"], 1), ended_by=ended_by,
+            motion_events.write("kbalance_settle", at=time.strftime("%H:%M:%S", time.localtime(kb["wall"])), watched_s=round(now - kb["t0"], 1), ended_by=ended_by, **(kb.get("ctx") or {}),
                                 peak_tilt_deg=round(max(max(abs(r), abs(p)) for _t, r, p in rows), 1), trace=sag_log.thin(rows, kb["t0"]))
         except Exception:  # noqa: BLE001
             log.debug("kbalance settle log failed", exc_info=True)
