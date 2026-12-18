@@ -253,5 +253,46 @@ def test_every_trigger_writes_one_journal_line(tmp_path, caplog):
             snag = k > 25
             w.frame(1.0, 2.0 + (12.0 if snag else 0.0), 10.0 + ((k % 2) * 14.0 if snag else 0.0), (0.0, 0.0, 9.8), "kwkF")
         w.frame(0.0, 0.0, 0.0, None, "d")
-    lines = [r.getMessage() for r in caplog.records if r.getMessage().startswith("snag watch:")]
+    lines = [r.getMessage() for r in caplog.records if r.getMessage().startswith("snag watch:") and " -> " not in r.getMessage()]
     assert len(lines) == w.events == 3 and any("walk_jitter_deg" in x for x in lines)
+
+
+def _outcomes(tmp_path):
+    return [r for r in _rows(tmp_path) if r["type"] == "outcome"]
+
+
+def test_a_snag_that_goes_on_is_labelled_persisted(tmp_path):
+    c = Clock()
+    w = _watch(tmp_path, c)
+    for k in range(80):
+        c.t += 0.2
+        snag = k > 25
+        w.frame(1.0, 2.0 + (12.0 if snag else 0.0), 10.0 + ((k % 2) * 14.0 if snag else 0.0), (0.0, 0.0, 9.8), "kwkF")
+    w.frame(0.0, 0.0, 0.0, None, "d")
+    outs = _outcomes(tmp_path)
+    assert {o["signal"] for o in outs} >= {"jitter_deg", "pitch_shift_deg"}
+    assert all(o["outcome"] in ("persisted", "move_ended") for o in outs) and any(o["outcome"] == "persisted" for o in outs)
+
+
+def test_a_jolt_that_passes_is_labelled_cleared(tmp_path):
+    c = Clock()
+    w = _watch(tmp_path, c)
+    for k in range(120):
+        c.t += 0.2
+        jolt = 26 <= k < 34                       # a short wobble, then smooth walking again
+        w.frame(1.0, 2.0, 10.0 + ((k % 2) * 14.0 if jolt else 0.0), (0.0, 0.0, 9.8), "kwkF")
+    w.frame(0.0, 0.0, 0.0, None, "d")
+    outs = [o for o in _outcomes(tmp_path) if o["signal"] == "jitter_deg"]
+    assert outs and outs[0]["outcome"] == "cleared" and outs[0]["after_s"] >= 4.0
+
+
+def test_a_move_that_ends_first_says_move_ended_and_what_came_next(tmp_path):
+    c = Clock()
+    w = _watch(tmp_path, c)
+    for k in range(40):
+        c.t += 0.2
+        snag = k > 25
+        w.frame(1.0, 2.0, 10.0 + ((k % 2) * 14.0 if snag else 0.0), (0.0, 0.0, 9.8), "kwkF")
+    w.frame(0.0, 0.0, 0.0, None, "kbalance")      # stopped about 2 s after the trigger
+    outs = [o for o in _outcomes(tmp_path) if o["signal"] == "jitter_deg"]
+    assert outs and outs[0]["outcome"] == "move_ended" and outs[0]["next_cmd"] == "kbalance" and outs[0]["after_s"] < 4.0

@@ -10,6 +10,8 @@ What it writes, one JSON line each, to `~/.local/share/g2/snag_log.jsonl` (`G2_S
             the heading change, how far the pitch and the roll moved from their level in the move's first seconds, their spread, and the accelerometer's spread and mean.
   event     a candidate signal crossed its line during a move (one per signal per move): the signal, its value, and the last 10 s of frames. These lines are guesses to compare with real snags,
             not a detector.
+  outcome   one line per event, written by the watch itself 4 s after it (owner, 2026-12-18: no manual labelling): `persisted` (the signal is still over its line: likely a real snag or push),
+            `cleared` (it passed on its own) or `move_ended` (the move stopped first, with the command that came next). `g2snag report` counts them per signal.
   flag      the owner (or I) saw a snag or a push: `python -m pi_pipeline.gait.snag_watch flag [SECONDS_AGO] [note]` (`g2snag flag` on the Mac). The 15 s before the moment and the 5 s after
             are saved with the move's signals so far: these are the labelled examples that show what a snag looks like.
   (a move's lines carry the run that was on when the move began; a labelled run's segment lines also hold every frame of the move as `trace`; `frames` stays the count)
@@ -53,6 +55,7 @@ RUN: dict | None = None      # the snag test run in progress in this process ({"
 _CURRENT = object()          # `_write(row)` stamps the run in progress; a move's own lines pass the run that was in progress when the move began
 
 
+OUTCOME_AFTER_S = 4.0         # how long after a trigger its outcome is read: still over its line (persisted) or back under it (cleared)
 HOLD_MARK_S = 3.0             # an event this soon after a stand hold is marked with it (`after_hold_s`)
 
 
@@ -149,6 +152,7 @@ class SnagWatch:
         self._pending: list[dict] = []           # flags waiting for their 5 s after
         self.segments = self.events = self.flags = 0
         self._last_hold: float | None = None
+        self._outcomes: list[dict] = []          # triggers waiting for their outcome
 
     # --- the log ---
     def _write(self, row: dict, run=_CURRENT) -> None:
@@ -181,11 +185,12 @@ class SnagWatch:
             self._ring.popleft()
         label = _label(cmd)
         if self._seg is None or self._seg["cmd"] != label:
-            self._close(now)
+            self._close(now, label)
             self._seg = {"cmd": label, "kind": kind_of(cmd), "t0": now, "wall0": self._wall(), "frames": [], "fired": set(), "run": dict(RUN) if RUN else None}   # a move belongs to the run that was on when it began (the stand-up before the run's label is not the run; the walk, closed after the label is cleared, is)
         self._seg["frames"].append(f)
         if self._seg["kind"] != "rest":
             self._candidates(now)
+            self._read_outcomes(now)
         if now - self._mark_check_t >= 1.0:
             self._mark_check_t = now
             self._check_mark(now)
@@ -231,13 +236,14 @@ class SnagWatch:
             out["turn_last2s_deg"] = _r(abs(_wrap(last2[-1][3] - last2[0][3])) if len(last2) >= 2 else None, 1)
         return out
 
-    def _candidates(self, now: float) -> None:
+    def _hits(self, now: float):
+        """The candidate signals over their lines right now: (hits, walk line or None, signals), or None while there is too little of the move to judge."""
         seg = self._seg
         if now - seg["t0"] < SETTLE_S + BASE_S + 0.5 or seg["kind"] == "pose":
-            return
+            return None
         win = [f for f in seg["frames"] if now - f[0] <= WINDOW_S]
         if len(win) < 8:
-            return
+            return None
         s = self.signals(seg["frames"], seg["kind"])
         dyaw = [abs(_wrap(b[3] - a[3])) for a, b in zip(win, win[1:])]
         jit = sum(dyaw) / len(dyaw) if dyaw else 0.0
@@ -256,11 +262,20 @@ class SnagWatch:
         line = PER_COMMAND_JITTER.get(seg["cmd"])
         if line is not None and now - seg["t0"] >= WALK_LINE_AFTER_S and (s.get("jitter_deg") or 0.0) >= line:
             hits.append(("walk_jitter_deg", s["jitter_deg"]))
+        return hits, line, s
+
+    def _candidates(self, now: float) -> None:
+        seg = self._seg
+        got = self._hits(now)
+        if got is None:
+            return
+        hits, line, s = got
         for sig, val in hits:
             if sig in seg["fired"]:
                 continue
             seg["fired"].add(sig)
             self.events += 1
+            self._outcomes.append({"sig": sig, "val": val, "at": now, "cmd": seg["cmd"], "time": time.strftime("%Y-%m-%d %H:%M:%S", time.localtime(self._wall())), "run": seg.get("run")})
             log.info("snag watch: %s %s (line %s) on %s, %.1f s into the move%s", sig, val, line if sig == "walk_jitter_deg" else CANDIDATES[sig], seg["cmd"], now - seg["t0"],
                      f", run {seg['run'].get('run')}" if seg.get("run") else "")       # one journal line per trigger (owner, 2026-12-18), so the triggers can be counted from the journal too
             self._write({"type": "event", "time": time.strftime("%Y-%m-%d %H:%M:%S", time.localtime(self._wall())), "signal": sig, "value": val, "line": line if sig == "walk_jitter_deg" else CANDIDATES[sig],
@@ -270,10 +285,33 @@ class SnagWatch:
     def _frames(self, t_from: float, t_to: float) -> list:
         return [[round(f[0] - t_to, 2), round(f[1], 1), round(f[2], 1), round(f[3], 1), _r(f[4])] for f in self._ring if t_from <= f[0] <= t_to]
 
-    def _close(self, now: float) -> None:
+    def _read_outcomes(self, now: float) -> None:
+        """Label each trigger by itself (owner, 2026-12-18: no manual labelling): OUTCOME_AFTER_S later the signal is either still over its line (`persisted`: he is still stuck or pushing, likely a real
+        snag) or back under it (`cleared`: it passed on its own, likely a false alarm or a snag he walked off). One `outcome` line per trigger. Never raises."""
+        try:
+            due = [o for o in self._outcomes if now - o["at"] >= OUTCOME_AFTER_S]
+            if not due:
+                return
+            got = self._hits(now)
+            now_sigs = {h[0] for h in got[0]} if got else set()
+            for o in due:
+                self._outcomes.remove(o)
+                self._write_outcome(o, "persisted" if o["sig"] in now_sigs else "cleared", now - o["at"], None)
+        except Exception:  # noqa: BLE001
+            self._outcomes.clear()
+
+    def _write_outcome(self, o: dict, outcome: str, after_s: float, next_cmd) -> None:
+        self._write({"type": "outcome", "time": o["time"], "signal": o["sig"], "value": o["val"], "cmd": o["cmd"], "outcome": outcome, "after_s": round(after_s, 1),
+                     **({"next_cmd": next_cmd} if next_cmd is not None else {})}, run=o.get("run"))
+        log.info("snag watch: %s on %s -> %s after %.1f s%s", o["sig"], o["cmd"], outcome, after_s, f" (next: {next_cmd})" if next_cmd else "")
+
+    def _close(self, now: float, next_cmd: str | None = None) -> None:
         seg = self._seg
         if seg is None:
             return
+        for o in self._outcomes:                # the move ended before the outcome time: `move_ended` says how soon and what came next
+            self._write_outcome(o, "move_ended", now - o["at"], next_cmd or "")
+        self._outcomes.clear()
         dur = (seg["frames"][-1][0] - seg["t0"]) if seg["frames"] else 0.0
         if seg["kind"] != "rest" and dur >= SEGMENT_MIN_S:
             self.segments += 1
@@ -369,6 +407,12 @@ def report(rows: list[dict]) -> str:
             by.setdefault(e.get("signal"), []).append(e.get("kind"))
         for sig, ks in sorted(by.items()):
             out.append(f"  {sig}: " + ", ".join(f"{k} {ks.count(k)}" for k in sorted(set(ks))))
+    outs = [r for r in rows if r.get("type") == "outcome"]
+    if outs:
+        out.append("\ntrigger outcomes, labelled by themselves (persisted = still over its line 4 s later, likely real; cleared = passed on its own; move_ended = the move stopped first)")
+        for sig in sorted({o.get("signal") for o in outs}):
+            mine = [o.get("outcome") for o in outs if o.get("signal") == sig]
+            out.append(f"  {sig}: " + ", ".join(f"{k} {mine.count(k)}" for k in ("persisted", "cleared", "move_ended")))
     runs = {r.get("run"): r for r in rows if r.get("type") == "run"}
     if runs:
         verdicts = {r.get("run"): r.get("verdict") for r in rows if r.get("type") == "result"}
