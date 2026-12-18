@@ -58,12 +58,17 @@ try:
 except (OSError, ValueError):
     d = {}
 now = time.time()
+def close_step():   # how long the step that just ended took, in seconds, for the review page's per-step timers
+    if d.get("step") and d.get("step_started"):
+        d.setdefault("times", {})[d["step"]] = round(now - float(d["step_started"]), 1)
 if step == "done":
+    close_step()
     d.update({"running": False, "finished": now, "step": "", "what": ""})
 else:
     if not d.get("running"):
-        d = {"started": now, "done": []}
+        d = {"started": now, "done": [], "times": {}}
     elif d.get("step") and d["step"] != step:
+        close_step()
         d.setdefault("done", []).append(d["step"])
     d.update({"running": True, "step": step, "what": what, "index": int(idx), "total": int(total), "step_started": now})
 json.dump(d, open(p, "w"))

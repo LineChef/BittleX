@@ -751,8 +751,16 @@ class App:
         now = time.time() if now is None else now
         if not d.get("running") or not d.get("step") or now - float(d.get("step_started", 0)) > 1800:
             return None
-        return {"step": d["step"], "what": d.get("what", ""), "index": d.get("index", 0), "total": d.get("total", 0), "done": d.get("done", []),
+        return {"step": d["step"], "what": d.get("what", ""), "index": d.get("index", 0), "total": d.get("total", 0), "done": d.get("done", []), "times": d.get("times", {}),
                 "step_elapsed_s": max(0, int(now - float(d["step_started"]))), "elapsed_s": max(0, int(now - float(d.get("started", d["step_started"]))))}
+
+    @staticmethod
+    def sync_times(path: str | None = None) -> dict:
+        """How long each step of the latest sync took, in seconds ({step: seconds}; the file keeps the last run's after it ends)."""
+        try:
+            return dict(json.loads(Path(path or os.path.expanduser("~/Desktop/G2Memory/sync_progress.json")).read_text()).get("times") or {})
+        except (OSError, ValueError, TypeError):
+            return {}
 
     def sync_status(self) -> list:
         """When each copy from the Pi last worked, for the line under the title (tools/g2_sync.sh status)."""
@@ -1247,7 +1255,7 @@ def make_handler(app: App, token: str, port: int, presence: Presence | None = No
                 if u.path == "/api/list":
                     return self._json(app.list(qs.get("kind", [""])[0], qs.get("q", [""])[0]))
                 if u.path == "/api/sync":
-                    return self._json({"tasks": app.sync_status(), "progress": app.sync_progress(), **app.sync_now(start=False)})
+                    return self._json({"tasks": app.sync_status(), "progress": app.sync_progress(), "times": app.sync_times(), **app.sync_now(start=False)})
                 if u.path == "/api/goals":
                     return self._json(app.goals())
                 if u.path == "/api/observations/tidy":
@@ -1454,7 +1462,10 @@ async function showSync(){try{const r=await api("/api/sync");const ls=$("#lastsy
   if(r.progress){const p=r.progress,t0=Date.now()-p.step_elapsed_s*1000;const w=el("div","","");w.id="syncprog";w.style.cssText="font-weight:600;margin:2px 0";
    const bar=el("div","","");bar.id="syncbar";bar.setAttribute("role","progressbar");bar.setAttribute("aria-valuemin","0");bar.setAttribute("aria-valuemax",String(p.total));bar.setAttribute("aria-valuenow",String(p.done.length));bar.style.cssText="display:flex;gap:3px;margin:4px 0 6px;max-width:520px";
    for(let i=1;i<=p.total;i++){const seg=el("div","","");seg.style.cssText="flex:1;height:10px;border-radius:3px;background:"+(i<p.index?"var(--ok)":i===p.index?"var(--accent)":"var(--line)");if(i===p.index)seg.className="syncpulse";seg.title="Step "+i;bar.append(seg)}
-   const draw=()=>{w.textContent="Step "+p.index+" of "+p.total+": "+p.what+" ("+fmtS(Math.max(0,Math.round((Date.now()-t0)/1000)))+" on this step)"+(p.done.length?"   done: "+p.done.join(", "):"")};draw();ls.append(w,bar);window.syncTick=setInterval(draw,1000)}
+   const tl=el("div","meta","");tl.id="synctimes";tl.style.cssText="margin:0 0 4px;line-height:1.5";
+   const draw=()=>{const cur=fmtS(Math.max(0,Math.round((Date.now()-t0)/1000)));w.textContent="Step "+p.index+" of "+p.total+": "+p.what+" ("+cur+" on this step)";
+    tl.textContent=p.done.map(n=>n+" "+fmtS(Math.round((r.times||{})[n]||0))).concat([p.step+" "+cur+" …"]).join("  ·  ")};draw();ls.append(w,bar,tl);window.syncTick=setInterval(draw,1000)}
+  if(!r.progress&&r.times&&Object.keys(r.times).length){const tl=el("div","meta","Last sync, time per step: "+Object.entries(r.times).map(([n,v])=>n+" "+fmtS(Math.round(v))).join("  ·  "));tl.style.cssText="margin:2px 0 4px;line-height:1.5";ls.append(tl)}
   for(const t of r.tasks){const sp=el("span","",t.task+" "+t.last_ok+(t.failed?" (failed)":"")+"   ");if(t.stale||t.failed){sp.style.color="var(--x)";sp.style.fontWeight="600";sp.title="older than it should be"}ls.append(sp)}
   if(r.last&&r.last.outcome!=="ok"&&!r.running){const w=el("div","","Last try "+r.last.when+": "+r.last.message);w.style.cssText="color:var(--x);font-weight:600;margin-top:2px";ls.append(w)}
   const b=$("#syncnow");b.disabled=r.running;b.textContent=r.running?"Syncing…":"Sync from the Pi";return r}catch(e){return null}}

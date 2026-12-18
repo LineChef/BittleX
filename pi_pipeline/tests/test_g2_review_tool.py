@@ -643,3 +643,11 @@ def test_the_goals_page_shows_a_goals_current_title_and_files_old_lessons_under_
     goals = {"pickup": {"title": "Pick the puck up", "old_title": "Pick the puck up, over and over"}, "walls": {"title": "Turn away from walls"}}
     assert V.retitle("Pick the puck up, over and over: lower the claw first", goals) == "Pick the puck up: lower the claw first"
     assert V.retitle("Turn away from walls: x", goals) == "Turn away from walls: x" and V.retitle("something else", goals) == "something else"
+
+
+def test_each_sync_step_reports_how_long_it_took(tmp_path):
+    path = tmp_path / "sync_progress.json"
+    assert G.App.sync_times(str(path)) == {}
+    path.write_text(json.dumps({"running": True, "step": "pictures", "step_started": 990.0, "index": 3, "total": 4, "done": ["edits", "goals"], "times": {"edits": 2.5, "goals": 61.0}}))
+    assert G.App.sync_times(str(path)) == {"edits": 2.5, "goals": 61.0}
+    assert G.App.sync_progress(str(path), 1000.0)["times"] == {"edits": 2.5, "goals": 61.0}
