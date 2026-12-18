@@ -24,7 +24,7 @@
 set -uo pipefail
 : "${G2_PI:?set G2_PI to user@host of the Pi}"
 sub="${1:-status}"; shift || true
-r() { ssh -o ConnectTimeout=8 -o BatchMode=yes "$G2_PI" "$1"; }
+r() { ssh -o ConnectTimeout=8 -o ServerAliveInterval=5 -o ServerAliveCountMax=3 -o BatchMode=yes "$G2_PI" "$1"; }
 safe() { [[ "$1" =~ ^[A-Za-z0-9_.:\ \|\-]+$ ]] || { echo "refused: only letters, digits, space and | : _ . - are allowed" >&2; exit 2; }; }
 case "$sub" in
   status) r 'echo "services: $(systemctl is-active g2-voice g2-explore g2-punt g2-baseline | tr "\n" " ")"; if [ -e ~/.local/share/g2/goal_running ]; then echo "goal: RUNNING"; else echo "goal: idle"; fi; echo "deployed: $(cat ~/bittleX/pi_pipeline/.deployed_commit 2>/dev/null)"; echo "clock: $(date) ntp-synced: $(timedatectl show -p NTPSynchronized --value)"; echo "up: $(uptime -p)"' ;;
@@ -52,7 +52,7 @@ case "$sub" in
         else [[ "$stamp" =~ ^[0-9_]+$ ]] || { echo "refused: STAMP is digits and _ only" >&2; exit 2; }; r "ls ~/g2_runs/basket_run/pictures/$stamp"; fi ;;
   pics-pull) stamp="${1:?usage: pics-pull STAMP [DEST]}"; [[ "$stamp" =~ ^[0-9_]+$ ]] || { echo "refused: STAMP is digits and _ only" >&2; exit 2; }
              dest="${2:-${TMPDIR:-/tmp}/g2_pics/$stamp}"; mkdir -p "$dest"
-             scp -q -o ConnectTimeout=8 -o BatchMode=yes -r "$G2_PI:g2_runs/basket_run/pictures/$stamp/." "$dest/" && echo "$dest" ;;
+             scp -q -o ConnectTimeout=8 -o ServerAliveInterval=5 -o ServerAliveCountMax=3 -o BatchMode=yes -r "$G2_PI:g2_runs/basket_run/pictures/$stamp/." "$dest/" && echo "$dest" ;;
   goal-journal) n="${1:-5}"; [[ "$n" =~ ^[0-9]+$ ]] && [ "$n" -ge 1 ] && [ "$n" -le 200 ] || { echo "refused: N is a number from 1 to 200" >&2; exit 2; }
                 r "tail -n $n ~/.local/share/g2/goal_journal.jsonl | cut -c1-2000" ;;
   diag-list) r 'cd ~/bittleX && PYTHONPATH=. pi_pipeline/.venv/bin/python -m pi_pipeline.diag list 2>&1 | tail -n 10' ;;
@@ -83,6 +83,6 @@ case "$sub" in
              n="${2:-40}"; [[ "$n" =~ ^[0-9]+$ ]] && [ "$n" -ge 1 ] && [ "$n" -le 400 ] || { echo "refused: N is a number from 1 to 400" >&2; exit 2; }
              r "test -f ~/g2_runs/$sub2 && tail -n $n ~/g2_runs/$sub2 | cut -c1-2000 || echo 'no such file: ~/g2_runs/$sub2'"; fi ;;
   logs-pull) dest="${1:-${TMPDIR:-/tmp}/g2_logs_pull}"; mkdir -p "$dest"
-             scp -q -o ConnectTimeout=8 -o BatchMode=yes "$G2_PI:.local/share/g2/goal_journal.jsonl" "$G2_PI:.local/share/g2/memory_log.jsonl" "$dest/" && echo "$dest" ;;
+             scp -q -o ConnectTimeout=8 -o ServerAliveInterval=5 -o ServerAliveCountMax=3 -o BatchMode=yes "$G2_PI:.local/share/g2/goal_journal.jsonl" "$G2_PI:.local/share/g2/memory_log.jsonl" "$dest/" && echo "$dest" ;;
   *) echo "usage: $0 status|battery|journal [PATTERN [SINCE|boot]]|falls [NAME]|goal-log [N]|goal-running|data NAME [N]|pics [STAMP]|pics-pull STAMP [DEST]|goal-journal [N]|diag-list|diag [SESSION|KIND]|cmds [HOURS [board]]|health|memlog [HOURS]|runs [SUBPATH]|run-file SUBPATH [N]|logs-pull [DEST]" >&2; exit 2 ;;
 esac

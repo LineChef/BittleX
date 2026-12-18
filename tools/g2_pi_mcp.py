@@ -6,6 +6,8 @@ script validates them again. Nothing here can write to the Pi, move G2, deploy o
 Register it with an MCP client as a stdio server running  python3 <repo>/tools/g2_pi_mcp.py  (G2_PI comes from the environment).
 """
 import json
+import os
+import signal
 import subprocess
 import sys
 from pathlib import Path
@@ -76,17 +78,39 @@ def tool_list():
             for n, (d, p, _) in TOOLS.items()]
 
 
+def _child_env():
+    """The environment for pi_read.sh. The client may start this server with a PATH of only a virtualenv's bin (2026-12-18), which has no bash, ssh or scp:
+    every call then failed before it ran. The standard system folders are always on the child's PATH."""
+    env = dict(os.environ)
+    base = ["/usr/local/bin", "/opt/homebrew/bin", "/usr/bin", "/bin", "/usr/sbin", "/sbin"]
+    have = [p for p in env.get("PATH", "").split(os.pathsep) if p]
+    env["PATH"] = os.pathsep.join(have + [p for p in base if p not in have])
+    return env
+
+
 def call_tool(name, args):
     if name not in TOOLS:
         return f"unknown tool: {name}", True
     for key in REQUIRED.get(name, []):
         if key not in args:
             return f"missing argument: {key}", True
-    argv = ["bash", str(SCRIPT)] + TOOLS[name][2](args)
+    argv = ["/bin/bash", str(SCRIPT)] + TOOLS[name][2](args)
+    # Own process group: when the Pi stops answering mid-call, ssh (a grandchild of bash) keeps the output pipe open, and subprocess.run's
+    # timeout only killed bash, then waited on the pipe forever: the server went silent and the client gave up after 30 minutes (2026-12-18).
+    proc = subprocess.Popen(argv, stdout=subprocess.PIPE, stderr=subprocess.PIPE, text=True, start_new_session=True, env=_child_env())
     try:
-        r = subprocess.run(argv, capture_output=True, text=True, timeout=TIMEOUT_S)
+        so, se = proc.communicate(timeout=TIMEOUT_S)
     except subprocess.TimeoutExpired:
+        try:
+            os.killpg(proc.pid, signal.SIGKILL)
+        except OSError:
+            pass
+        try:
+            proc.communicate(timeout=5)
+        except Exception:  # noqa: BLE001
+            pass
         return f"could not verify: no answer from the Pi within {TIMEOUT_S} s", True
+    r = subprocess.CompletedProcess(argv, proc.returncode, so, se)
     out = (r.stdout + r.stderr).strip()
     if r.returncode == 2:  # pi_read.sh refused the arguments; nothing was sent to the Pi
         return out or "refused", True
@@ -122,10 +146,13 @@ def main():
         line = line.strip()
         if not line:
             continue
+        msg = None
         try:
-            reply = handle(json.loads(line))
-        except Exception as e:  # never die on one bad message
-            reply = {"jsonrpc": "2.0", "id": None, "error": {"code": -32603, "message": str(e)}}
+            msg = json.loads(line)
+            reply = handle(msg)
+        except Exception as e:  # never die on one bad message; the error carries the request's id, or the client waits for an answer that never comes
+            mid = msg.get("id") if isinstance(msg, dict) else None
+            reply = {"jsonrpc": "2.0", "id": mid, "error": {"code": -32603, "message": str(e)}} if mid is not None else None
         if reply is not None:
             sys.stdout.write(json.dumps(reply) + "\n")
             sys.stdout.flush()
