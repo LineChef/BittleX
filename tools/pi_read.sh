@@ -83,6 +83,9 @@ case "$sub" in
              n="${2:-40}"; [[ "$n" =~ ^[0-9]+$ ]] && [ "$n" -ge 1 ] && [ "$n" -le 400 ] || { echo "refused: N is a number from 1 to 400" >&2; exit 2; }
              r "test -f ~/g2_runs/$sub2 && tail -n $n ~/g2_runs/$sub2 | cut -c1-2000 || echo 'no such file: ~/g2_runs/$sub2'"; fi ;;
   logs-pull) dest="${1:-${TMPDIR:-/tmp}/g2_logs_pull}"; mkdir -p "$dest"
-             scp -q -o ConnectTimeout=8 -o ServerAliveInterval=5 -o ServerAliveCountMax=3 -o BatchMode=yes "$G2_PI:.local/share/g2/goal_journal.jsonl" "$G2_PI:.local/share/g2/memory_log.jsonl" "$dest/" && echo "$dest" ;;
+             scp -q -o ConnectTimeout=8 -o ServerAliveInterval=5 -o ServerAliveCountMax=3 -o BatchMode=yes "$G2_PI:.local/share/g2/goal_journal.jsonl" "$G2_PI:.local/share/g2/memory_log.jsonl" "$dest/" && echo "$dest"
+             # the session dashboard also reads the battery log, the Mac-or-Pi performance log and the fall records (read-only copies; a missing one is skipped)
+             for f in battery_voltage.csv perf_log.jsonl; do scp -q -o ConnectTimeout=8 -o BatchMode=yes "$G2_PI:.local/share/g2/$f" "$dest/" 2>/dev/null || true; done
+             scp -q -r -o ConnectTimeout=8 -o BatchMode=yes "$G2_PI:.local/share/g2/falls" "$dest/" 2>/dev/null || true ;;
   *) echo "usage: $0 status|battery|journal [PATTERN [SINCE|boot]]|falls [NAME]|goal-log [N]|goal-running|data NAME [N]|pics [STAMP]|pics-pull STAMP [DEST]|goal-journal [N]|diag-list|diag [SESSION|KIND]|cmds [HOURS [board]]|health|memlog [HOURS]|runs [SUBPATH]|run-file SUBPATH [N]|logs-pull [DEST]" >&2; exit 2 ;;
 esac

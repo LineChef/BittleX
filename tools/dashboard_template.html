@@ -1,0 +1,200 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>G2 session dashboard</title>
+<style>
+  :root {
+    color-scheme: dark;
+    --page: #0b0b0b; --surface: #191919; --raise: #212121; --ink: #efefef; --ink2: #9c9c9c; --grid: #303030; --axis: #474747; --ring: rgba(255,255,255,.10);
+    --blue: #338ced; --orange: #e76624; --violet: #9887ef; --aqua: #00a888;
+    --good: #0aac23; --warn: #fbb315; --serious: #f18a59; --crit: #dc3c3d; --none: #6b6b6b;
+    --glow: rgba(51,140,237,.18);
+  }
+  * { box-sizing: border-box; }
+  body { margin: 0; background: radial-gradient(1200px 500px at 15% -10%, #12233a 0%, transparent 60%), var(--page); color: var(--ink); font: 15px/1.45 system-ui, -apple-system, "Segoe UI", sans-serif; }
+  .wrap { max-width: 1040px; margin: 0 auto; padding: 28px 18px 60px; }
+  header { display: flex; flex-wrap: wrap; align-items: end; justify-content: space-between; gap: 10px; margin-bottom: 18px; }
+  h1 { font-size: 13px; letter-spacing: .22em; text-transform: uppercase; color: var(--blue); margin: 0 0 4px; font-weight: 700; }
+  .when { font-size: 30px; font-weight: 700; letter-spacing: -.01em; }
+  .meta { color: var(--ink2); font-size: 13px; text-align: right; }
+  .tiles { display: grid; grid-template-columns: repeat(auto-fit, minmax(220px, 1fr)); gap: 12px; margin-bottom: 14px; }
+  .tile { background: var(--surface); border: 1px solid var(--ring); border-radius: 14px; padding: 16px 16px 14px; position: relative; overflow: hidden; }
+  .tile::before { content: ""; position: absolute; inset: 0 auto 0 0; width: 4px; background: var(--c, var(--none)); }
+  .tile .lab { color: var(--ink2); font-size: 12px; letter-spacing: .14em; text-transform: uppercase; }
+  .tile .big { font-size: 44px; font-weight: 750; line-height: 1.1; margin: 6px 0 2px; letter-spacing: -.02em; }
+  .tile .big small { font-size: 16px; font-weight: 500; color: var(--ink2); margin-left: 4px; }
+  .chip { display: inline-flex; gap: 6px; align-items: center; font-size: 12px; font-weight: 650; padding: 2px 9px; border-radius: 99px; background: color-mix(in srgb, var(--c) 18%, transparent); color: var(--ink); border: 1px solid color-mix(in srgb, var(--c) 55%, transparent); }
+  .trend { font-size: 12px; color: var(--ink2); margin-top: 8px; }
+  .trend b { color: var(--ink); }
+  .card { background: var(--surface); border: 1px solid var(--ring); border-radius: 14px; padding: 16px 18px 18px; margin-top: 12px; }
+  .card h2 { font-size: 12px; letter-spacing: .16em; text-transform: uppercase; color: var(--ink2); margin: 0 0 2px; font-weight: 650; }
+  .card .sub { color: var(--ink2); font-size: 13px; margin: 0 0 10px; }
+  .row2 { display: grid; grid-template-columns: repeat(auto-fit, minmax(380px, 1fr)); gap: 12px; }
+  .row2 .card { margin-top: 12px; }
+  .anom { margin-top: 12px; padding: 11px 16px; border-radius: 12px; background: color-mix(in srgb, var(--warn) 13%, var(--surface)); border: 1px solid color-mix(in srgb, var(--warn) 50%, transparent); font-size: 14px; }
+  .empty { color: var(--ink2); font-size: 14px; padding: 14px 0 4px; }
+  svg { display: block; width: 100%; height: auto; overflow: visible; }
+  svg text { fill: var(--ink2); font: 11px system-ui, sans-serif; }
+  .tip { position: fixed; pointer-events: none; background: #000; color: var(--ink); border: 1px solid var(--axis); border-radius: 8px; padding: 6px 9px; font-size: 12px; display: none; z-index: 5; max-width: 260px; }
+  .rec { display: grid; grid-template-columns: 110px 1fr 150px; gap: 6px 14px; align-items: center; margin-top: 6px; }
+  .rec .nm { font-weight: 600; font-size: 14px; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+  .bar { display: flex; gap: 2px; height: 14px; border-radius: 3px; overflow: hidden; background: var(--raise); }
+  .bar i { display: block; height: 100%; }
+  .conf { position: relative; height: 14px; background: linear-gradient(90deg, rgba(220,60,61,.30) 0 75%, rgba(251,179,21,.30) 75% 90%, rgba(10,172,35,.30) 90% 100%); border-radius: 3px; }
+  .conf u { position: absolute; top: -3px; bottom: -3px; width: 3px; background: var(--ink); border-radius: 2px; text-decoration: none; }
+  .conf span { position: absolute; left: 6px; top: -1px; font-size: 11px; color: var(--ink); text-shadow: 0 0 3px #000; }
+  .legend { display: flex; flex-wrap: wrap; gap: 4px 16px; font-size: 12px; color: var(--ink2); margin: 6px 0 2px; }
+  .legend i { display: inline-block; width: 10px; height: 10px; border-radius: 2px; margin-right: 5px; vertical-align: -1px; }
+  ul.next { list-style: none; margin: 8px 0 0; padding: 0; }
+  ul.next li { padding: 10px 0 10px 18px; border-top: 1px solid var(--grid); position: relative; }
+  ul.next li::before { content: "▸"; position: absolute; left: 0; color: var(--blue); }
+  ul.next li b { display: block; }
+  ul.next li span { color: var(--ink2); font-size: 13px; }
+  details { margin-top: 10px; color: var(--ink2); font-size: 12px; }
+  table { border-collapse: collapse; width: 100%; margin-top: 6px; }
+  td, th { text-align: left; padding: 3px 8px 3px 0; border-bottom: 1px solid var(--grid); }
+  @media (max-width: 560px) { .rec { grid-template-columns: 80px 1fr; } .rec .conf { grid-column: 1 / -1; } .row2 { grid-template-columns: 1fr; } .when { font-size: 24px; } }
+</style>
+</head>
+<body>
+<div class="wrap" id="app"></div>
+<div class="tip" id="tip"></div>
+<script>
+const D = /*DATA*/null;
+const $ = (h) => { const t = document.createElement("template"); t.innerHTML = h.trim(); return t.content.firstChild; };
+const LV = { good: ["#0aac23", "✓", "On track"], warning: ["#fbb315", "!", "Watch"], critical: ["#dc3c3d", "✕", "Act"], none: ["#6b6b6b", "–", "No data"] };
+const fmtT = (t) => new Date(t * 1000).toLocaleTimeString([], { hour: "numeric", minute: "2-digit" });
+const tip = document.getElementById("tip");
+function showTip(e, html) { tip.innerHTML = html; tip.style.display = "block"; const x = Math.min(e.clientX + 14, innerWidth - 270); tip.style.left = x + "px"; tip.style.top = (e.clientY + 14) + "px"; }
+function hideTip() { tip.style.display = "none"; }
+
+function trend(tile, unit) {
+  if (tile.prev == null || tile.value == null) return `<span>– no earlier session to compare</span>`;
+  const d = tile.value - tile.prev;
+  if (Math.abs(d) < 1e-9) return `<b>● same</b> as the last session`;
+  const up = d > 0, better = (tile.better === "higher") === up;
+  return `<b style="color:${better ? "#53c556" : "#f18a59"}">${up ? "▲" : "▼"} ${better ? "better" : "worse"}</b> than the last session (${tile.prev}${unit})`;
+}
+function tile(name, t, big, unit, note) {
+  const [c, icon, word] = LV[t.level];
+  return `<div class="tile" style="--c:${c}"><div class="lab">${name}</div><div class="big">${big}<small>${unit}</small></div>
+  <span class="chip" style="--c:${c}">${icon} ${word}</span><div class="trend">${note || trend(t, unit)}</div></div>`;
+}
+
+function lineChart(el, series, o) {
+  const W = 480, H = 190, L = 34, R = 10, T = 10, B = 24;
+  if (!series.length) { el.innerHTML = `<div class="empty">No samples in this session.</div>`; return; }
+  const t0 = D.session.start, t1 = Math.max(D.session.end, t0 + 60);
+  const ymax = o.ymax ?? Math.max(...series.map(p => p[1])) * 1.1, ymin = o.ymin ?? 0;
+  const x = (t) => L + (t - t0) / (t1 - t0) * (W - L - R), y = (v) => T + (1 - (v - ymin) / (ymax - ymin)) * (H - T - B);
+  let s = `<svg viewBox="0 0 ${W} ${H}" role="img" aria-label="${o.label}">`;
+  for (let i = 0; i <= 4; i++) { const v = ymin + (ymax - ymin) * i / 4; s += `<line x1="${L}" x2="${W - R}" y1="${y(v)}" y2="${y(v)}" stroke="#303030"/><text x="${L - 5}" y="${y(v) + 4}" text-anchor="end">${Math.round(v)}</text>`; }
+  for (let i = 0; i <= 3; i++) { const t = t0 + (t1 - t0) * i / 3; s += `<text x="${x(t)}" y="${H - 6}" text-anchor="middle">${fmtT(t)}</text>`; }
+  (o.lines || []).forEach(l => { s += `<line x1="${L}" x2="${W - R}" y1="${y(l.v)}" y2="${y(l.v)}" stroke="${l.c}" stroke-dasharray="5 4" stroke-width="1.5"/><text x="${W - R}" y="${y(l.v) - 4}" text-anchor="end" style="fill:${l.c}">${l.t}</text>`; });
+  s += `<polyline fill="none" stroke="${o.color}" stroke-width="2" stroke-linejoin="round" points="${series.map(p => x(p[0]) + "," + y(p[1])).join(" ")}"/>`;
+  (o.marks || []).forEach(t => { s += `<line x1="${x(t)}" x2="${x(t)}" y1="${T}" y2="${H - B}" stroke="#9c9c9c" stroke-dasharray="2 3"/>`; });
+  s += `<line id="cx" y1="${T}" y2="${H - B}" stroke="#9c9c9c" visibility="hidden"/><circle id="cd" r="4" fill="${o.color}" stroke="#191919" stroke-width="2" visibility="hidden"/><rect x="${L}" y="${T}" width="${W - L - R}" height="${H - T - B}" fill="transparent" id="hit"/></svg>`;
+  el.innerHTML = s;
+  const svg = el.querySelector("svg"), hit = svg.querySelector("#hit"), cx = svg.querySelector("#cx"), cd = svg.querySelector("#cd");
+  hit.addEventListener("mousemove", (e) => {
+    const r = svg.getBoundingClientRect(), px = (e.clientX - r.left) / r.width * W, t = t0 + (px - L) / (W - L - R) * (t1 - t0);
+    const p = series.reduce((a, b) => Math.abs(b[0] - t) < Math.abs(a[0] - t) ? b : a);
+    cx.setAttribute("x1", x(p[0])); cx.setAttribute("x2", x(p[0])); cx.setAttribute("visibility", "visible");
+    cd.setAttribute("cx", x(p[0])); cd.setAttribute("cy", y(p[1])); cd.setAttribute("visibility", "visible");
+    showTip(e, `<b>${p[1]}${o.unit}</b><br>${fmtT(p[0])}`);
+  });
+  hit.addEventListener("mouseleave", () => { cx.setAttribute("visibility", "hidden"); cd.setAttribute("visibility", "hidden"); hideTip(); });
+}
+const missing = (what) => `<div class="empty">No ${what} data for this session: the Pi was off when the logs were last pulled. Run <code>bash tools/pi_read.sh logs-pull</code> with the Pi on, then rebuild.</div>`;
+
+function render() {
+  const S = D.session, T = D.tiles, app = document.getElementById("app");
+  const len = S.length_min >= 60 ? `${Math.floor(S.length_min / 60)} h ${S.length_min % 60} min` : `${S.length_min} min`;
+  const batNow = D.battery.missing ? "" : (D.battery.start != null ? ` · pack ${D.battery.start}% → ${D.battery.end}%` : "");
+  let h = `<header><div><h1>G2 · Session dashboard</h1><div class="when">${S.label}</div></div><div class="meta">${len}${batNow}<br>built ${D.generated}</div></header>`;
+  h += `<div class="tiles">`;
+  h += tile("Available memory", T.memory, T.memory.value ?? "–", " MB low point");
+  h += tile("Falls", T.falls, T.falls.value ?? "–", "", D.falls.missing ? "not pulled from the Pi" : trend(T.falls, ""));
+  h += tile("Mac fallback to Pi", T.fallback, T.fallback.value ?? "–", "% of calls", D.perf.missing ? "not pulled from the Pi" : (D.perf.share == null ? "no Mac calls logged" : trend(T.fallback, "%")));
+  h += tile("Recognition right", T.recognition, T.recognition.value ?? "–", "% of reviewed", D.recognition.missing ? "no review logged" : `${D.recognition.judged} judged pictures · <b>new</b>, no earlier review to compare`);
+  h += `</div>`;
+  if (D.anomalies.length) h += `<div class="anom">⚠ ${D.anomalies.join(" · ")}</div>`;
+
+  h += `<div class="row2"><div class="card"><h2>Available memory</h2><p class="sub">Pi RAM free · low point ${D.memory.min ?? "–"} MB · dotted lines = voice service restarts (${D.memory.restarts.length})</p><div id="memc"></div></div>`;
+  h += `<div class="card"><h2>Battery</h2><p class="sub">Pack percent over the session</p><div id="batc">${D.battery.missing ? missing("battery") : ""}</div></div></div>`;
+
+  h += `<div class="card"><h2>Falls</h2>`;
+  if (D.falls.missing) h += missing("fall");
+  else if (!D.falls.items.length) h += `<p class="sub">No falls this session.</p>`;
+  else { h += `<p class="sub">${D.falls.items.length} fall${D.falls.items.length > 1 ? "s" : ""}: dot = when (hover for what G2 was doing; grey = righting not confirmed)</p><div id="fallc"></div>`; }
+  h += `</div>`;
+
+  h += `<div class="card"><h2>Mac vs Pi</h2>`;
+  if (D.perf.missing) h += missing("Mac fallback");
+  else if (!Object.keys(D.perf.features).length) h += `<p class="sub">No Mac calls were logged this session.</p>`;
+  else {
+    h += `<p class="sub">Who answered each call; every switch to the Pi has its reason</p><div class="legend"><span><i style="background:var(--aqua)"></i>Mac answered</span><span><i style="background:var(--orange)"></i>Pi answered (fallback)</span></div>`;
+    for (const [n, f] of Object.entries(D.perf.features)) {
+      const tot = f.mac + f.pi || 1, why = Object.entries(f.why).map(([k, v]) => `${k} ${v}`).join(", ");
+      h += `<div class="rec" style="grid-template-columns:90px 1fr 190px"><div class="nm">${n}</div><div class="bar"><i style="width:${f.mac / tot * 100}%;background:var(--aqua)"></i><i style="width:${f.pi / tot * 100}%;background:var(--orange)"></i></div><div style="font-size:12px;color:var(--ink2)">${f.mac} Mac · ${f.pi} Pi${why ? "<br>" + why : ""}</div></div>`;
+    }
+    if (!D.perf.share) h += `<p class="sub" style="margin-top:8px">✓ 0 fallbacks</p>`;
+  }
+  h += `</div>`;
+
+  h += `<div class="card"><h2>Recognition</h2>`;
+  if (D.recognition.missing) h += `<div class="empty">No review has been logged yet.</div>`;
+  else {
+    const R = D.recognition;
+    h += `<p class="sub">Worst first · bar = what the reviewed pictures showed · marker = confidence (bands: red under 75%, amber 75–90%, green 90%+)</p>
+      <div class="legend"><span><i style="background:var(--blue)"></i>right</span><span><i style="background:var(--violet)"></i>missed (visible, unread)</span><span><i style="background:var(--orange)"></i>false read</span></div>`;
+    R.objects.forEach(o => {
+      const n = o.right + o.miss + o.false_read + o.unclear || 1, seg = (v, c) => `<i style="width:${v / n * 100}%;background:${c}"></i>`;
+      const tr = o.trend == null ? "" : (o.trend > 0.005 ? " ▲" : o.trend < -0.005 ? " ▼" : " ●");
+      const cf = o.confidence == null ? `<div style="font-size:12px;color:var(--ink2)">too few reads (${o.reads} of 5)</div>` : `<div class="conf"><u style="left:${o.confidence * 100}%"></u><span>${Math.round(o.confidence * 100)}%${tr}</span></div>`;
+      h += `<div class="rec" data-o='${JSON.stringify(o).replace(/'/g, "&#39;")}'><div class="nm" title="${o.object}">${o.object}</div><div class="bar">${seg(o.right, "var(--blue)")}${seg(o.miss, "var(--violet)")}${seg(o.false_read, "var(--orange)")}${seg(o.unclear, "#555")}</div>${cf}</div>`;
+    });
+    if (R.hidden.n) h += `<p class="sub" style="margin-top:10px">${R.hidden.n} low-score guesses (under ${D.levels.guess_min}) are hidden; ${R.hidden.right} of them were right.</p>`;
+    h += `<p class="sub" style="margin-top:2px">${R.reviewed} reviewed pictures in all. A grey bar part is unclear. Confidence is the cautious low end of the right share over reads, shown from 5 reads.</p>`;
+    h += `<details><summary>Table view</summary><table><tr><th>object</th><th>right</th><th>miss</th><th>false</th><th>unclear</th><th>confidence</th></tr>${R.objects.map(o => `<tr><td>${o.object}</td><td>${o.right}</td><td>${o.miss}</td><td>${o.false_read}</td><td>${o.unclear}</td><td>${o.confidence ?? "–"}</td></tr>`).join("")}</table></details>`;
+  }
+  h += `</div>`;
+
+  if (D.goals.length) {
+    h += `<div class="card"><h2>Goal runs</h2><p class="sub">Each square is one attempt</p>`;
+    D.goals.forEach(g => {
+      const made = g.attempts.filter(a => a.code === "made").length;
+      h += `<div style="margin:8px 0 2px"><b>${g.goal}</b> <span style="color:var(--ink2)">· ${g.attempts.length} attempts${g.goal === "basket" ? `, ${made} made` : ""}</span></div><div style="display:flex;flex-wrap:wrap;gap:3px">` +
+        g.attempts.map(a => `<span title="${fmtT(a.t)} ${a.code}" style="width:22px;height:22px;border-radius:4px;background:${a.code === "made" ? "var(--blue)" : a.code === "fell" ? "var(--crit)" : "var(--orange)"};opacity:.92"></span>`).join("") + `</div>`;
+      const codes = {}; g.attempts.forEach(a => codes[a.code] = (codes[a.code] || 0) + 1);
+      h += `<div style="font-size:12px;color:var(--ink2);margin-top:4px">${Object.entries(codes).map(([k, v]) => `${k.replace(/_/g, " ")} ${v}`).join(" · ")}</div>`;
+    });
+    h += `</div>`;
+  }
+
+  h += `<div class="card"><h2>Next session</h2>`;
+  h += D.next.length ? `<ul class="next">${D.next.map(r => `<li><b>${r.item}</b><span>${r.detail || ""}</span></li>`).join("")}</ul>` : `<div class="empty">Nothing requested for the next session.</div>`;
+  h += `</div>`;
+  app.innerHTML = h;
+
+  lineChart(document.getElementById("memc"), D.memory.series, { color: "#338ced", unit: " MB", label: "Available memory", ymin: 0, marks: D.memory.restarts, lines: [{ v: D.levels.mem[1], c: "#dc3c3d", t: "red below " + D.levels.mem[1] + " MB" }, { v: D.levels.mem[0], c: "#fbb315", t: "amber below " + D.levels.mem[0] }] });
+  if (!D.battery.missing) lineChart(document.getElementById("batc"), D.battery.series, { color: "#00a888", unit: "%", label: "Pack percent", ymin: 0, ymax: 100, lines: [{ v: 40, c: "#dc3c3d", t: "critical 40%" }] });
+  const fc = document.getElementById("fallc");
+  if (fc) {
+    const W = 900, H = 90, L = 10, t0 = S.start, t1 = Math.max(S.end, t0 + 60), x = (t) => L + (t - t0) / (t1 - t0) * (W - 2 * L);
+    let s = `<svg viewBox="0 0 ${W} ${H}"><line x1="${L}" x2="${W - L}" y1="50" y2="50" stroke="#474747" stroke-width="2"/>`;
+    D.falls.items.forEach((f, i) => {
+      const c = f.recovered === true ? "#fbb315" : f.recovered === false ? "#dc3c3d" : "#9c9c9c";
+      s += `<circle cx="${x(f.t)}" cy="50" r="8" fill="${c}" stroke="#191919" stroke-width="2" data-i="${i}"/><text x="${x(f.t)}" y="${i % 2 ? 80 : 28}" text-anchor="middle">${fmtT(f.t)}</text>`;
+    });
+    fc.innerHTML = s + `</svg>`;
+    fc.querySelectorAll("circle").forEach(c => { const f = D.falls.items[+c.dataset.i]; c.addEventListener("mousemove", e => showTip(e, `<b>${f.what}</b><br>${fmtT(f.t)}<br>${f.recovered === true ? "recovery righted him" : f.recovered === false ? "recovery failed" : "righting not confirmed in the record"}`)); c.addEventListener("mouseleave", hideTip); });
+  }
+  document.querySelectorAll(".rec[data-o]").forEach(r => { const o = JSON.parse(r.dataset.o); r.addEventListener("mousemove", e => showTip(e, `<b>${o.object}</b><br>${o.right} right · ${o.miss} missed · ${o.false_read} false · ${o.unclear} unclear` + Object.entries(o.bands).map(([k, v]) => `<br>score ${k}: ${v[0]}/${v[1]} right`).join(""))); r.addEventListener("mouseleave", hideTip); });
+}
+render();
+</script>
+</body>
+</html>

@@ -1,0 +1,261 @@
+#!/usr/bin/env python3
+"""The session dashboard: one page about the last hardware session, built from the logs.
+
+    python3 tools/g2_session_dashboard.py [--pull=DIR] [--at="YYYY-MM-DD HH:MM"] [--out=DIR] [--json-only]
+
+--pull    a folder made by `bash tools/pi_read.sh logs-pull DIR` (goal journal, memory log, battery_voltage.csv, perf_log.jsonl, falls/); missing files fall back to the synced copies under
+          ~/Desktop/G2Memory (journal and memory log only). A section whose data is missing says so; it never shows a made-up zero.
+--at      show the session that contains this time (default: the newest one).
+--out     default ~/g2_reports/dashboard; writes index.html (data embedded, no network) and data.json.
+Session = the newest run of memory-log samples with no gap over 6 hours. Recognition comes from the verdict log (tools/g2_recog_verdicts.py). The next-session list is hand-written in
+~/g2_reports/data/next_session.json at each wrap-up: only what the owner asked to be in the plan. Numbers only: no pictures, no personal data in the repo (the page is built outside it)."""
+from __future__ import annotations
+
+import datetime as dt
+import glob
+import json
+import os
+import sys
+
+HERE = os.path.dirname(os.path.abspath(__file__))
+sys.path.insert(0, os.path.dirname(HERE))
+sys.path.insert(0, HERE)
+G2MEM = os.path.expanduser("~/Desktop/G2Memory")
+FMT = "%Y-%m-%d %H:%M:%S"
+GAP_S = 6 * 3600
+# Status levels (owner approved 2026-12-19). Each returns good / warning / critical, or "none" when there is no data.
+MEM_GOOD, MEM_WARN = 100, 60                    # available MB on the Pi: above 100 good, 60-100 warning, below 60 critical
+FALL_WARN = 1                                   # falls: 0 good, 1 recovered warning, 2+ or a failed recovery critical
+FB_GOOD, FB_WARN = 0.0, 0.05                    # Mac fallback share: 0 good, up to 5% warning, above critical
+REC_GOOD, REC_WARN = 0.90, 0.75                 # recognition right share
+GUESS_MIN = 0.5                                 # guess-layer reads below this score are hidden (owner approved 2026-12-19)
+
+
+def jl(path: str) -> list:
+    out = []
+    if path and os.path.exists(path):
+        for line in open(path, errors="replace"):
+            try:
+                out.append(json.loads(line))
+            except ValueError:
+                pass
+    return out
+
+
+def ts(s) -> float:
+    try:
+        return dt.datetime.strptime(str(s)[:19], FMT).timestamp()
+    except ValueError:
+        return 0.0
+
+
+def clock(t: float) -> str:
+    return dt.datetime.fromtimestamp(t).strftime("%b %-d %-I:%M %p")
+
+
+def clusters(times: list) -> list:
+    out, cur = [], []
+    for t in sorted(times):
+        if cur and t - cur[-1] > GAP_S:
+            out.append((cur[0], cur[-1]))
+            cur = []
+        cur.append(t)
+    if cur:
+        out.append((cur[0], cur[-1]))
+    return out
+
+
+def thin(rows: list, n: int = 240) -> list:
+    if len(rows) <= n:
+        return rows
+    step = len(rows) / n
+    return [rows[int(i * step)] for i in range(n)]
+
+
+def level(v, good, warn, higher_better=True):
+    if v is None:
+        return "none"
+    if higher_better:
+        return "good" if v >= good else "warning" if v >= warn else "critical"
+    return "good" if v <= good else "warning" if v <= warn else "critical"
+
+
+def pick(pull: str, name: str, synced: str = "") -> str:
+    p = os.path.join(pull, name) if pull else ""
+    if p and os.path.exists(p):
+        return p
+    return synced if synced and os.path.exists(synced) else ""
+
+
+def memory(rows: list, a: float, b: float) -> dict:
+    samples = [(ts(r["t"]), r["avail_mb"]) for r in rows if r.get("kind") == "sample" and "avail_mb" in r and a <= ts(r["t"]) <= b]
+    notes = [(ts(r["t"]), r.get("label", "")) for r in rows if r.get("kind") == "note" and a <= ts(r["t"]) <= b]
+    restarts = [t for t, label in notes if "voice service start" in label]
+    oom = max([r.get("oom_kills", 0) for r in rows if r.get("kind") == "sample" and a <= ts(r["t"]) <= b] or [0])
+    return {"series": [[round(t), round(v)] for t, v in thin(samples)], "min": min((v for _, v in samples), default=None),
+            "median": sorted(v for _, v in samples)[len(samples) // 2] if samples else None, "restarts": [round(t) for t in restarts], "oom": oom, "n": len(samples)}
+
+
+def battery(path: str, a: float, b: float) -> dict:
+    if not path:
+        return {"missing": True}
+    from pi_pipeline.power import battery as bat
+    pts = []
+    for line in open(path, errors="replace"):
+        parts = line.strip().split(",")
+        if len(parts) < 2:
+            continue
+        try:
+            t = float(parts[0]) if parts[0].replace(".", "", 1).isdigit() else dt.datetime.fromisoformat(parts[0].replace("T", " ")[:19]).timestamp()
+            v = float(parts[1])
+        except ValueError:
+            continue
+        if a <= t <= b:
+            pts.append((t, bat.pack_percent(v)))
+    return {"series": [[round(t), p] for t, p in thin(pts)], "start": pts[0][1] if pts else None, "end": pts[-1][1] if pts else None}
+
+
+def falls(folder: str, a: float, b: float) -> dict:
+    if not folder:
+        return {"missing": True}
+    out = []
+    for f in sorted(glob.glob(os.path.join(folder, "*.json"))):
+        stamp = os.path.basename(f)[:-5]
+        try:
+            t = dt.datetime.strptime(stamp[:15], "%Y%m%d_%H%M%S").timestamp()
+        except ValueError:
+            continue
+        if not a - 60 <= t <= b + 600:
+            continue
+        try:
+            d = json.load(open(f))
+        except ValueError:
+            d = {}
+        sm = d.get("summary") or {}
+        srcs = " ".join(str(c.get("source", "")) for c in d.get("commands") or [])
+        early = (sm.get("first_over_20_s") or 0) <= 0
+        what = "found tilted at service start" if early and ("startup_check" in srcs or "apply_voice_module" in srcs) else "tipped while running"
+        if sm.get("peak_tilt_deg"):
+            what += " (peak %d\u00b0)" % round(sm["peak_tilt_deg"])
+        # righted_s is set only when the record saw him come back upright
+        rec = True if sm.get("righted_s") is not None else None
+        out.append({"t": round(t), "what": what, "recovered": rec})
+    return {"items": out}
+
+
+def perf(path: str, a: float, b: float) -> dict:
+    if not path:
+        return {"missing": True}
+    rows = [r for r in jl(path) if a <= r.get("t", 0) <= b]
+    feats = {}
+    for r in rows:
+        n = int(r["n"]) if isinstance(r.get("n"), int) else 1
+        name = {"embed": "pictures", "stt": "speech", "stt_block": "speech", "tts": "voice", "tts_switch": "voice"}.get(r.get("feature"))
+        if not name or r.get("feature") == "tts_switch" and r.get("machine") != "pi":
+            continue
+        f = feats.setdefault(name, {"mac": 0, "pi": 0, "why": {}})
+        if r.get("feature") == "tts_switch":
+            f["why"][r.get("why") or "?"] = f["why"].get(r.get("why") or "?", 0) + 1
+            continue
+        if r.get("machine") in ("mac", "pi"):
+            f[r["machine"]] += n
+            if r["machine"] == "pi" and r.get("why"):
+                f["why"][r["why"]] = f["why"].get(r["why"], 0) + n
+    tot_mac = sum(f["mac"] for f in feats.values())
+    tot_pi = sum(f["pi"] for f in feats.values())
+    return {"features": feats, "share": (tot_pi / (tot_mac + tot_pi)) if tot_mac + tot_pi else None, "n": len(rows)}
+
+
+def recognition() -> dict:
+    import g2_recog_verdicts as rv
+    rows = rv.load()
+    if not rows:
+        return {"missing": True}
+    hidden = [r for r in rows if r.get("source") == "guess" and (r.get("score") is None or r["score"] < GUESS_MIN)]
+    shown = [r for r in rows if r not in hidden]
+    latest = max((r.get("reviewed", "") for r in shown), default="")
+    before = [r for r in shown if r.get("reviewed", "") < latest]
+    now = {o["object"]: o for o in rv.summarize(shown)}
+    prev = {o["object"]: o for o in rv.summarize(before)} if before else {}
+    objs = []
+    for name, o in now.items():
+        c, pc = o["confidence"], (prev.get(name) or {}).get("confidence")
+        objs.append({**{k: o[k] for k in ("object", "reviewed", "right", "miss", "false_read", "unclear", "reads", "reads_right", "bands")}, "confidence": c, "trend": None if c is None or pc is None else round(c - pc, 2)})
+    objs.sort(key=lambda o: (o["confidence"] is None, o["confidence"] if o["confidence"] is not None else 0, -(o["miss"] + o["false_read"])))
+    judged = [r for r in shown if r["verdict"] in ("right", "miss", "false_read")]
+    share = (sum(r["verdict"] == "right" for r in judged) / len(judged)) if judged else None
+    return {"objects": objs, "share": share, "judged": len(judged), "reviewed": len(shown),
+            "hidden": {"n": len(hidden), "right": sum(r["verdict"] == "right" for r in hidden)}}
+
+
+def goals(journal: list, a: float, b: float) -> list:
+    by = {}
+    for r in journal:
+        if r.get("kind") != "attempt" or not a - 600 <= ts(r.get("time")) <= b + 600:
+            continue
+        g = by.setdefault(r.get("goal", "?"), [])
+        g.append({"t": round(ts(r.get("time"))), "code": (r.get("outcome") or {}).get("code") or "?"})
+    return [{"goal": k, "attempts": v} for k, v in by.items()]
+
+
+def build(pull: str, at: str | None) -> dict:
+    mem_rows = jl(pick(pull, "memory_log.jsonl", f"{G2MEM}/goals/memory_log.jsonl"))
+    journal = jl(pick(pull, "goal_journal.jsonl", f"{G2MEM}/goals/goal_journal.jsonl"))
+    cl = clusters([ts(r["t"]) for r in mem_rows if r.get("kind") == "sample"])
+    if not cl:
+        raise SystemExit("no memory-log samples: nothing to build a session from")
+    i = len(cl) - 1
+    if at:
+        target = ts(at + ":00")
+        i = next((k for k, (x, y) in enumerate(cl) if x - 600 <= target <= y + 600), i)
+    a, b = cl[i]
+    pa, pb = cl[i - 1] if i else (None, None)
+    mem = memory(mem_rows, a, b)
+    bat = battery(pick(pull, "battery_voltage.csv"), a, b)
+    fl = falls(pick(pull, "falls") if pull and os.path.isdir(os.path.join(pull, "falls")) else "", a, b)
+    pf = perf(pick(pull, "perf_log.jsonl"), a, b)
+    rec = recognition()
+    gl = goals(journal, a, b)
+    nxt_path = os.path.expanduser("~/g2_reports/data/next_session.json")
+    nxt = json.load(open(nxt_path)).get("rows", []) if os.path.exists(nxt_path) else []
+    prev_mem = memory(mem_rows, pa, pb)["min"] if pa else None
+    nfall = None if fl.get("missing") else len(fl["items"])
+    failed = None if fl.get("missing") else sum(1 for f in fl["items"] if f["recovered"] is False)
+    fall_level = "none" if nfall is None else "good" if nfall == 0 else "critical" if nfall >= 2 or failed else "warning"
+    tiles = {
+        "memory": {"value": mem["min"], "level": level(mem["min"], MEM_GOOD, MEM_WARN), "prev": prev_mem, "better": "higher"},
+        "falls": {"value": nfall, "level": fall_level, "prev": None, "better": "lower"},
+        "fallback": {"value": None if pf.get("missing") or pf.get("share") is None else round(pf["share"] * 100, 1),
+                     "level": "none" if pf.get("missing") or pf.get("share") is None else level(pf["share"], FB_GOOD, FB_WARN, False), "prev": None, "better": "lower"},
+        "recognition": {"value": None if rec.get("missing") or rec["share"] is None else round(rec["share"] * 100), "level": "none" if rec.get("missing") or rec["share"] is None else level(rec["share"], REC_GOOD, REC_WARN), "prev": None, "better": "higher"},
+    }
+    anomalies = []
+    if len(mem["restarts"]) > 1:
+        anomalies.append(f"voice service started {len(mem['restarts'])} times")
+    if mem["oom"]:
+        anomalies.append(f"{mem['oom']} out-of-memory kill(s) on the Pi")
+    if failed:
+        anomalies.append(f"{failed} fall recovery did not right him")
+    if tiles["fallback"]["level"] == "critical":
+        anomalies.append("the Mac fell back to the Pi on over 5% of calls")
+    missing = [n for n, d in (("battery", bat), ("falls", fl), ("Mac fallback", pf), ("recognition", rec)) if d.get("missing")]
+    return {"generated": clock(dt.datetime.now().timestamp()), "session": {"start": round(a), "end": round(b), "label": clock(a), "length_min": round((b - a) / 60), "prev": bool(pa)},
+            "tiles": tiles, "memory": mem, "battery": bat, "falls": fl, "perf": pf, "recognition": rec, "goals": gl, "anomalies": anomalies, "missing": missing, "next": nxt,
+            "levels": {"mem": [MEM_GOOD, MEM_WARN], "rec": [REC_GOOD, REC_WARN], "guess_min": GUESS_MIN}}
+
+
+def main(argv: list) -> int:
+    opts = dict(a[2:].split("=", 1) for a in argv[1:] if a.startswith("--") and "=" in a)
+    out = os.path.expanduser(opts.get("out", "~/g2_reports/dashboard"))
+    os.makedirs(out, exist_ok=True)
+    data = build(os.path.expanduser(opts["pull"]) if opts.get("pull") else "", opts.get("at"))
+    json.dump(data, open(os.path.join(out, "data.json"), "w"), indent=1)
+    if "--json-only" not in argv:
+        tpl = open(os.path.join(HERE, "dashboard_template.html")).read()
+        open(os.path.join(out, "index.html"), "w").write(tpl.replace("/*DATA*/null", json.dumps(data)))
+    print(f"session {data['session']['label']} ({data['session']['length_min']} min); no data for: {', '.join(data['missing']) or 'nothing'}; written to {out}")
+    return 0
+
+
+if __name__ == "__main__":
+    sys.exit(main(sys.argv))
