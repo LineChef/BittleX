@@ -1,7 +1,7 @@
 #!/usr/bin/env python3
 """The Mac's picture-embedding service (docs/research/pose2paw-offload-to-mac-2026-12-17.md, item 1). Run it on the Mac, from the repo root:
 
-    python tools/mac_embed_service.py [--host 0.0.0.0] [--port 8765]
+    python tools/mac_embed_service.py [--host 0.0.0.0] [--port 8765] [--allow PI_ADDRESS[,ADDRESS...]]
 
 POST /embed?key=<embedder key>&commit=<caller's commit> with a JPEG body answers the picture's vector as little-endian float32 bytes. It only calls the repo's own `make_embedder` (no second copy of
 the maths, no decisions); the Pi's client is pi_pipeline/vision/mac_embedder.py. A request whose commit is not this checkout's, and differs from it inside pi_pipeline/vision (a docs-only commit does not count), gets 409 (the Pi then embeds the picture itself), as does a request while this checkout's pi_pipeline/vision has uncommitted changes; a key whose model file is not in
@@ -133,8 +133,18 @@ def guard_reply(theirs: str, subtree: str = "pi_pipeline/vision", now: float | N
     return res
 
 
+ALLOW: frozenset | None = None      # client addresses that may call the service (set by --allow); None = anyone who can reach it (tests on localhost). Loopback is always allowed.
+
+
 class Handler(BaseHTTPRequestHandler):
     server_version = "g2-mac-embed"
+
+    def _client_ok(self) -> bool:
+        """Only the Pi (and this Mac) may call the service (owner, 2026-12-19): any other address on the network gets 403 before anything is read or computed."""
+        if ALLOW is None:
+            return True
+        ip = self.client_address[0]
+        return ip in ALLOW or ip.startswith("127.") or ip == "::1"
 
     def _reply(self, code: int, body: bytes = b"", ctype: str = "text/plain"):
         self.send_response(code)
@@ -146,6 +156,8 @@ class Handler(BaseHTTPRequestHandler):
         self.wfile.write(body)
 
     def do_GET(self):
+        if not self._client_ok():
+            return self._reply(403, b"forbidden")
         if urlparse(self.path).path == "/health":
             return self._reply(200, (mac_embedder.git_head() or "unknown").encode())
         self._reply(404, b"not found")
@@ -210,6 +222,8 @@ class Handler(BaseHTTPRequestHandler):
         return self._reply(200, out, "application/octet-stream")
 
     def do_POST(self):
+        if not self._client_ok():
+            return self._reply(403, b"forbidden")
         u = urlparse(self.path)
         if u.path == "/tts":
             return self._tts(u)
@@ -249,7 +263,10 @@ def main(argv=None) -> int:
     ap = argparse.ArgumentParser()
     ap.add_argument("--host", default="0.0.0.0")
     ap.add_argument("--port", type=int, default=8765)
+    ap.add_argument("--allow", default="", help="comma-separated client addresses allowed to call (the Pi's); empty = anyone who can reach the port")
     a = ap.parse_args(argv)
+    global ALLOW
+    ALLOW = frozenset([x.strip() for x in a.allow.split(",") if x.strip()] + ([a.host] if a.host != "0.0.0.0" else [])) if a.allow.strip() else None      # the Pi's address, and this Mac's own (its status check)
     if os.path.exists(VOSK_MODEL):                       # load the speech model now: the first /stt/open would otherwise take seconds and time the Pi's start-up probe out
         from pi_pipeline.voice.vosk_model import get_model
         get_model(VOSK_MODEL)
@@ -260,7 +277,7 @@ def main(argv=None) -> int:
             except Exception as ex:                    # noqa: BLE001 -- a voice that will not load is refused per request
                 print(f"voice {f.name} not loaded: {ex}", flush=True)
     srv = make_server(a.host, a.port)
-    print(f"Mac embedding service on {a.host}:{a.port}, commit {mac_embedder.git_head()[:8] or 'unknown'}", flush=True)
+    print(f"Mac embedding service on {a.host}:{a.port}, allowed {sorted(ALLOW) if ALLOW else 'any'}, commit {mac_embedder.git_head()[:8] or 'unknown'}", flush=True)
     try:
         srv.serve_forever()
     except KeyboardInterrupt:
