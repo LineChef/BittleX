@@ -15,6 +15,7 @@ import datetime as dt
 import glob
 import json
 import os
+import subprocess
 import sys
 
 HERE = os.path.dirname(os.path.abspath(__file__))
@@ -139,7 +140,7 @@ def falls(folder: str, a: float, b: float) -> dict:
             what += " (peak %d\u00b0)" % round(sm["peak_tilt_deg"])
         # righted_s is set only when the record saw him come back upright
         rec = True if sm.get("righted_s") is not None else None
-        out.append({"t": round(t), "what": what, "recovered": rec})
+        out.append({"t": round(t), "what": what, "kind": "start" if what.startswith("found") else "running", "recovered": rec})
     return {"items": out}
 
 
@@ -198,7 +199,7 @@ def goals(journal: list, a: float, b: float) -> list:
     return [{"goal": k, "attempts": v} for k, v in by.items()]
 
 
-def build(pull: str, at: str | None) -> dict:
+def build(pull: str, at: str | None, fresh: dict | None = None) -> dict:
     mem_rows = jl(pick(pull, "memory_log.jsonl", f"{G2MEM}/goals/memory_log.jsonl"))
     journal = jl(pick(pull, "goal_journal.jsonl", f"{G2MEM}/goals/goal_journal.jsonl"))
     cl = clusters([ts(r["t"]) for r in mem_rows if r.get("kind") == "sample"])
@@ -219,12 +220,15 @@ def build(pull: str, at: str | None) -> dict:
     nxt_path = os.path.expanduser("~/g2_reports/data/next_session.json")
     nxt = json.load(open(nxt_path)).get("rows", []) if os.path.exists(nxt_path) else []
     prev_mem = memory(mem_rows, pa, pb)["min"] if pa else None
-    nfall = None if fl.get("missing") else len(fl["items"])
-    failed = None if fl.get("missing") else sum(1 for f in fl["items"] if f["recovered"] is False)
+    # only falls count (owner 2026-12-19): a record that opened with him already tilted at a service start is shown, labeled, and not counted
+    real = [] if fl.get("missing") else [f for f in fl["items"] if f["kind"] == "running"]
+    nfall = None if fl.get("missing") else len(real)
+    n_start = None if fl.get("missing") else len(fl["items"]) - len(real)
+    failed = None if fl.get("missing") else sum(1 for f in real if f["recovered"] is False)
     fall_level = "none" if nfall is None else "good" if nfall == 0 else "critical" if nfall >= 2 or failed else "warning"
     tiles = {
         "memory": {"value": mem["min"], "level": level(mem["min"], MEM_GOOD, MEM_WARN), "prev": prev_mem, "better": "higher"},
-        "falls": {"value": nfall, "level": fall_level, "prev": None, "better": "lower"},
+        "falls": {"value": nfall, "level": fall_level, "prev": None, "better": "lower", "start": n_start},
         "fallback": {"value": None if pf.get("missing") or pf.get("share") is None else round(pf["share"] * 100, 1),
                      "level": "none" if pf.get("missing") or pf.get("share") is None else level(pf["share"], FB_GOOD, FB_WARN, False), "prev": None, "better": "lower"},
         "recognition": {"value": None if rec.get("missing") or rec["share"] is None else round(rec["share"] * 100), "level": "none" if rec.get("missing") or rec["share"] is None else level(rec["share"], REC_GOOD, REC_WARN), "prev": None, "better": "higher"},
@@ -241,18 +245,47 @@ def build(pull: str, at: str | None) -> dict:
     missing = [n for n, d in (("battery", bat), ("falls", fl), ("Mac fallback", pf), ("recognition", rec)) if d.get("missing")]
     return {"generated": clock(dt.datetime.now().timestamp()), "session": {"start": round(a), "end": round(b), "label": clock(a), "length_min": round((b - a) / 60), "prev": bool(pa)},
             "tiles": tiles, "memory": mem, "battery": bat, "falls": fl, "perf": pf, "recognition": rec, "goals": gl, "anomalies": anomalies, "missing": missing, "next": nxt,
-            "levels": {"mem": [MEM_GOOD, MEM_WARN], "rec": [REC_GOOD, REC_WARN], "guess_min": GUESS_MIN}}
+            "fresh": fresh or {}, "levels": {"mem": [MEM_GOOD, MEM_WARN], "rec": [REC_GOOD, REC_WARN], "guess_min": GUESS_MIN}}
+
+
+CACHE = os.path.expanduser("~/g2_reports/pi_cache")
+
+
+def pull_from_pi() -> dict:
+    """Copy the Pi's logs into the persistent cache; the cache keeps the last good copy when the Pi is off."""
+    os.makedirs(CACHE, exist_ok=True)
+    if not os.environ.get("G2_PI"):
+        return {"live": False, "why": "G2_PI is not set"}
+    try:
+        r = subprocess.run(["bash", os.path.join(HERE, "pi_read.sh"), "logs-pull", CACHE], capture_output=True, text=True, timeout=180)
+    except (subprocess.TimeoutExpired, OSError) as e:
+        return {"live": False, "why": type(e).__name__}
+    if r.returncode != 0 or not r.stdout.strip():  # logs-pull prints the folder only when the journal copy worked
+        return {"live": False, "why": "the Pi did not answer"}
+    stamp = dt.datetime.now().timestamp()
+    open(os.path.join(CACHE, "pulled_at"), "w").write(str(stamp))
+    return {"live": True, "at": clock(stamp)}
 
 
 def main(argv: list) -> int:
     opts = dict(a[2:].split("=", 1) for a in argv[1:] if a.startswith("--") and "=" in a)
     out = os.path.expanduser(opts.get("out", "~/g2_reports/dashboard"))
     os.makedirs(out, exist_ok=True)
-    data = build(os.path.expanduser(opts["pull"]) if opts.get("pull") else "", opts.get("at"))
+    if opts.get("pull"):
+        pull, fresh = os.path.expanduser(opts["pull"]), {"live": True, "at": "pulled by hand"}
+    else:
+        # every build pulls first; with the Pi off it uses the last pulled copy and says how old it is
+        fresh = pull_from_pi()
+        pull = CACHE if os.path.exists(os.path.join(CACHE, "memory_log.jsonl")) else ""
+        if not fresh["live"]:
+            pa = os.path.join(CACHE, "pulled_at")
+            fresh["copy"] = clock(float(open(pa).read())) if os.path.exists(pa) else None
+    data = build(pull, opts.get("at"), fresh)
     json.dump(data, open(os.path.join(out, "data.json"), "w"), indent=1)
     if "--json-only" not in argv:
         tpl = open(os.path.join(HERE, "dashboard_template.html")).read()
         open(os.path.join(out, "index.html"), "w").write(tpl.replace("/*DATA*/null", json.dumps(data)))
+    print("Pi data: " + ("live pull " + fresh.get("at", "") if fresh["live"] else "NOT live (%s); last pulled copy: %s" % (fresh.get("why"), fresh.get("copy") or "none")))
     print(f"session {data['session']['label']} ({data['session']['length_min']} min); no data for: {', '.join(data['missing']) or 'nothing'}; written to {out}")
     return 0
 

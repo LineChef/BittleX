@@ -117,19 +117,21 @@ function render() {
   let h = `<header><div><h1>G2 · Session dashboard</h1><div class="when">${S.label}</div></div><div class="meta">${len}${batNow}<br>built ${D.generated}</div></header>`;
   h += `<div class="tiles">`;
   h += tile("Available memory", T.memory, T.memory.value ?? "–", " MB low point");
-  h += tile("Falls", T.falls, T.falls.value ?? "–", "", D.falls.missing ? "not pulled from the Pi" : trend(T.falls, ""));
+  h += tile("Falls", T.falls, T.falls.value ?? "–", "", D.falls.missing ? "not pulled from the Pi" : (T.falls.start ? `plus <b>${T.falls.start}</b> found tilted at service start (not counted)` : trend(T.falls, "")));
   h += tile("Mac fallback to Pi", T.fallback, T.fallback.value ?? "–", "% of calls", D.perf.missing ? "not pulled from the Pi" : (D.perf.share == null ? "no Mac calls logged" : trend(T.fallback, "%")));
   h += tile("Recognition right", T.recognition, T.recognition.value ?? "–", "% of reviewed", D.recognition.missing ? "no review logged" : `${D.recognition.judged} judged pictures · <b>new</b>, no earlier review to compare`);
   h += `</div>`;
+  const F = D.fresh || {};
+  if (F.live === false) h += `<div class="anom" style="border-color:var(--serious)">⏱ Pi data is not live (${F.why}). ${F.copy ? "Battery, falls, fallback and memory come from the copy pulled " + F.copy + "." : "No earlier Pi copy exists."}</div>`;
   if (D.anomalies.length) h += `<div class="anom">⚠ ${D.anomalies.join(" · ")}</div>`;
 
   h += `<div class="row2"><div class="card"><h2>Available memory</h2><p class="sub">Pi RAM free · low point ${D.memory.min ?? "–"} MB · dotted lines = voice service restarts (${D.memory.restarts.length})</p><div id="memc"></div></div>`;
   h += `<div class="card"><h2>Battery</h2><p class="sub">Pack percent over the session</p><div id="batc">${D.battery.missing ? missing("battery") : ""}</div></div></div>`;
 
-  h += `<div class="card"><h2>Falls</h2>`;
+  h += `<div class="card"><h2>Falls and service-start tilts</h2>`;
   if (D.falls.missing) h += missing("fall");
-  else if (!D.falls.items.length) h += `<p class="sub">No falls this session.</p>`;
-  else { h += `<p class="sub">${D.falls.items.length} fall${D.falls.items.length > 1 ? "s" : ""}: dot = when (hover for what G2 was doing; grey = righting not confirmed)</p><div id="fallc"></div>`; }
+  else if (!D.falls.items.length) h += `<p class="sub">No falls or tilts this session.</p>`;
+  else { h += `<p class="sub">${D.falls.items.length} fall${D.falls.items.length > 1 ? "s" : ""}: amber = a fall, violet = found tilted at service start (not a fall, not counted); hover for the peak tilt and whether righting is recorded</p><div id="fallc"></div>`; }
   h += `</div>`;
 
   h += `<div class="card"><h2>Mac vs Pi</h2>`;
@@ -187,7 +189,7 @@ function render() {
     const W = 900, H = 90, L = 10, t0 = S.start, t1 = Math.max(S.end, t0 + 60), x = (t) => L + (t - t0) / (t1 - t0) * (W - 2 * L);
     let s = `<svg viewBox="0 0 ${W} ${H}"><line x1="${L}" x2="${W - L}" y1="50" y2="50" stroke="#474747" stroke-width="2"/>`;
     D.falls.items.forEach((f, i) => {
-      const c = f.recovered === true ? "#fbb315" : f.recovered === false ? "#dc3c3d" : "#9c9c9c";
+      const c = f.recovered === false ? "#dc3c3d" : f.kind === "start" ? "#9887ef" : "#fbb315";
       s += `<circle cx="${x(f.t)}" cy="50" r="8" fill="${c}" stroke="#191919" stroke-width="2" data-i="${i}"/><text x="${x(f.t)}" y="${i % 2 ? 80 : 28}" text-anchor="middle">${fmtT(f.t)}</text>`;
     });
     fc.innerHTML = s + `</svg>`;
