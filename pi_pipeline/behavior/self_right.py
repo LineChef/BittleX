@@ -130,14 +130,26 @@ def _ease(a, b, n):
     return [[a[j] + (b[j] - a[j]) * (1 - math.cos(math.pi * k / n)) / 2 for j in range(8)] for k in range(1, n + 1)]
 
 
-def gait_message(side: str, *, bottom_shoulder: int = BOTTOM_SHOULDER, bottom_knee: int = BOTTOM_KNEE) -> bytes:
+SHORT_HOLD_FRAMES = 35   # the short gait: rest, the kick, legs up, then this many held frames (about 0.64 s or more in all), no ease back (the stop comes at LEGS_UP_S)
+
+
+def short_gait_on() -> bool:
+    """`G2_SELF_RIGHT_SHORT_GAIT=1`: the gait without its ease-back frames and with a shorter hold (740 bytes instead of 1020), so the kick's write is about a quarter shorter and the legs start sooner after the claw's straightening jump. Default off."""
+    return os.environ.get("G2_SELF_RIGHT_SHORT_GAIT", "0").strip() == "1"
+
+
+def gait_message(side: str, *, bottom_shoulder: int = BOTTOM_SHOULDER, bottom_knee: int = BOTTOM_KNEE, short: bool | None = None) -> bytes:
     """The legs' K gait (period = frame count, angle ratio 2) for `side` ("right" or "left")."""
+    short = short_gait_on() if short is None else short
     f0, f1 = list(F0), list(F1)
     f1[1], f1[5] = bottom_shoulder, bottom_knee
     if side == "left":
         f0, f1 = [f0[i] for i in SWAP], [f1[i] for i in SWAP]
     a, b, c, d = FRAMES
-    frames = ([REST] + _ease(REST, f0, a - 1) + _ease(f0, f1, b) + [f1] * c + _ease(f1, REST, d))[:127]
+    if short:
+        frames = [REST] + _ease(REST, f0, a - 1) + _ease(f0, f1, b) + [f1] * SHORT_HOLD_FRAMES
+    else:
+        frames = ([REST] + _ease(REST, f0, a - 1) + _ease(f0, f1, b) + [f1] * c + _ease(f1, REST, d))[:127]
     payload = [len(frames), 0, 0, 2] + [int(round(v / 2)) for f in frames for v in f]
     if not all(-125 <= v <= 125 for v in payload[4:]):
         raise ValueError("a gait angle is out of range")
@@ -540,7 +552,7 @@ def _tally_try(t: dict, source: str = "service") -> None:
         if source == "hand" and t.get("trace"):
             trace = stamp + ".tsv"
             _append(trace, "t\ttilt\tay\n", "".join("\t".join(str(v) for v in r) + "\n" for r in t["trace"]))
-        settings = (f"source {source} goal {_activity()} side {t.get('side')} start_arm {list(t.get('start_arm') or [])} claw_s {round(legs_up_seconds() + settle_up_seconds(), 3)} legs_up_s {legs_up_seconds()} settle_s {settle_up_seconds()} arm_last_s {arm_last_seconds()} stream {'on' if stream_on() else 'off'} "
+        settings = (f"source {source} goal {_activity()} side {t.get('side')} start_arm {list(t.get('start_arm') or [])} claw_s {round(legs_up_seconds() + settle_up_seconds(), 3)} legs_up_s {legs_up_seconds()} settle_s {settle_up_seconds()} arm_last_s {arm_last_seconds()} stream {'on' if stream_on() else 'off'} short_gait {'on' if short_gait_on() else 'off'} "
                     f"guard_deg {CLAW_GUARD_DEG} tilt_before_claw {t.get('tilt_before_claw')} rest_on_belly {t.get('rest_at') is not None} "
                     f"frs {BOTTOM_SHOULDER} frk {BOTTOM_KNEE} jaw {JAW} try {t.get('try_n')} counted {'yes' if t.get('counted', True) else 'no'} write_s {t.get('write_s')}"
                     + (f" late {t.get('aborted_late')} {t.get('late_s')}" if t.get("aborted_late") else "") + (" guard tilt" if t.get("guard") else "")

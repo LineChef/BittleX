@@ -9,6 +9,7 @@
     g2flip run ... --legs-up S --settle S           timing for this try only (seconds from the kick's echo to the leg stop, baseline 0.62; wait before the
                                                   claw jump, baseline 1.0). Leave both out = the baseline move.
     g2flip run ... --stream                       the swing as full-speed `o` jumps with the claw centred in every one, not the firmware gait (default off).
+    g2flip run ... --short-gait                   the kick's gait without its ease-back frames (740 bytes, not 1020): a shorter write, so the legs start sooner after the claw straightens.
     g2flip tally                                  the Pi's tally of every try (ROLLED or STAYED), with the notes added here; then the hand
                                                   tries' rate and, on their own lines, the service's self-righting after
                                                   real falls: per fall (falls.tsv) and per try, by side and by start arm.
@@ -73,13 +74,15 @@ def run(args: list[str]) -> int:
     rest = []
     it = iter(args)
     for a in it:
-        if a == "--stream":
+        if a == "--short-gait":
+            env += "G2_SELF_RIGHT_SHORT_GAIT=1 "
+        elif a == "--stream":
             env += "G2_SELF_RIGHT_STREAM=1 "
         elif a in ("--legs-up", "--settle", "--arm-last"):
             try:
                 v = float(next(it))
             except (StopIteration, ValueError):
-                print("usage: g2flip run [left|right] [--legs-up SECONDS] [--settle SECONDS] [--arm-last S] [--stream]")
+                print("usage: g2flip run [left|right] [--legs-up SECONDS] [--settle SECONDS] [--arm-last S] [--stream] [--short-gait]")
                 return 2
             env += f"{ {'--legs-up': 'G2_SELF_RIGHT_LEGS_UP_S', '--settle': 'G2_SELF_RIGHT_SETTLE_S', '--arm-last': 'G2_SELF_RIGHT_ARM_LAST_S'}[a] }={v} "
         else:

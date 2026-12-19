@@ -975,3 +975,13 @@ def test_arm_last_gap_defaults_and_clamps(monkeypatch):
     assert SR.arm_last_seconds() == SR.MIN_ARM_LAST_S and SR.settle_up_seconds() == SR.MIN_SETTLE_S
     monkeypatch.setenv("G2_SELF_RIGHT_ARM_LAST_S", "5")
     assert SR.arm_last_seconds() == 0.3
+
+
+def test_short_gait_is_a_prefix_of_the_full_gait_and_smaller(monkeypatch):
+    monkeypatch.delenv("G2_SELF_RIGHT_SHORT_GAIT", raising=False)
+    full, short = SR.gait_message("left", short=False), SR.gait_message("left", short=True)
+    assert SR.gait_message("left") == full                                   # default off
+    assert len(short) < 0.8 * len(full) and short[1] == 57 + SR.SHORT_HOLD_FRAMES
+    assert full[5:5 + 8 * 57] == short[5:5 + 8 * 57]                         # the same rest, kick and legs-up frames
+    monkeypatch.setenv("G2_SELF_RIGHT_SHORT_GAIT", "1")
+    assert SR.gait_message("left") == short
