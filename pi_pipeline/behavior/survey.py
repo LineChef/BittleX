@@ -51,7 +51,7 @@ def survey_config_from_env() -> SurveyConfig:
             return max(0.0, float(os.environ.get(name, default)))
         except ValueError:
             return default
-    return SurveyConfig(cooldown_s=_f("G2_SURVEY_COOLDOWN_S", 60.0), first_delay_s=_f("G2_SURVEY_FIRST_S", 30.0), looks=os.environ.get("G2_SURVEY_LOOKS", "0") == "1", check=os.environ.get("G2_SURVEY_CHECK", "1") != "0")     # `G2_SURVEY_LOOKS=1` = also look left and right (OFF by default: open-loop timed turns were off by 30 to 70 deg and G2 has no head to pan, 2026-10-10)
+    return SurveyConfig(cooldown_s=_f("G2_SURVEY_COOLDOWN_S", 120.0), first_delay_s=_f("G2_SURVEY_FIRST_S", 30.0), looks=os.environ.get("G2_SURVEY_LOOKS", "0") == "1", check=os.environ.get("G2_SURVEY_CHECK", "1") != "0")     # `G2_SURVEY_LOOKS=1` = also look left and right (OFF by default: open-loop timed turns were off by 30 to 70 deg and G2 has no head to pan, 2026-10-10)
 
 
 class Survey:
@@ -73,7 +73,10 @@ class Survey:
     # Owner, 2026-12-17: a 5-minute roam spent most of its time in survey stops (6 stops of 30 to 40 s, about a fifth of it walking). So the scheduled pictures scale with the roam, one per
     # `MILESTONE_EVERY_S` seconds (at most four, at least one: 300 s gets three, 400 s or more the usual four), and every stop but the last picture waits until the stops so far have taken no more
     # than `MAX_SHARE` of the roam time gone by (a stop is counted from its start until the driver walks on: `began` to `closed`; the planned 11.7 s undercounted a real 40 s claw-look stop).
-    MILESTONE_EVERY_S = 100.0
+    # Owner, 2026-12-19: fewer claw looks, and none right after a stand-up: one scheduled picture per `MILESTONE_EVERY_S` seconds of roam (300 s gets two, 450 s three, 600 s or more four), and the
+    # picture-only stops (the cooldown) come at most every 120 s. No stop starts within `AFTER_STAND_HOLD_S` of a stand-up (`Survey.stand_held`; the driver reads it from the link).
+    MILESTONE_EVERY_S = 150.0
+    AFTER_STAND_HOLD_S = 20.0
     MAX_SHARE = 1.0 / 3.0
     milestones: tuple = MILESTONES
     spent_s: float = 0.0
@@ -86,6 +89,10 @@ class Survey:
         self.roam_s, self._taken, self.spent_s = float(roam_s or 0.0), set(), 0.0
         n = max(1, min(len(self.MILESTONES), int(self.roam_s // self.MILESTONE_EVERY_S))) if self.roam_s > 0 else len(self.MILESTONES)
         self.milestones = self.MILESTONES if n == len(self.MILESTONES) else tuple(min(0.99, (k + 1) / n) for k in range(n))
+
+    def stand_held(self, since_stand_s: float | None) -> bool:
+        """True while the last stand-up (any stand-up: the roam's own, after a look, after a sag) is under `AFTER_STAND_HOLD_S` seconds old: no survey stop starts then. None = no stand-up known."""
+        return since_stand_s is not None and since_stand_s < self.AFTER_STAND_HOLD_S
 
     def share_ok(self, elapsed: float) -> bool:
         """True when the stops so far have taken no more than `MAX_SHARE` of the `elapsed` roam seconds (the last scheduled picture ignores this)."""

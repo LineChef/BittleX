@@ -115,7 +115,7 @@ Exploration and walls
 - `G2_WALL_LOOK_SLOW_S`: Default: 10 (5 with `G2_NAV_WALL_FOLLOW` on). The look interval when no wall was seen within 40 in in the last 20 s (3 s otherwise)
 - `G2_INTEREST_EVERY_S`: Default: 3 with steering, else 10. The look interval (overrides the above)
 - `G2_PICTURE_PREP_EVERY_S`: Default: 0. Camera warm-up for every picture (0) or only every N seconds
-- `G2_SURVEY_COOLDOWN_S`, `G2_SURVEY_FIRST_S`: Default: 60, 30. At most one picture stop this often; the first after this long
+- `G2_SURVEY_COOLDOWN_S`, `G2_SURVEY_FIRST_S`: Default: 120, 30. At most one picture stop this often; the first after this long
 - `G2_WALL_CAL`, `G2_WALL_LOG`, `G2_WALL_PICS`: Default: under `~/.local/share/g2/`. Calibration file, look log, ring of near-wall pictures
 - `~/.local/share/g2/groom.json`: Default: `{"apply": false}` until `g2groom on`. Whether the start-of-session picture grooming applies (moves the extras aside and queues the Pi's trash) or only reports
 - `~/.local/share/g2/ball_color.json`: Default: written by the chase from close samples. The ball's own colour remembered between sessions so the colour pass finds a far pale ball from the first look
@@ -179,7 +179,7 @@ Exploration pictures, contact and one-sound-at-a-time
 - `G2_SURVEY_CHECK`: Default: on. A survey stop is look up, look down, stand, firmware `check` (`kck`, the body lean; G2 has no head to pan), stand, settle, one picture; `0` skips the check
 - `G2_SURVEY_LOOKS`: Default: off. `1` adds left and right turns with a throwaway picture each (open-loop turns were off by 30 to 70 deg)
 - `G2_NEAR_LOOK_IN`: Default: 30. A wall this close (inches) starts the fast 3 s wall looks and blocks surveys and object checks for 20 s
-- `G2_SURVEY_FIRST_S`, `G2_SURVEY_COOLDOWN_S`, `G2_INTEREST_FALLBACK_S`: Default: 30, 60, 300. Survey pacing; the fallback is a random 0.6 to 1.4 times this
+- `G2_SURVEY_FIRST_S`, `G2_SURVEY_COOLDOWN_S`, `G2_INTEREST_FALLBACK_S`: Default: 30, 120, 300. Survey pacing; the fallback is a random 0.6 to 1.4 times this
 - `G2_WALL_KEEP_ALL`: Default: off. `1` keeps a picture of every wall look (a hit test); `tools/g2_explore.sh` passes it through
 - `G2_IMU_CONTACT`: Default: on. The walk loop's heading-jitter signal (6 deg per IMU update over 3 s, 8 samples) starts the hit sequence (oof, back up, turn) even when vision says clear
 - `G2_CONTACT_PICS`, `G2_CONTACT_PICS_DIR`: Default: on, `~/.local/share/g2/contact_pictures`. Two instant frames at a stall or hit, for diagnosis only

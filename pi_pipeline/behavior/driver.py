@@ -365,6 +365,7 @@ class BehaviorDriver:
         self.cliff = cliff
         self._capture_root = capture_root
         self._choreo = _Choreo(clock=clock)
+        self.stood_ago = None                 # callable() -> seconds since the last stand-up, or None (explore_session sets it from the link): survey stops wait after a stand-up
         self.survey: Survey | None = None     # off until enable_survey(): stops at the end of exploration legs to look down and up and take pictures
         self._clock_fn = clock
         self._session_dir: str | None = None
@@ -571,6 +572,8 @@ class BehaviorDriver:
         """Whether a survey stop starts now, and the kind of its picture. The four milestone pictures (25, 50, 75 and 99 percent of the roam) come first: at a good moment
         (a finished wall turn, the end of a leg), or after waiting `Survey.MILESTONE_WAIT_S` for one, wherever he is. Otherwise the usual cooldown and gate decide ("after_bow")."""
         s = self.survey
+        if self.stood_ago is not None and s.stand_held(self.stood_ago()):
+            return None                                       # a stand-up is under 20 s old: no look right after it (owner, 2026-12-19)
         if self._roam_began_at is not None:
             elapsed = now - self._roam_began_at
             i = s.milestone_due(elapsed)

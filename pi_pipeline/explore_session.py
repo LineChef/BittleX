@@ -398,6 +398,7 @@ def _run_session(args, shared: SharedParts | None = None) -> str:
             from .behavior import claw_survey
             look_link = consumer()                                                                   # the look reads the IMU through its own stream: a direct poll on the link would take frames from the guards
             rt.bindings.claw_look = lambda kind: claw_survey.run_claw_look(look_link, saver, kind, miss_skips=True)          # a look is the claw look when the arm is fitted (behavior/claw_survey.py)
+        rt.driver.stood_ago = getattr(link, "seconds_since_stand_up", None)                         # survey stops wait 20 s after any stand-up (owner, 2026-12-19)
         rt.driver._choreo.hold = rt.bindings.claw_running           # the stand-up after a claw look waits for the look to finish (a slow camera made it overrun)
         hub = getattr(getattr(rt, "_sensors", None), "__self__", None)
         if hub is not None and hasattr(hub, "yaw_deg") and getattr(rt.bindings, "walker", None) is not None:

@@ -325,7 +325,7 @@ def test_first_picture_waits_and_the_pacing_comes_from_the_environment(monkeypat
     monkeypatch.delenv("G2_SURVEY_COOLDOWN_S", raising=False)
     monkeypatch.delenv("G2_SURVEY_FIRST_S", raising=False)
     c = survey_config_from_env()
-    assert (c.cooldown_s, c.first_delay_s) == (60.0, 30.0)
+    assert (c.cooldown_s, c.first_delay_s) == (120.0, 30.0)
     monkeypatch.setenv("G2_SURVEY_COOLDOWN_S", "90")
     monkeypatch.setenv("G2_SURVEY_FIRST_S", "bad")
     c = survey_config_from_env()
@@ -450,7 +450,7 @@ def test_four_milestone_pictures_are_scheduled_at_25_50_75_and_99_percent_of_the
     """Owner, 2026-10-18: one survey picture at 25, 50, 75 and 99 percent of the exploration, so there are always four."""
     from pi_pipeline.explore_session import apply_roam_limits
     d, c = mk()
-    apply_roam_limits(d, 400.0)                                     # as the session does: the roam lasts as long as --roam-s says (this also arms the milestones)
+    apply_roam_limits(d, 600.0)                                     # as the session does: the roam lasts as long as --roam-s says (this also arms the milestones)
     d.survey.cfg.cooldown_s = 1e9                                   # the usual cooldown must not matter for them
     d.tick(DriverInputs(arm_explore=True, frame=[]))
     walking(d)
@@ -459,9 +459,9 @@ def test_four_milestone_pictures_are_scheduled_at_25_50_75_and_99_percent_of_the
     lead = d.survey.shot_lead_s
     kinds = []
     for n, (pct, kind) in enumerate(((0.25, "after_bow_m25"), (0.50, "after_bow_m50"), (0.75, "after_bow_m75"), (0.99, "after_bow_m99"))):
-        c.t = t0 + pct * 400.0 - lead - 1.0
+        c.t = t0 + pct * 600.0 - lead - 1.0
         assert not [e for e in d.tick(DriverInputs(frame=[])).effects if e.kind is EffectKind.SKILL]      # not yet due
-        c.t = t0 + pct * 400.0 - lead + 0.1
+        c.t = t0 + pct * 600.0 - lead + 0.1
         out = d.tick(DriverInputs(frame=[])).effects                                                      # due, but no good moment yet: it waits (the last one cannot: the roam is ending)
         if n < 3:
             assert not [e for e in out if e.kind is EffectKind.SKILL]
@@ -473,7 +473,7 @@ def test_four_milestone_pictures_are_scheduled_at_25_50_75_and_99_percent_of_the
             c.adv(0.25)
             shots += [e.payload for e in d.tick(DriverInputs(frame=[])).effects if e.kind is EffectKind.CAPTURE]
         kinds += [p[1] for p in shots]
-        c.t = t0 + 400.0 * pct + 35.0
+        c.t = t0 + 600.0 * pct + 35.0
     assert kinds == ["after_bow_m25", "after_bow_m50", "after_bow_m75", "after_bow_m99"]
 
 
@@ -492,11 +492,11 @@ def test_a_milestone_takes_a_good_moment_at_once_and_no_milestones_without_a_roa
     assert [e.payload for e in t.effects if e.kind is EffectKind.SKILL] == ["ksit"]
 
 
-def test_the_scheduled_pictures_scale_with_the_roam_one_per_100_seconds_and_the_last_is_at_99_percent():
-    """Owner, 2026-12-17: a 5-minute roam got four stops and walked about a fifth of the time."""
+def test_the_scheduled_pictures_scale_with_the_roam_one_per_150_seconds_and_the_last_is_at_99_percent():
+    """Owner, 2026-12-17: a 5-minute roam got four stops and walked about a fifth of the time; owner, 2026-12-19: fewer looks (one per 150 s)."""
     from pi_pipeline.behavior.survey import Survey
     s = Survey()
-    for roam, want in ((400.0, (0.25, 0.5, 0.75, 0.99)), (900.0, (0.25, 0.5, 0.75, 0.99)), (300.0, (1 / 3, 2 / 3, 0.99)), (200.0, (0.5, 0.99)), (100.0, (0.99,)), (30.0, (0.99,))):
+    for roam, want in ((600.0, (0.25, 0.5, 0.75, 0.99)), (900.0, (0.25, 0.5, 0.75, 0.99)), (450.0, (1 / 3, 2 / 3, 0.99)), (300.0, (0.5, 0.99)), (200.0, (0.99,)), (30.0, (0.99,))):
         s.set_roam(roam)
         assert s.milestones == want, roam
 
@@ -612,3 +612,22 @@ def test_a_blocking_skill_does_not_eat_into_the_gap_behind_it():
     assert ch.pump() == []
     now[0] = 3.9
     assert [e.payload for e in ch.pump()] == ["kbuttUp"]
+
+
+def test_no_survey_stop_starts_within_20_seconds_of_a_stand_up_and_the_driver_reads_it_from_the_link():
+    """Owner, 2026-12-19: no claw look right after a stand-up (a look began 7 s and 10 s after one)."""
+    from pi_pipeline.behavior.survey import Survey
+    s = Survey()
+    assert not s.stand_held(None) and s.stand_held(0.0) and s.stand_held(19.9) and not s.stand_held(20.0)
+    d, c = mk()
+    from pi_pipeline.explore_session import apply_roam_limits
+    apply_roam_limits(d, 300.0)
+    d.survey.cfg.cooldown_s = 0.0
+    d.tick(DriverInputs(arm_explore=True, frame=[]))
+    walking(d)
+    d.tick(DriverInputs(frame=[]))
+    t0 = d._roam_began_at
+    d.stood_ago = lambda: 5.0
+    assert d._survey_shot(t0 + 299.0 * 0.99, good_moment=True) is None
+    d.stood_ago = lambda: 25.0
+    assert d._survey_shot(t0 + 299.0 * 0.99, good_moment=True) == "after_bow_m99"

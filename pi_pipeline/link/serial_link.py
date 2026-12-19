@@ -671,9 +671,14 @@ class SerialLink:
             self._ramping = False
 
     servos_off = True                             # the leg servos may be unpowered: after `d` (the firmware rest powers them off) and at start; a skill or `krest` powers them (owner, 2026-12-01)
+    def seconds_since_stand_up(self) -> float | None:
+        """Seconds since the last stand-up ended (None before the first one)."""
+        return None if self.last_stand_up_mono is None else time.monotonic() - self.last_stand_up_mono
+
     fall_count = 0                                # falls this link has seen (a tipped stand-up, the stand guard): a goal or chase that started before compares it
     fall_latched_at: float | None = None          # set by note_fall: every move is refused until clear_fall (a new goal session or exploration)
     fall_latched_why = ""
+    last_stand_up_mono: float | None = None       # time.monotonic() when the last stand-up ended (survey stops wait 20 s after it)
     last_stand_up: dict | None = None             # the last stand-up's summary (when, who asked, outcome, peak tilt), for the fall record
     _still_peak = 0.0                             # the largest body tilt read since the last motion command (he was handled while lying, the IMU says)
     _still_frames = 0
@@ -1155,6 +1160,7 @@ class SerialLink:
         if not ok:
             ev["outcome"] = "refused"
         wall_rest = ev.pop("wall_rest", None)
+        self.last_stand_up_mono = time.monotonic()
         self.last_stand_up = {"t": time.strftime("%H:%M:%S"), "outcome": ev.get("outcome"), "caller": ev.get("caller"), "peak_deg": (ev.get("during") or {}).get("peak_deg"),
                               "powered_rest_first": ev.get("powered_rest_first"), "rest_refresh": ev.get("rest_refresh"), "peak_gravity_deg": (ev.get("during") or {}).get("peak_gravity_deg"),
                               "start": ev.get("start"), "servos_off": ev.get("servos_off"), "pack_v": ev.get("pack_v"), "service_up_s": ev.get("service_up_s"),
