@@ -11,6 +11,7 @@ Step-by-step instructions for running, configuring and setting up G2. Start with
 - [`voice-commands.md`](voice-commands.md): Every voice command G2 responds to — local commands + conversational skills, plus G2's character sounds.
 - [`review-page.md`](review-page.md): The review page (`g2pics`): naming and promoting pictures into the object gallery, room tags, the Trash with Undo, the tabs, and what works without it.
 - [`exploration-mode.md`](exploration-mode.md): How exploration mode works: starting it, legs, picture stops, wall steering and hit detection, sounds, ending it, where the logs are.
+- [`session-dashboard.md`](session-dashboard.md): The after-session dashboard: what each tile and chart shows, its thresholds, how recognition is judged, and how to pull the Pi logs and build it.
 
 ### Configure
 
