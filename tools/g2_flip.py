@@ -78,18 +78,18 @@ def run(args: list[str]) -> int:
             env += "G2_SELF_RIGHT_SHORT_GAIT=1 "
         elif a == "--stream":
             env += "G2_SELF_RIGHT_STREAM=1 "
-        elif a in ("--legs-up", "--settle", "--arm-last"):
+        elif a in ("--legs-up", "--settle", "--arm-last", "--guard"):
             try:
                 v = float(next(it))
             except (StopIteration, ValueError):
-                print("usage: g2flip run [left|right] [--legs-up SECONDS] [--settle SECONDS] [--arm-last S] [--stream] [--short-gait]")
+                print("usage: g2flip run [left|right] [--legs-up SECONDS] [--settle SECONDS] [--arm-last S] [--guard DEG] [--stream] [--short-gait]")
                 return 2
-            env += f"{ {'--legs-up': 'G2_SELF_RIGHT_LEGS_UP_S', '--settle': 'G2_SELF_RIGHT_SETTLE_S', '--arm-last': 'G2_SELF_RIGHT_ARM_LAST_S'}[a] }={v} "
+            env += f"{ {'--legs-up': 'G2_SELF_RIGHT_LEGS_UP_S', '--settle': 'G2_SELF_RIGHT_SETTLE_S', '--arm-last': 'G2_SELF_RIGHT_ARM_LAST_S', '--guard': 'G2_SELF_RIGHT_GUARD_DEG'}[a] }={v} "
         else:
             rest.append(a)
     args = rest
     if len(args) > 1 or (args and args[0] not in ("left", "right", "auto")):
-        print("usage: g2flip run [left|right] [--legs-up SECONDS] [--settle SECONDS] [--arm-last S] [--stream]  (unset = the baseline timing)")
+        print("usage: g2flip run [left|right] [--legs-up SECONDS] [--settle SECONDS] [--arm-last S] [--guard DEG] [--stream]  (unset = the baseline timing)")
         return 2
     state = _ssh("systemctl is-active g2-explore g2-punt g2-baseline g2-voice; test -e ~/.local/share/g2/goal_running && echo GOAL; true")
     lines = state.stdout.split()

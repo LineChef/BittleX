@@ -985,3 +985,19 @@ def test_short_gait_is_a_prefix_of_the_full_gait_and_smaller(monkeypatch):
     assert full[5:5 + 8 * 57] == short[5:5 + 8 * 57]                         # the same rest, kick and legs-up frames
     monkeypatch.setenv("G2_SELF_RIGHT_SHORT_GAIT", "1")
     assert SR.gait_message("left") == short
+
+
+def test_guard_limit_default_and_override(monkeypatch):
+    monkeypatch.delenv("G2_SELF_RIGHT_GUARD_DEG", raising=False)
+    assert SR.guard_deg() == SR.CLAW_GUARD_DEG == 105.0
+    monkeypatch.setenv("G2_SELF_RIGHT_GUARD_DEG", "180")
+    assert SR.guard_deg() == 180.0
+    monkeypatch.setenv("G2_SELF_RIGHT_GUARD_DEG", "50")
+    assert SR.guard_deg() == SR.CLAW_GUARD_DEG
+    link = Link()
+    clock = Clock()
+    SR.recover(link, Imu(link, [RIGHT, BELLY], kicked=(0.0, -9.0, -4.2)), clock=clock, sleep=clock.sleep)
+    monkeypatch.setenv("G2_SELF_RIGHT_GUARD_DEG", "180")
+    link2 = Link()
+    SR.recover(link2, Imu(link2, [RIGHT, BELLY], kicked=(0.0, -9.0, -4.2)), clock=clock, sleep=clock.sleep)
+    assert link.claw_jumps() == [] and link2.claw_jumps() != []
