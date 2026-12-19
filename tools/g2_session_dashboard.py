@@ -205,7 +205,8 @@ def build(pull: str, at: str | None, fresh: dict | None = None) -> dict:
     cl = clusters([ts(r["t"]) for r in mem_rows if r.get("kind") == "sample"])
     if not cl:
         raise SystemExit("no memory-log samples: nothing to build a session from")
-    i = len(cl) - 1
+    # the newest session of at least 10 minutes: a just-booted Pi with a few samples is not a session worth reporting
+    i = next((k for k in range(len(cl) - 1, -1, -1) if cl[k][1] - cl[k][0] >= 600), len(cl) - 1)
     if at:
         target = ts(at + ":00")
         i = next((k for k, (x, y) in enumerate(cl) if x - 600 <= target <= y + 600), i)
