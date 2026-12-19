@@ -39,6 +39,8 @@ The deployed policy is named by `DEFAULT_POLICY` in `pi_pipeline/gait/residual_p
 
 **Roll back** by setting `DEFAULT_POLICY` to the previous release file and running `tools/g2_deploy_when_online.sh --once`.
 
+Every deploy keeps the Pi's previous code in `~/bittleX/.ab/prev` (`tools/g2_ab_slot.sh`, hard links, almost no space). If the new code does not import, the files are put back before anything restarts. If the voice service does not stay up for 30 seconds after the restart (down, or restarted by systemd), the previous version is restored and the service restarted, and the deploy exits 4 ("ROLLED BACK"). The new version is tried once. `tools/g2_deploy_when_online.sh --rollback` does the same by hand. A silent board does not trigger it (that is the plug or power, not the code).
+
 3\. The on-Pi loop
 -----------------
 

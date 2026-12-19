@@ -191,6 +191,7 @@ Pi power and network
 - `g2wifi add HomeNet`: add a network
 - `g2deploy --once`: deploy now (no waiting)
 - `g2deploy --cancel`: stop a waiting deploy
+- `g2deploy --rollback`: put the Pi's previous deployed version back
 
 Voice and mic
 -------------

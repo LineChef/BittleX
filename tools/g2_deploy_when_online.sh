@@ -1,20 +1,23 @@
 #!/usr/bin/env bash
 # Wait for G2's Pi to come online, then deploy pi_pipeline/ and the deployed policy to it (rsync, as docs/guides/pi-bring-up.md section 7) and restart g2-voice. Needs G2_PI.
 #   g2_deploy_when_online.sh [--once] [--max-hours N] [--replace]     --once: check one time, deploy if the Pi answers, else exit 1.  default wait: 24 h
+#   g2_deploy_when_online.sh --rollback                    put the previous deployed version back on the Pi and restart the voice service (A/B slot below)
 #   g2_deploy_when_online.sh --cancel                      disarm the waiting watcher (it deploys ONCE, then exits; it never repeats on later power-ons)
 # Only one waiting watcher may exist (pid in ~/g2_logs/deploy_waiter.pid): a second start refuses unless --replace. A watcher deploys whatever the working tree holds when the Pi answers, so a stale one
 # can ship code hours after it was armed; check with `cat ~/g2_logs/deploy_waiter.pid` and cancel what you no longer want.
 # It deploys the last COMMIT, never the working folder: pi_pipeline/ is exported from HEAD at deploy time (2026-10-18: a waiting watcher shipped
 # half-finished, uncommitted code), and uncommitted changes under pi_pipeline/ are listed in the log as not deployed. Commit first, then deploy.
 # Log: ~/g2_logs/deploy_<time>.log. Writes ~/g2_logs/deploy_done when the deploy succeeded. The Pi's own .env, .venv and memory data are never touched.
+# A/B slot (tools/g2_ab_slot.sh, run on the Pi): before the rsync the Pi's live pi_pipeline/ is kept as ~/bittleX/.ab/prev. If the new code does not import, the files are put back and nothing restarts;
+# if the voice service does not stay up for 30 s after the restart (down, or restarted by systemd), the previous version is restored and the service restarted: exit 4. The new version is tried once.
 # g2-voice is NOT restarted while a baseline run (g2-baseline) is active: that unit stops g2-voice itself and starts it again when it ends.
 set -uo pipefail
 : "${G2_PI:?set G2_PI to user@host of the Pi}"
 ROOT="$(cd "$(dirname "$0")/.." && pwd)"
 LOGDIR="$HOME/g2_logs"; mkdir -p "$LOGDIR"
 LOG="$LOGDIR/deploy_$(date +%Y%m%d_%H%M%S).log"
-ONCE=0; MAX_H=24; REPLACE=0; CANCEL=0
-while [ $# -gt 0 ]; do case "$1" in --once) ONCE=1 ;; --max-hours) MAX_H="$2"; shift ;; --replace) REPLACE=1 ;; --cancel) CANCEL=1 ;; *) echo "usage: $0 [--once] [--max-hours N] [--replace] | --cancel"; exit 2 ;; esac; shift; done
+ONCE=0; MAX_H=24; REPLACE=0; CANCEL=0; ROLLBACK=0
+while [ $# -gt 0 ]; do case "$1" in --once) ONCE=1 ;; --max-hours) MAX_H="$2"; shift ;; --replace) REPLACE=1 ;; --cancel) CANCEL=1 ;; --rollback) ROLLBACK=1; ONCE=1 ;; *) echo "usage: $0 [--once] [--max-hours N] [--replace] | --rollback | --cancel"; exit 2 ;; esac; shift; done
 PIDFILE="$LOGDIR/deploy_waiter.pid"
 OLD=$(cat "$PIDFILE" 2>/dev/null || true)
 if [ -n "$OLD" ] && kill -0 "$OLD" 2>/dev/null; then ARMED=1; else ARMED=0; fi
@@ -56,6 +59,13 @@ if pissh "$G2_PI" 'systemctl is-active --quiet g2-explore || systemctl is-active
   exit 1
 fi
 
+AB="$ROOT/tools/g2_ab_slot.sh"
+if [ "$ROLLBACK" = 1 ]; then
+  say "rolling back to the previous deployed version"
+  pissh "$G2_PI" 'bash -s rollback' < "$AB" 2>&1 | tee -a "$LOG"; rc=${PIPESTATUS[0]}
+  [ "$rc" = 0 ] && say "ROLLED BACK" || say "rollback failed (exit $rc)"
+  exit "$rc"
+fi
 HEAD_SHORT=$(git -C "$ROOT" rev-parse --short HEAD) || { say "not a git checkout: NOT deploying"; exit 1; }
 EXPORT=$(mktemp -d "${TMPDIR:-/tmp}/g2deploy.XXXXXX")
 git -C "$ROOT" archive HEAD pi_pipeline | tar -x -C "$EXPORT" || { say "could not export commit $HEAD_SHORT: NOT deploying"; exit 1; }
@@ -65,6 +75,8 @@ if [ -n "$DIRTY" ]; then
   say "NOTE: $(echo "$DIRTY" | wc -l | tr -d ' ') uncommitted change(s) under pi_pipeline/ are NOT deployed (only commit $HEAD_SHORT is):"
   echo "$DIRTY" | head -10 | tee -a "$LOG"
 fi
+pissh "$G2_PI" 'bash -s snapshot' < "$AB" 2>&1 | tee -a "$LOG"
+[ "${PIPESTATUS[0]}" = 0 ] || { say "could not keep the previous version on the Pi: NOT deploying"; exit 1; }
 say "rsync pi_pipeline/ (commit $HEAD_SHORT)"
 # --checksum and no times: the export's file times are all the commit's, so files are compared by content; the filter drops the
 # "time differs only" lines so the log lists the files that really changed
@@ -106,13 +118,24 @@ fi
 wait "$IMPORT_PID" 2>/dev/null
 tee -a "$LOG" < "$IMPORT_OUT"
 IMPORT_RC=$(cat "$IMPORT_OUT.rc" 2>/dev/null || echo 1); rm -f "$IMPORT_OUT" "$IMPORT_OUT.rc"
-[ "$IMPORT_RC" = 0 ] || { say "the new code does not import on the Pi; NOT restarting g2-voice"; exit 1; }
+if [ "$IMPORT_RC" != 0 ]; then
+  say "the new code does not import on the Pi; NOT restarting g2-voice; putting the previous version back"
+  pissh "$G2_PI" 'bash -s restore' < "$AB" 2>&1 | tee -a "$LOG"
+  exit 1
+fi
 
 if pissh "$G2_PI" 'systemctl is-active --quiet g2-baseline'; then
   say "a baseline run is active: leaving g2-voice alone (it restarts after the run); the new code loads then"
 else
   say "restarting g2-voice"
   pissh "$G2_PI" 'sudo -n systemctl restart g2-voice; for i in 1 2 3 4 5 6 7 8 9 10; do systemctl is-active --quiet g2-voice && break; sleep 0.5; done; systemctl is-active g2-voice' 2>&1 | tee -a "$LOG"
+  say "watching the voice service for 30 s"
+  if ! pissh "$G2_PI" 'bash -s confirm 30' < "$AB" 2>&1 | tee -a "$LOG" | tail -n 1 | grep -q '^ok'; then
+    say "the new version did not come up: ROLLING BACK to the previous one"
+    pissh "$G2_PI" 'bash -s rollback' < "$AB" 2>&1 | tee -a "$LOG"
+    say "ROLLED BACK: the Pi runs the previous version again (log $LOG); the new commit $HEAD_SHORT needs a fix before the next deploy"
+    exit 4
+  fi
 fi
 say "Pi memory after the restart: $(pissh "$G2_PI" "free -m | awk '/Mem:/ {print \$7}'" 2>/dev/null) MB available (a change that costs memory shows here; the lowest seen in an exploration was 40 MB)"
 say "DEPLOYED. API call log on the Pi: ~/.local/share/g2/api_calls.jsonl  (python -m pi_pipeline.voice.api_log --last 40)"
