@@ -51,10 +51,20 @@ Checkpoint
 
 The move as it stood on Dec 19, 2026 (the claw jump 1.64 s after the kick, both sides rolled in the hand tries) is the git tag `self-right-baseline-2026-12-19`. Timing is dialed in through two settings that default to those numbers ([Settings](../guides/settings-switches.md)); unsetting them, or `git checkout self-right-baseline-2026-12-19 -- pi_pipeline/behavior/self_right.py`, returns to the baseline.
 
-Streamed swing (untested)
--------------------------
+Timing dial-in, Dec 19 (leg-claw collision)
+-------------------------------------------
 
-The firmware gait sets the claw only at its first frame, so the claw lies loose while the front legs swing past it (owner, Dec 19: the leg brushes it; a settle of 1.3 s cleared the leg but did not roll him, 1.15 to 1.28 s rolled). A 16-joint `K` skill would hold it, but the board breaks off behaviors while he lies flipped. With `G2_SELF_RIGHT_STREAM=1` the swing is sent as `o` pose jumps (the gait's own frames, sampled every 30 ms) with the claw centred in each step. Default off.
+Problem: the front leg on the side he lies on brushes the claw while the legs swing up, because the firmware gait sets the claw only at its first frame and the servo sags afterwards. The owner's mechanism: the claw has to stay straight until the legs have swung past it. All tries below were by hand on his left side.
+
+- Baseline (gap 0.15 s, settle 1.0 s, guard 105°): rolled 2 of 2 in the last hand tries, stayed twice in the service's tries that morning, and the service has rolled 7 of 17 tries on the left side overall. The leg collides on some tries.
+- Later pan (settle 1.15 to 1.28 s, gap 0.15 s): the leg cleared at 1.3 s, but he stayed; 1.15 to 1.28 s rolled with a slight brush. The window is narrow.
+- Gap 0 (no delay between the claw's centring jump and the swing): removed the collision on the first tries (settles 0.8 to 1.2 s), but those tries stayed. Later tries of the original timing with gap 0 rolled 3 of 3, and the owner still saw the leg colliding, so the collision is intermittent and gap 0 is not a fix.
+- Early pan with the guard raised to 180° (`G2_SELF_RIGHT_GUARD_DEG`, gap 0): settle 0.1 s rolled 3 of 5, 0.2 s 1 of 3, 0.3 s 3 of 5, 0.4 s 0 of 1, 0.5 s 1 of 2 (8 of 16 together). Two of the stays ended past 150° (nearly on his back, the pod at risk). The tilt before the claw jump (100° to 117°) did not predict the result, and the collision still happened. Without the guard raised, a settle under about 0.9 s reads over 105° and the guard blocks the claw jump (the claw "does not move").
+- Streamed swing (`G2_SELF_RIGHT_STREAM`): failed. The kick's angles (-176 to 200) are past an `o` command's signed-byte range, so the legs did not reach their poses; the tilt before the claw jump was 101° and he stayed. Do not use.
+- Short gait (`G2_SELF_RIGHT_SHORT_GAIT`, no ease-back, a 740-byte write): stayed once with the tilt before the claw jump at 101.5°, confounded with a 0.08 s gap. Not retried.
+- Owner's observation: a successful flip needs the back left leg all the way up; when it stops short he does not flip.
+
+Decision (owner, Dec 19): the default move stays as it is (gap 0.15 s, settle 1.0 s, guard 105°) and the collision work comes back later. Open: keep the claw straight while the legs swing past it without losing the roll, and watch the back left leg's travel. The hand-test switches stay in the code: `g2flip run left --legs-up S --settle S --arm-last S --guard DEG --short-gait` (settings in [Settings](../guides/settings-switches.md)).
 
 By hand
 -------
