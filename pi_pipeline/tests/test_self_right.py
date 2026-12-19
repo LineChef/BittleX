@@ -968,7 +968,10 @@ def test_stream_is_off_by_default(monkeypatch):
 def test_arm_last_gap_defaults_and_clamps(monkeypatch):
     monkeypatch.delenv("G2_SELF_RIGHT_ARM_LAST_S", raising=False)
     assert SR.arm_last_seconds() == SR.ARM_LAST_S == 0.15
-    monkeypatch.setenv("G2_SELF_RIGHT_ARM_LAST_S", "0.03")
-    assert SR.arm_last_seconds() == 0.03
+    monkeypatch.setenv("G2_SELF_RIGHT_ARM_LAST_S", "0.09")
+    assert SR.arm_last_seconds() == 0.09
+    monkeypatch.setenv("G2_SELF_RIGHT_ARM_LAST_S", "0")
+    monkeypatch.setenv("G2_SELF_RIGHT_SETTLE_S", "0")
+    assert SR.arm_last_seconds() == SR.MIN_ARM_LAST_S and SR.settle_up_seconds() == SR.MIN_SETTLE_S
     monkeypatch.setenv("G2_SELF_RIGHT_ARM_LAST_S", "5")
     assert SR.arm_last_seconds() == 0.3
