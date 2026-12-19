@@ -926,3 +926,17 @@ def test_go_on_after_fall_is_true_only_for_a_righted_fall_and_clears_the_latch_w
     assert SR.go_on_after_fall(None, since=0.0) is False
     monkeypatch.setattr(SR, "wait_until_done", lambda *a, **k: {"result": "righted"})
     assert SR.go_on_after_fall(link, since=0.0, stop=lambda: True) is False
+
+
+def test_timing_defaults_are_the_baseline_and_env_overrides_are_clamped(monkeypatch):
+    from pi_pipeline.behavior import self_right as sr
+    monkeypatch.delenv("G2_SELF_RIGHT_LEGS_UP_S", raising=False)
+    monkeypatch.delenv("G2_SELF_RIGHT_SETTLE_S", raising=False)
+    assert sr.legs_up_seconds() == sr.LEGS_UP_S == 0.62
+    assert sr.settle_up_seconds() == sr.SETTLE_UP_S == 1.0
+    monkeypatch.setenv("G2_SELF_RIGHT_LEGS_UP_S", "0.55")
+    monkeypatch.setenv("G2_SELF_RIGHT_SETTLE_S", "1.2")
+    assert (sr.legs_up_seconds(), sr.settle_up_seconds()) == (0.55, 1.2)
+    monkeypatch.setenv("G2_SELF_RIGHT_LEGS_UP_S", "9")
+    monkeypatch.setenv("G2_SELF_RIGHT_SETTLE_S", "junk")
+    assert (sr.legs_up_seconds(), sr.settle_up_seconds()) == (1.0, 1.0)

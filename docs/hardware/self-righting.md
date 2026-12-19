@@ -46,6 +46,11 @@ The fall guard every mode installs starts `pi_pipeline/behavior/self_right.py` a
 - In the basket goal a fall that ends righted does not end the session: he stands, searches, picks up and throws again (a registered exception in [Mode exceptions](../specification/mode-exceptions.md)). A chained basket session that starts with G2 on his side plays the flip up to twice first ([Basket goal](../goals/basket.md)).
 - Logged as a `self_right` motion event with each try's arm start, write timing and IMU trace, a row in the flip tally (`source service`) and a line in `falls.tsv`.
 
+Checkpoint
+----------
+
+The move as it stood on Dec 19, 2026 (the claw jump 1.64 s after the kick, both sides rolled in the hand tries) is the git tag `self-right-baseline-2026-12-19`. Timing is dialed in through two settings that default to those numbers ([Settings](../guides/settings-switches.md)); unsetting them, or `git checkout self-right-baseline-2026-12-19 -- pi_pipeline/behavior/self_right.py`, returns to the baseline.
+
 By hand
 -------
 

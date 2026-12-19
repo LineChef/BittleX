@@ -67,6 +67,24 @@ def enabled() -> bool:
     return os.environ.get("G2_SELF_RIGHT", "1").strip() != "0"
 
 
+def _env_s(name: str, default: float, lo: float, hi: float) -> float:
+    try:
+        v = float(os.environ.get(name, "").strip())
+    except ValueError:
+        return default
+    return min(hi, max(lo, v))
+
+
+def legs_up_seconds() -> float:
+    """Seconds from the kick's echo to the leg stop. `G2_SELF_RIGHT_LEGS_UP_S` overrides (0.30 to 1.00); unset or invalid = LEGS_UP_S, the move that is known to work (git tag self-right-baseline-2026-12-19)."""
+    return _env_s("G2_SELF_RIGHT_LEGS_UP_S", LEGS_UP_S, 0.30, 1.00)
+
+
+def settle_up_seconds() -> float:
+    """Seconds the legs stay up before the claw jump. `G2_SELF_RIGHT_SETTLE_S` overrides (0.0 to 2.5); unset or invalid = SETTLE_UP_S."""
+    return _env_s("G2_SELF_RIGHT_SETTLE_S", SETTLE_UP_S, 0.0, 2.5)
+
+
 def arm_name(arm) -> str:
     a = list(arm or [])[:3]
     return "centred" if a == ARM_CENTRED else str(a)
@@ -190,11 +208,13 @@ def _trace_rows(stamped: list, t0: float) -> list:
     return rows
 
 
-def flip_once(link, imu, side: str, *, legs_up_s: float = LEGS_UP_S, settle_s: float = SETTLE_UP_S, jaw: int = JAW,
+def flip_once(link, imu, side: str, *, legs_up_s: float | None = None, settle_s: float | None = None, jaw: int = JAW,
               clock=time.monotonic, sleep=time.sleep) -> dict:
     """One claw flip from `side`. Writes only through link.write_raw (the caller holds every other writer); every write goes to the command log once the flip is over.
     Returns {"side", "start_arm", "echo", "legs_up_at", "tilt_before_claw", "claw_at", "belly_at", "rest_at", "write_s", "chunk_max_s", "trace"}, plus "aborted_late" ("write" or "claw") and "late_s"
     when the kick was cut short, or "guard": "tilt" when the kick did not carry him to CLAW_GUARD_DEG (no claw jump, the rest pose on his side). rest_at is None when he never lay fully on his belly."""
+    legs_up_s = legs_up_seconds() if legs_up_s is None else legs_up_s
+    settle_s = settle_up_seconds() if settle_s is None else settle_s
     sent: list = []
     stamped: list = []
 
@@ -466,7 +486,7 @@ def _tally_try(t: dict, source: str = "service") -> None:
         if source == "hand" and t.get("trace"):
             trace = stamp + ".tsv"
             _append(trace, "t\ttilt\tay\n", "".join("\t".join(str(v) for v in r) + "\n" for r in t["trace"]))
-        settings = (f"source {source} goal {_activity()} side {t.get('side')} start_arm {list(t.get('start_arm') or [])} claw_s {CLAW_S} legs_up_s {LEGS_UP_S} settle_s {SETTLE_UP_S} "
+        settings = (f"source {source} goal {_activity()} side {t.get('side')} start_arm {list(t.get('start_arm') or [])} claw_s {round(legs_up_seconds() + settle_up_seconds(), 3)} legs_up_s {legs_up_seconds()} settle_s {settle_up_seconds()} "
                     f"guard_deg {CLAW_GUARD_DEG} tilt_before_claw {t.get('tilt_before_claw')} rest_on_belly {t.get('rest_at') is not None} "
                     f"frs {BOTTOM_SHOULDER} frk {BOTTOM_KNEE} jaw {JAW} try {t.get('try_n')} counted {'yes' if t.get('counted', True) else 'no'} write_s {t.get('write_s')}"
                     + (f" late {t.get('aborted_late')} {t.get('late_s')}" if t.get("aborted_late") else "") + (" guard tilt" if t.get("guard") else "")

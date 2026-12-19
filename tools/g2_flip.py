@@ -6,6 +6,8 @@
                                                   stop it with `g2stop voice` while G2 is still on his feet, BEFORE he is
                                                   laid on his side (the service's rest is an eased move the board turns into
                                                   its own stand-up while he lies flipped).
+    g2flip run ... --legs-up S --settle S           timing for this try only (seconds from the kick's echo to the leg stop, baseline 0.62; wait before the
+                                                  claw jump, baseline 1.0). Leave both out = the baseline move.
     g2flip tally                                  the Pi's tally of every try (ROLLED or STAYED), with the notes added here; then the hand
                                                   tries' rate and, on their own lines, the service's self-righting after
                                                   real falls: per fall (falls.tsv) and per try, by side and by start arm.
@@ -66,8 +68,22 @@ def _notes() -> dict[str, list[str]]:
 
 
 def run(args: list[str]) -> int:
+    env = ""
+    rest = []
+    it = iter(args)
+    for a in it:
+        if a in ("--legs-up", "--settle"):
+            try:
+                v = float(next(it))
+            except (StopIteration, ValueError):
+                print("usage: g2flip run [left|right] [--legs-up SECONDS] [--settle SECONDS]")
+                return 2
+            env += f"{'G2_SELF_RIGHT_LEGS_UP_S' if a == '--legs-up' else 'G2_SELF_RIGHT_SETTLE_S'}={v} "
+        else:
+            rest.append(a)
+    args = rest
     if len(args) > 1 or (args and args[0] not in ("left", "right", "auto")):
-        print("usage: g2flip run [left|right]")
+        print("usage: g2flip run [left|right] [--legs-up SECONDS] [--settle SECONDS]  (unset = the baseline timing)")
         return 2
     state = _ssh("systemctl is-active g2-explore g2-punt g2-baseline g2-voice; test -e ~/.local/share/g2/goal_running && echo GOAL; true")
     lines = state.stdout.split()
@@ -82,7 +98,7 @@ def run(args: list[str]) -> int:
               "G2 is on his feet, before he is laid on his side (its rest is an eased move the board turns into its own\n"
               "stand-up while he lies flipped). Bring it back with `g2reset` when the series ends, G2 back on his feet.")
         return 2
-    cmd = "cd ~/bittleX && PYTHONPATH=. pi_pipeline/.venv/bin/python -u -m pi_pipeline.behavior.fall_recovery " + (args[0] if args else "auto")
+    cmd = "cd ~/bittleX && " + env + "PYTHONPATH=. pi_pipeline/.venv/bin/python -u -m pi_pipeline.behavior.fall_recovery " + (args[0] if args else "auto")
     rc = subprocess.run(SSH + [_pi(), cmd], stdin=subprocess.DEVNULL, timeout=120).returncode
     if rc == 0:
         pull()
