@@ -8,6 +8,7 @@
                                                   its own stand-up while he lies flipped).
     g2flip run ... --legs-up S --settle S           timing for this try only (seconds from the kick's echo to the leg stop, baseline 0.62; wait before the
                                                   claw jump, baseline 1.0). Leave both out = the baseline move.
+    g2flip run ... --stream                       the swing as full-speed `o` jumps with the claw centred in every one, not the firmware gait (default off).
     g2flip tally                                  the Pi's tally of every try (ROLLED or STAYED), with the notes added here; then the hand
                                                   tries' rate and, on their own lines, the service's self-righting after
                                                   real falls: per fall (falls.tsv) and per try, by side and by start arm.
@@ -72,18 +73,20 @@ def run(args: list[str]) -> int:
     rest = []
     it = iter(args)
     for a in it:
-        if a in ("--legs-up", "--settle"):
+        if a == "--stream":
+            env += "G2_SELF_RIGHT_STREAM=1 "
+        elif a in ("--legs-up", "--settle"):
             try:
                 v = float(next(it))
             except (StopIteration, ValueError):
-                print("usage: g2flip run [left|right] [--legs-up SECONDS] [--settle SECONDS]")
+                print("usage: g2flip run [left|right] [--legs-up SECONDS] [--settle SECONDS] [--stream]")
                 return 2
             env += f"{'G2_SELF_RIGHT_LEGS_UP_S' if a == '--legs-up' else 'G2_SELF_RIGHT_SETTLE_S'}={v} "
         else:
             rest.append(a)
     args = rest
     if len(args) > 1 or (args and args[0] not in ("left", "right", "auto")):
-        print("usage: g2flip run [left|right] [--legs-up SECONDS] [--settle SECONDS]  (unset = the baseline timing)")
+        print("usage: g2flip run [left|right] [--legs-up SECONDS] [--settle SECONDS] [--stream]  (unset = the baseline timing)")
         return 2
     state = _ssh("systemctl is-active g2-explore g2-punt g2-baseline g2-voice; test -e ~/.local/share/g2/goal_running && echo GOAL; true")
     lines = state.stdout.split()

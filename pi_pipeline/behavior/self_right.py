@@ -85,6 +85,35 @@ def settle_up_seconds() -> float:
     return _env_s("G2_SELF_RIGHT_SETTLE_S", SETTLE_UP_S, 0.0, 2.5)
 
 
+STREAM_FRAME_S = 0.0085  # the firmware gait's time per frame (estimated from slow motion, 2026-12-06): where in the swing each streamed step lands
+STREAM_STEP_S = 0.03     # one streamed `o` pose jump this often
+
+
+def stream_on() -> bool:
+    """`G2_SELF_RIGHT_STREAM=1`: the legs' swing is sent as full-speed `o` pose jumps with the claw centred in every one (a gait cannot hold the claw: it sets the arm once and drives only the legs, so the claw sags while the legs pass it). Default off: the firmware gait."""
+    return os.environ.get("G2_SELF_RIGHT_STREAM", "0").strip() == "1"
+
+
+def stream_steps(side: str, *, step_s: float | None = None, frame_s: float | None = None, until_s: float | None = None,
+                 bottom_shoulder: int = BOTTOM_SHOULDER, bottom_knee: int = BOTTOM_KNEE) -> list:
+    """The swing as [(time from the start, `o` message)]: the gait's own frames (rest, ease to the kick, ease to both front legs up, then held) sampled every step_s; each message jumps the 8 leg joints and the claw (ARM_CENTRED) at full speed."""
+    step_s = _env_s("G2_SELF_RIGHT_STREAM_STEP_S", STREAM_STEP_S, 0.015, 0.1) if step_s is None else step_s
+    frame_s = _env_s("G2_SELF_RIGHT_STREAM_FRAME_S", STREAM_FRAME_S, 0.004, 0.02) if frame_s is None else frame_s
+    until_s = legs_up_seconds() if until_s is None else until_s
+    f0, f1 = list(F0), list(F1)
+    f1[1], f1[5] = bottom_shoulder, bottom_knee
+    if side == "left":
+        f0, f1 = [f0[i] for i in SWAP], [f1[i] for i in SWAP]
+    a, b, _c, _d = FRAMES
+    frames = [REST] + _ease(REST, f0, a - 1) + _ease(f0, f1, b)
+    out, k = [], 0
+    while k * step_s < until_s:
+        frame = frames[min(int(k * step_s / frame_s), len(frames) - 1)]
+        out.append((round(k * step_s, 4), _o([(j, ARM_CENTRED[j]) for j in (0, 1, 2)] + [(8 + i, frame[i]) for i in range(8)], 0)))
+        k += 1
+    return out
+
+
 def arm_name(arm) -> str:
     a = list(arm or [])[:3]
     return "centred" if a == ARM_CENTRED else str(a)
@@ -245,10 +274,26 @@ def flip_once(link, imu, side: str, *, legs_up_s: float | None = None, settle_s:
             pass
         w(_o([(j, arm[j]) for j in (0, 1, 2)], 0))    # the same at full speed as the LAST command before the kick: the claw sags toward the floor side while he lies there and blocks the legs' swing (owner, 2026-12-09)
         sleep(ARM_LAST_S)
-        msg = gait_message(side)
-        timing = _write_chunked(link, msg, sleep, clock)
-        sent.append(f"K self-righting gait {side} ({len(msg)} bytes, {timing['chunks']} pieces in {timing['write_s']:.3f} s)")
-        t_sent = clock()
+        streamed = stream_on()
+        if streamed:                                   # the swing as `o` jumps, the claw centred in each: no gait, no echo
+            steps = stream_steps(side, until_s=legs_up_s)
+            t_sent = clock()
+            worst = 0.0
+            for at, data in steps:
+                while clock() < t_sent + at:
+                    sleep(0.002)
+                tw = clock()
+                w(data)
+                worst = max(worst, clock() - tw)
+                poll()
+            sent.append(f"streamed swing {side} ({len(steps)} `o` steps, slowest write {worst:.3f} s)")
+            timing = {"write_s": 0.0, "chunk_max_s": round(worst, 3), "chunks": len(steps)}
+            t_echo = t_sent
+        else:
+            msg = gait_message(side)
+            timing = _write_chunked(link, msg, sleep, clock)
+            sent.append(f"K self-righting gait {side} ({len(msg)} bytes, {timing['chunks']} pieces in {timing['write_s']:.3f} s)")
+            t_sent = clock()
         out = {"side": side, "start_arm": arm, "echo": False, "write_s": timing["write_s"], "chunk_max_s": timing["chunk_max_s"]}
         log.info("self-righting: kick write %.3f s in %d pieces (slowest piece %.3f s), limit %.2f s, margin %.3f s, free memory %s MB",
                  timing["write_s"], timing["chunks"], timing["chunk_max_s"], LATE_WRITE_S, LATE_WRITE_S - timing["write_s"], _mem_available_mb())
@@ -257,8 +302,9 @@ def flip_once(link, imu, side: str, *, legs_up_s: float | None = None, settle_s:
             log.warning("self-righting: the kick's write took %.2f s (more than %.2f): no claw jump, the rest pose instead", timing["write_s"], LATE_WRITE_S)
             out.update(aborted_late="write", late_s=timing["write_s"], claw_at=None, rest_at=round(clock() - t_sent, 3), trace=_trace_rows(stamped, t_sent))
             return out
-        t_echo = None
-        while clock() - t_sent < 1.0:                  # the board echoes the token when the gait starts
+        if not streamed:
+            t_echo = None
+        while not streamed and clock() - t_sent < 1.0:                  # the board echoes the token when the gait starts
             poll()
             try:
                 other = [s.strip() for s in link.pop_other()]
@@ -270,6 +316,7 @@ def flip_once(link, imu, side: str, *, legs_up_s: float | None = None, settle_s:
             sleep(0.005)
         t0 = t_echo if t_echo is not None else t_sent
         out["echo"] = t_echo is not None
+        out["streamed"] = streamed
         while clock() < t0 + legs_up_s:
             if t0 + legs_up_s - clock() > 0.02:        # no read in the last 20 ms before the stop
                 poll()
@@ -486,7 +533,7 @@ def _tally_try(t: dict, source: str = "service") -> None:
         if source == "hand" and t.get("trace"):
             trace = stamp + ".tsv"
             _append(trace, "t\ttilt\tay\n", "".join("\t".join(str(v) for v in r) + "\n" for r in t["trace"]))
-        settings = (f"source {source} goal {_activity()} side {t.get('side')} start_arm {list(t.get('start_arm') or [])} claw_s {round(legs_up_seconds() + settle_up_seconds(), 3)} legs_up_s {legs_up_seconds()} settle_s {settle_up_seconds()} "
+        settings = (f"source {source} goal {_activity()} side {t.get('side')} start_arm {list(t.get('start_arm') or [])} claw_s {round(legs_up_seconds() + settle_up_seconds(), 3)} legs_up_s {legs_up_seconds()} settle_s {settle_up_seconds()} stream {'on' if stream_on() else 'off'} "
                     f"guard_deg {CLAW_GUARD_DEG} tilt_before_claw {t.get('tilt_before_claw')} rest_on_belly {t.get('rest_at') is not None} "
                     f"frs {BOTTOM_SHOULDER} frk {BOTTOM_KNEE} jaw {JAW} try {t.get('try_n')} counted {'yes' if t.get('counted', True) else 'no'} write_s {t.get('write_s')}"
                     + (f" late {t.get('aborted_late')} {t.get('late_s')}" if t.get("aborted_late") else "") + (" guard tilt" if t.get("guard") else "")

@@ -940,3 +940,26 @@ def test_timing_defaults_are_the_baseline_and_env_overrides_are_clamped(monkeypa
     monkeypatch.setenv("G2_SELF_RIGHT_LEGS_UP_S", "9")
     monkeypatch.setenv("G2_SELF_RIGHT_SETTLE_S", "junk")
     assert (sr.legs_up_seconds(), sr.settle_up_seconds()) == (1.0, 1.0)
+
+
+def test_streamed_swing_holds_the_claw_in_every_step_and_sends_no_gait(monkeypatch):
+    monkeypatch.setenv("G2_SELF_RIGHT_STREAM", "1")
+    steps = SR.stream_steps("left", until_s=0.62)
+    assert 15 <= len(steps) <= 25 and steps[0][0] == 0
+    for _, msg in steps:
+        assert msg.startswith(b"o90 0 0 0 0 1 0 1 59 0 1 0 2 0 0 1 0")      # the claw centred first, at amplitude 0 (a jump)
+        assert msg.count(b" 1 0") == 11                                    # 3 claw joints and 8 leg joints
+    right = SR.stream_steps("right", until_s=0.62)
+    assert steps[-1][1] != right[-1][1] and steps[-1][1] != steps[0][1]     # the sides mirror; the swing moves
+    link = Link()
+    SR.flip_once(link, Imu(link, [LEFT, BELLY]), "left", clock=(c := Clock()), sleep=c.sleep)
+    assert not any(b.startswith(b"K") for b, _ in link.raw)
+    assert sum(1 for b, _ in link.raw if b.startswith(b"o90 0 0 0 0 1 0 1 59 0 1 0 2 0 0 1 0 8 ")) == len(steps)
+
+
+def test_stream_is_off_by_default(monkeypatch):
+    monkeypatch.delenv("G2_SELF_RIGHT_STREAM", raising=False)
+    assert not SR.stream_on()
+    link = Link()
+    SR.flip_once(link, Imu(link, [LEFT, BELLY]), "left", clock=(c := Clock()), sleep=c.sleep)
+    assert any(b.startswith(b"K") for b, _ in link.raw)

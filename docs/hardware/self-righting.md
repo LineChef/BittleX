@@ -51,6 +51,11 @@ Checkpoint
 
 The move as it stood on Dec 19, 2026 (the claw jump 1.64 s after the kick, both sides rolled in the hand tries) is the git tag `self-right-baseline-2026-12-19`. Timing is dialed in through two settings that default to those numbers ([Settings](../guides/settings-switches.md)); unsetting them, or `git checkout self-right-baseline-2026-12-19 -- pi_pipeline/behavior/self_right.py`, returns to the baseline.
 
+Streamed swing (untested)
+-------------------------
+
+The firmware gait sets the claw only at its first frame, so the claw lies loose while the front legs swing past it (owner, Dec 19: the leg brushes it; a settle of 1.3 s cleared the leg but did not roll him, 1.15 to 1.28 s rolled). A 16-joint `K` skill would hold it, but the board breaks off behaviors while he lies flipped. With `G2_SELF_RIGHT_STREAM=1` the swing is sent as `o` pose jumps (the gait's own frames, sampled every 30 ms) with the claw centred in each step. Default off.
+
 By hand
 -------
 
