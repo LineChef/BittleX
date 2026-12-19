@@ -36,7 +36,7 @@ CLAW_GUARD_DEG = 105.0   # the claw jump only when the kick has carried him to t
 BELLY_DEG = 20.0         # the rest pose only once he reads this close to level ...
 BELLY_WAIT_S = 4.0       # ... within this long after the claw jump (two frames in a row); else no rest pose (owner, 2026-12-09)
 ARM_LAST_S = 0.15        # the arm's centring jump goes out this long before the kick
-MIN_ARM_LAST_S = 0.08    # never less: bytes sent right after an `o` abort or merge with it, so the claw is never straightened (2026-12-19: gap 0 left it sagged)
+MIN_ARM_LAST_S = 0.0     # gap 0 allowed (owner 2026-12-19: no delay between the claw straightening and the swing stopped the leg-claw collision; the lost pan at gap 0 came with settle 0, which keeps its floor)
 MIN_SETTLE_S = 0.10      # never less: the claw jump right behind the leg stop's `o` is lost, so the claw never pans (2026-12-19: settle 0)
 ARM_CENTRED = [0, 59, 0]  # pan, lift, jaw: the arm centred and folded down for the kick on both sides (owner, 2026-12-09)
 BOTTOM_SHOULDER = -176   # the bottom front leg's shoulder in the held pose (the firmware recovery's value)
@@ -83,7 +83,7 @@ def legs_up_seconds() -> float:
 
 
 def arm_last_seconds() -> float:
-    """Seconds between the claw's centring jump and the start of the swing. `G2_SELF_RIGHT_ARM_LAST_S` overrides (0.08 to 0.3); unset = ARM_LAST_S. Shorter = the legs pass the claw sooner after it is straightened. With the firmware gait the kick's 0.25 s write comes on top; the streamed swing starts at once."""
+    """Seconds between the claw's centring jump and the start of the swing. `G2_SELF_RIGHT_ARM_LAST_S` overrides (0 to 0.3); unset = ARM_LAST_S. Shorter = the legs pass the claw sooner after it is straightened. With the firmware gait the kick's 0.25 s write comes on top; the streamed swing starts at once."""
     return _env_s("G2_SELF_RIGHT_ARM_LAST_S", ARM_LAST_S, MIN_ARM_LAST_S, 0.3)
 
 
