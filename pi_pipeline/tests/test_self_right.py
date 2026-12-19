@@ -963,3 +963,12 @@ def test_stream_is_off_by_default(monkeypatch):
     link = Link()
     SR.flip_once(link, Imu(link, [LEFT, BELLY]), "left", clock=(c := Clock()), sleep=c.sleep)
     assert any(b.startswith(b"K") for b, _ in link.raw)
+
+
+def test_arm_last_gap_defaults_and_clamps(monkeypatch):
+    monkeypatch.delenv("G2_SELF_RIGHT_ARM_LAST_S", raising=False)
+    assert SR.arm_last_seconds() == SR.ARM_LAST_S == 0.15
+    monkeypatch.setenv("G2_SELF_RIGHT_ARM_LAST_S", "0.03")
+    assert SR.arm_last_seconds() == 0.03
+    monkeypatch.setenv("G2_SELF_RIGHT_ARM_LAST_S", "5")
+    assert SR.arm_last_seconds() == 0.3

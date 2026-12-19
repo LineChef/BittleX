@@ -80,6 +80,11 @@ def legs_up_seconds() -> float:
     return _env_s("G2_SELF_RIGHT_LEGS_UP_S", LEGS_UP_S, 0.30, 1.00)
 
 
+def arm_last_seconds() -> float:
+    """Seconds between the claw's centring jump and the start of the swing. `G2_SELF_RIGHT_ARM_LAST_S` overrides (0.0 to 0.3); unset = ARM_LAST_S. Shorter = the legs pass the claw sooner after it is straightened. With the firmware gait the kick's 0.25 s write comes on top; the streamed swing starts at once."""
+    return _env_s("G2_SELF_RIGHT_ARM_LAST_S", ARM_LAST_S, 0.0, 0.3)
+
+
 def settle_up_seconds() -> float:
     """Seconds the legs stay up before the claw jump. `G2_SELF_RIGHT_SETTLE_S` overrides (0.0 to 2.5); unset or invalid = SETTLE_UP_S."""
     return _env_s("G2_SELF_RIGHT_SETTLE_S", SETTLE_UP_S, 0.0, 2.5)
@@ -273,7 +278,7 @@ def flip_once(link, imu, side: str, *, legs_up_s: float | None = None, settle_s:
         except Exception:  # noqa: BLE001
             pass
         w(_o([(j, arm[j]) for j in (0, 1, 2)], 0))    # the same at full speed as the LAST command before the kick: the claw sags toward the floor side while he lies there and blocks the legs' swing (owner, 2026-12-09)
-        sleep(ARM_LAST_S)
+        sleep(arm_last_seconds())
         streamed = stream_on()
         if streamed:                                   # the swing as `o` jumps, the claw centred in each: no gait, no echo
             steps = stream_steps(side, until_s=legs_up_s)
@@ -533,7 +538,7 @@ def _tally_try(t: dict, source: str = "service") -> None:
         if source == "hand" and t.get("trace"):
             trace = stamp + ".tsv"
             _append(trace, "t\ttilt\tay\n", "".join("\t".join(str(v) for v in r) + "\n" for r in t["trace"]))
-        settings = (f"source {source} goal {_activity()} side {t.get('side')} start_arm {list(t.get('start_arm') or [])} claw_s {round(legs_up_seconds() + settle_up_seconds(), 3)} legs_up_s {legs_up_seconds()} settle_s {settle_up_seconds()} stream {'on' if stream_on() else 'off'} "
+        settings = (f"source {source} goal {_activity()} side {t.get('side')} start_arm {list(t.get('start_arm') or [])} claw_s {round(legs_up_seconds() + settle_up_seconds(), 3)} legs_up_s {legs_up_seconds()} settle_s {settle_up_seconds()} arm_last_s {arm_last_seconds()} stream {'on' if stream_on() else 'off'} "
                     f"guard_deg {CLAW_GUARD_DEG} tilt_before_claw {t.get('tilt_before_claw')} rest_on_belly {t.get('rest_at') is not None} "
                     f"frs {BOTTOM_SHOULDER} frk {BOTTOM_KNEE} jaw {JAW} try {t.get('try_n')} counted {'yes' if t.get('counted', True) else 'no'} write_s {t.get('write_s')}"
                     + (f" late {t.get('aborted_late')} {t.get('late_s')}" if t.get("aborted_late") else "") + (" guard tilt" if t.get("guard") else "")
