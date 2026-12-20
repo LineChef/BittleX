@@ -84,6 +84,27 @@ def log_line(text: str) -> None:
         pass
 
 
+def close_interrupted_sessions(power_lost: bool = False, before: float | None = None) -> int:
+    """At a voice-service start: write `session_end` "interrupted" rows for goal sessions a power loss or crash cut off (goals/journal.py `close_interrupted`), with the last line of the session log beside them. Never raises; returns how many."""
+    try:
+        from .journal import close_interrupted
+        last = ""
+        try:
+            with open(log_path(), "rb") as f:
+                f.seek(0, os.SEEK_END)
+                f.seek(max(0, f.tell() - 2048))
+                lines = [x for x in f.read().decode("utf-8", "replace").splitlines() if x.strip()]
+            last = lines[-1] if lines else ""
+        except OSError:
+            pass
+        rows = close_interrupted(before=before if before is not None else time.time(), last_line=last, power_lost=power_lost)
+        for r in rows:
+            log.warning("goal session %s (%s) was cut off: closed as interrupted after %s attempt(s)%s", r.get("session"), r.get("goal"), r.get("attempts"), ", power lost" if power_lost else "")
+        return len(rows)
+    except Exception:  # noqa: BLE001 -- a diary entry must never stop the service
+        return 0
+
+
 def log_size() -> int:
     try:
         return os.path.getsize(log_path())

@@ -98,7 +98,7 @@ file. Every override is in the report under "Overrides". `g2goal reset ball_punt
 ------------------------------
 
 - `~/.local/share/g2/goals.json`: changes to a goal (`g2goal set ball_punt --attempts 8 --control punt_max_in=fixed`); missing = the built-in goal
-- `~/.local/share/g2/goal_journal.jsonl`: every session, attempt (with its full trace), decision, suggestion answer
+- `~/.local/share/g2/goal_journal.jsonl`: every session, attempt (with its full trace), decision, suggestion answer; a session a power loss or crash cut off gets a `session_end` with `why` "interrupted" (attempts and makes saved, last log line, power lost or not) when the voice service next starts
 - `~/.local/share/g2/goal_state.json`: what he learned, per goal, attachment and floor
 - `~/.local/share/g2/punt_settings.json`: the operator's own punt settings: where a goal's first session starts; only a confirmed suggestion writes to it ([`punt.md`](punt.md))
 - `~/.local/share/g2/chase_pace.json`: his measured pace and turn rates

@@ -220,7 +220,19 @@ def goals(journal: list, a: float, b: float) -> list:
             continue
         g = by.setdefault(r.get("goal", "?"), [])
         g.append({"t": round(ts(r.get("time"))), "code": (r.get("outcome") or {}).get("code") or "?"})
-    return [{"goal": k, "attempts": v} for k, v in by.items()]
+    out = [{"goal": k, "attempts": v} for k, v in by.items()]
+    ended = {r.get("session"): r for r in journal if r.get("kind") == "session_end"}
+    for st in [r for r in journal if r.get("kind") == "session_start" and a - 600 <= ts(r.get("time")) <= b + 600]:
+        end = ended.get(st.get("session"))
+        if end is not None and not end.get("interrupted"):
+            continue                                                    # a finished session: its attempts are above
+        mine = [r for r in journal if r.get("session") == st.get("session") and r.get("kind") == "attempt"]
+        if end is None and mine:
+            continue
+        if not mine:
+            out.append({"goal": st.get("goal", "?"), "attempts": [], "interrupted": True, "t": round(ts(st.get("time"))), "last_line": (end or {}).get("last_line", ""),
+                        "power_lost": bool((end or {}).get("power_lost")), "closed": end is not None})
+    return out
 
 
 def build(pull: str, at: str | None, fresh: dict | None = None) -> dict:

@@ -12,7 +12,7 @@ One page, built after every hardware session, that shows only what the owner wat
 - Mac versus Pi: a bar per service (speech, pictures, voice) of who answered, with a one-line reason for every fallback, or "0 fallbacks".
 - Recognition: one row per object, worst first, with a bar of reads that were right, missed and false reads and unclear pictures, and two chips: precision and recall, each with the number of cases behind it. An object with fewer than 3 cases for a rate shows no rate; under 10 it is marked thin evidence. Pictures where nothing was there and nothing was read are counted apart (quiet-and-right) and are in neither rate. Unclear pictures and guesses with no score are counted on the row. Scored guesses under 0.5 are hidden and counted; a guess with no score is shown.
 - Tub distance error: one line under the recognition rows, from the tape-measured calibration pictures read with the current tub finder: held-out pictures and pictures the distance fit was built from (flattering, so shown apart), with the date and commit of the check.
-- Goal runs: drawn only when the session had goal runs.
+- Goal runs: drawn only when the session had goal runs. A run that left only its start row (the Pi lost power or crashed mid-run) is listed as interrupted with no result saved, the last line of its log and whether the power log shows a power loss.
 - Anomaly line: one sentence, only when something is off (many voice restarts, out-of-memory kills, a failed fall recovery, fallbacks over 5%).
 - Next session: only the items the owner asked to have in the plan, read from `~/g2_reports/data/next_session.json` (rows of `item` and `detail`).
 

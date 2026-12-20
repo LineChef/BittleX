@@ -478,7 +478,9 @@ def _start_power_log():
     try:
         plog = PowerLog()
         tracker = RuntimeTracker(settings.pi_runtime_log)
-        plog.collect_into(tracker, record=tracker.collect() is None)   # an intentional battery test records its own run; don't count it twice
+        msg = plog.collect_into(tracker, record=tracker.collect() is None)   # an intentional battery test records its own run; don't count it twice
+        from ..goals.inprocess import close_interrupted_sessions
+        close_interrupted_sessions(power_lost="power lost" in (msg or ""))   # a goal session the power loss cut off gets its end row (2026-12-20)
         return plog.start()
     except Exception:  # noqa: BLE001 -- diagnostics must never stop the voice service
         import logging

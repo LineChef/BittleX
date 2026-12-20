@@ -74,6 +74,8 @@ Tested on the real robot
 
 ### Not yet run on G2
 
+- Interrupted goal sessions (built Dec 20, untested on G2): a goal session cut off by a power loss or crash gets an "interrupted" end row when the voice service next starts, and the session dashboard lists it with its last log line.
+
 - Stall logging for the Pi going silent after a goal end (built Dec 20, untested on G2): a reading every 2 s for 2 minutes after each goal or exploration end, end-step notes, start rows with the silence before them, silent gaps in `g2mem` (see the diagnostics page).
 
 - The board's voice module is muted at every voice loop start (built Dec 20, untested on G2): the loop says "be quiet" once when ready, because the module kept starting moves from room sounds (`ck`, `up`, `rest`, `bkArmF`). "Play sound" turns its commands back on; `G2_MUTE_VOICE_MODULE=0` reverts. Check the next session's command log for board-started moves.

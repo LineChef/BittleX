@@ -122,6 +122,31 @@ class Journal:
         return out
 
 
+def close_interrupted(journal: "Journal | None" = None, *, before: float | None = None, last_line: str | None = None, power_lost: bool = False) -> list[dict]:
+    """Write a `session_end` (why "interrupted") for every session that has a `session_start` and no end (2026-12-20: the Pi's battery died mid-run and the run left only its start row, so no report showed it).
+    Called once when the voice service starts: nothing runs yet, so an open session is one a power loss or crash cut off. `before` (epoch seconds) leaves a session started after it alone.
+    The row says how many attempts and makes were saved, when the last row of the session was written, the last line of the session log and whether the power log says power was lost. Returns the rows written."""
+    j = journal or Journal()
+    rows = j.read()
+    ended = {r.get("session") for r in rows if r.get("kind") == "session_end"}
+    out = []
+    for st in [r for r in rows if r.get("kind") == "session_start" and r.get("session") not in ended]:
+        mine = [r for r in rows if r.get("session") == st.get("session")]
+        try:
+            t0 = time.mktime(time.strptime(st["time"], "%Y-%m-%d %H:%M:%S"))
+            t1 = time.mktime(time.strptime(mine[-1]["time"], "%Y-%m-%d %H:%M:%S"))
+        except (KeyError, ValueError):
+            continue
+        if before is not None and t0 >= before:
+            continue
+        att = [r for r in mine if r.get("kind") == "attempt"]
+        wins = sum(1 for r in att if (r.get("outcome") or {}).get("success"))
+        out.append(j.write("session_end", session=st.get("session"), goal=st.get("goal"), why="interrupted", attempts=len(att), successes=wins,
+                           minutes=round((t1 - t0) / 60.0, 1), interrupted=True, last_row_time=mine[-1]["time"], last_line=(last_line or "")[:200],
+                           power_lost=bool(power_lost)))
+    return out
+
+
 def _lay_owner_verdicts(rows: list) -> list:
     """The owner's verdict wins (goals/owner_verdict.py): an attempt row's outcome becomes the one a later `owner_verdict` row gave it, with the old one kept as `scored_before`."""
     latest = {(r.get("session"), r.get("index")): r for r in rows if r.get("kind") == "owner_verdict" and r.get("changed")}
