@@ -93,7 +93,8 @@ def close_interrupted_sessions(power_lost: bool = False, before: float | None = 
             with open(log_path(), "rb") as f:
                 f.seek(0, os.SEEK_END)
                 f.seek(max(0, f.tell() - 2048))
-                lines = [x for x in f.read().decode("utf-8", "replace").splitlines() if x.strip()]
+                lines = [x.replace("\x00", "") for x in f.read().decode("utf-8", "replace").splitlines()]   # a power loss leaves NUL padding at the end of the file
+                lines = [x for x in lines if x.strip()]
             last = lines[-1] if lines else ""
         except OSError:
             pass

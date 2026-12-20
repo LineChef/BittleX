@@ -49,3 +49,14 @@ def test_service_start_helper_reads_the_session_log(tmp_path, monkeypatch):
     assert inprocess.close_interrupted_sessions(power_lost=True, before=time.time() + 5) == 1
     last = [json.loads(x) for x in open(jp)][-1]
     assert last["why"] == "interrupted" and last["last_line"].endswith("too far") and os.path.exists(jp)
+
+
+def test_nul_padding_after_a_power_loss_is_not_the_last_line(tmp_path, monkeypatch):
+    jp = tmp_path / "j.jsonl"
+    monkeypatch.setenv("G2_GOAL_JOURNAL", str(jp))
+    monkeypatch.setenv("G2_GOAL_SESSION_LOG", str(tmp_path / "goal_session.log"))
+    (tmp_path / "goal_session.log").write_bytes(b"12:18:46 line-up: too far\n" + b"\x00" * 600)
+    Journal(path=str(jp)).write("session_start", session="s9", goal="basket")
+    inprocess.close_interrupted_sessions(power_lost=True, before=time.time() + 5)
+    last = [json.loads(x) for x in open(jp)][-1]
+    assert last["last_line"].endswith("too far") and "\x00" not in last["last_line"]
