@@ -86,6 +86,17 @@ A supervisor thread:
 
 ---
 
+### 4b. Memory log and the Pi going silent
+
+The memory log (`g2mem`, `diag/memlog.py`) also records what a stalled Pi was doing:
+
+- After every goal or exploration end it samples every 2 s for 2 minutes, with the blocked-task count, disk-wait and CPU-busy percentages beside the memory and swap readings.
+- Notes label each end step (self-righting wait done, speech engine reload starting, end line written) with free memory beside them.
+- Every process start writes a `start` row with the silence before it, the Pi's uptime and whether the last run left an `exit` row; no exit row with a long uptime means the Pi hung or lost power rather than restarting the service.
+- `g2mem` lists silent gaps (no reading for over four intervals).
+
+---
+
 Failure taxonomy — predefined events
 ------------------------------------
 

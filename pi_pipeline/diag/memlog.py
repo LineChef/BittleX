@@ -11,6 +11,11 @@ Added 2026-11-07 (this kernel has no /proc/pressure, so no memory-pressure numbe
 `major_faults_s`, `alloc_stalls` -- which is what a thrash looks like; the sampler runs every `FAST_INTERVAL_S` (10 s) while a goal session or an exploration is running (`fast(True)`); notes flag Piper being released /
 loaded and the embedder being loaded / released with the reading beside them; and a session ends with a one-line `window_summary` (lowest free memory, peak swap, total swapped out).
 
+Added 2026-12-20 (the Pi goes silent after a goal run: SSH answers "banner exchange timed out"): samples also carry `procs_blocked` (tasks stuck waiting on the disk), `iowait_pct` and `cpu_busy_pct`
+since the previous sample; `burst(seconds)` samples every `BURST_INTERVAL_S` (2 s) for `BURST_S` (120 s) after a goal or exploration ends, with timestamped `note`s at each end step (`end_step`), so a stall at the
+end shows what the Pi was doing; a `start` row on every process start says how long the log was silent before it (`gap_s`), the Pi's uptime and whether the previous run left an `exit` row (no exit row and an uptime
+past the gap = the Pi hung or lost power, not a restart); `summarize` lists silent gaps (no sample for over 4 intervals).
+
 Read it with `python -m pi_pipeline.diag memlog [--hours N]` (`g2mem`): the lowest available memory, the biggest process, swap, memory pressure and any OOM kill, overall and
 between notes. Everything degrades to None off Linux (the Mac): nothing is written there. The file is trimmed to its newest half past 8 MB.
 """
@@ -25,6 +30,8 @@ PATH = "~/.local/share/g2/memory_log.jsonl"
 INTERVAL_S = 60.0                                          # (user, 2026-11-06: was 10 s; the memory problem is understood and the log was 2 MB)
 LOW_AVAIL_MB = 80.0              # the Pi Zero 2 W has 512 MB in all
 FAST_INTERVAL_S = 10.0           # the sampling interval while a session runs
+BURST_INTERVAL_S = 2.0           # the sampling interval right after a session ends
+BURST_S = 120.0                  # how long that lasts
 MAX_BYTES = 8 * 1024 * 1024
 _PROC = "/proc"
 
@@ -127,6 +134,17 @@ def read_extras(proc: str = _PROC) -> dict:
             for part in line.split():
                 if part.startswith("avg10="):
                     out["psi_some_avg10"] = float(part[6:])
+    stat = _read(f"{proc}/stat") or ""
+    for line in stat.splitlines():
+        parts = line.split()
+        if parts[:1] == ["cpu"] and len(parts) >= 6:
+            try:
+                vals = [int(x) for x in parts[1:9]]
+                out["_cpu_total"], out["_cpu_iowait"], out["_cpu_idle"] = sum(vals), vals[4], vals[3]
+            except ValueError:
+                pass
+        elif parts[:1] == ["procs_blocked"] and len(parts) > 1 and parts[1].isdigit():
+            out["procs_blocked"] = int(parts[1])
     load = _read(f"{proc}/loadavg")
     if load:
         out["load1"] = float(load.split()[0])
@@ -176,6 +194,7 @@ class MemLog:
         self._last_low = -1e9
         self._prev = None
         self._fast = 0
+        self._burst_until = -1e9
 
     def _now(self) -> str:
         return time.strftime("%Y-%m-%d %H:%M:%S", time.localtime(self._clock()))
@@ -206,6 +225,10 @@ class MemLog:
             s["major_faults_s"] = round(mj / dt, 1)
         if st is not None:
             s["alloc_stalls"] = st
+        tot, iow, idl = d("_cpu_total"), d("_cpu_iowait"), d("_cpu_idle")
+        if tot:
+            s["iowait_pct"] = round(100.0 * (iow or 0) / tot, 1)
+            s["cpu_busy_pct"] = round(100.0 * (1 - (idl or 0) / tot), 1)
         return s
 
     def sample_once(self) -> dict:
@@ -236,7 +259,44 @@ class MemLog:
                 self.sample_once()
             except Exception:  # noqa: BLE001
                 pass
-            self._stop.wait(FAST_INTERVAL_S if self._fast > 0 and FAST_INTERVAL_S < self.interval_s else self.interval_s)
+            last = self._clock()
+            while not self._stop.is_set() and self._clock() - last < self._wait_s():        # in 1 s slices, so a burst that starts mid-wait is taken up at once
+                self._stop.wait(1.0)
+
+    def _wait_s(self) -> float:
+        if self._clock() < self._burst_until and BURST_INTERVAL_S < self.interval_s:
+            return BURST_INTERVAL_S
+        return FAST_INTERVAL_S if self._fast > 0 and FAST_INTERVAL_S < self.interval_s else self.interval_s
+
+    def start_row(self) -> None:
+        """The `start` row: how long the log was silent before this process, the Pi's uptime, and whether the last run ended cleanly."""
+        gap, prev_exit, last_t = None, None, None
+        try:
+            with open(self.path, "rb") as f:
+                f.seek(0, os.SEEK_END)
+                f.seek(max(0, f.tell() - 4096))
+                lines = [ln for ln in f.read().decode("utf-8", "replace").splitlines() if ln.strip()]
+            for ln in reversed(lines):
+                try:
+                    row = json.loads(ln)
+                except ValueError:
+                    continue
+                last_t, prev_exit = row.get("t"), row.get("kind") == "exit"
+                break
+            if last_t:
+                gap = round(self._clock() - time.mktime(time.strptime(last_t, "%Y-%m-%d %H:%M:%S")), 1)
+        except (OSError, ValueError):
+            pass
+        up = (_read(f"{_PROC}/uptime") or "").split()
+        fields = {"pid": os.getpid()}
+        if gap is not None:
+            fields.update(gap_s=gap, last_row_t=last_t, previous_run_exited_cleanly=bool(prev_exit))
+        if up:
+            try:
+                fields["uptime_s"] = round(float(up[0]), 1)
+            except ValueError:
+                pass
+        self.write("start", **fields)
 
     def stop(self) -> None:
         self._stop.set()
@@ -251,7 +311,11 @@ def start(label: str = "", emit=None) -> MemLog | None:
     if not enabled() or not read_system():
         return None
     if _LOG is None:
-        _LOG = MemLog(emit=emit).start()
+        _LOG = MemLog(emit=emit)
+        _LOG.start_row()
+        _LOG.start()
+        import atexit
+        atexit.register(lambda: _LOG.write("exit", pid=os.getpid()) if _LOG is not None else None)
     if label:
         _LOG.write("note", label=label, pid=os.getpid())
     return _LOG
@@ -262,6 +326,25 @@ def fast(on: bool) -> None:
     if _LOG is None:
         return
     _LOG._fast = max(0, _LOG._fast + (1 if on else -1))
+
+
+def burst(seconds: float = BURST_S) -> None:
+    """Sample every BURST_INTERVAL_S for the next `seconds` (a session just ended: the place the Pi has gone silent). Never raises."""
+    if _LOG is None:
+        return
+    _LOG._burst_until = max(_LOG._burst_until, _LOG._clock() + seconds)
+
+
+def end_step(label: str, **fields) -> None:
+    """A timestamped note with a full reading at one step of a session end (self-righting wait done, speech reload started ...), for finding the step a stall begins at. Never raises."""
+    if _LOG is None:
+        return
+    try:
+        s = _LOG._sampler() or {}
+        keep = {k: s[k] for k in ("avail_mb", "swap_used_mb", "g2_rss_mb", "procs_blocked", "load1") if k in s}
+        _LOG.write("note", label=label, pid=os.getpid(), **keep, **fields)
+    except Exception:  # noqa: BLE001
+        pass
 
 
 def window_summary(since: str, rows: list | None = None) -> str:
@@ -310,6 +393,25 @@ def read_rows(hours: float | None = None, log_path: str | None = None, now: floa
     return rows
 
 
+def _gap_lines(rows: list[dict]) -> list[str]:
+    """Silent gaps: no row for over 4 sampling intervals (the Pi stalled, was off, or the service was down), and how each process start followed."""
+    out, prev = [], None
+    for r in rows:
+        if r.get("kind") == "start" and r.get("gap_s") is not None and r["gap_s"] > 4 * INTERVAL_S:
+            out.append(f"  start at {r['t'][5:]} after {r['gap_s']:.0f} s of silence, uptime {r.get('uptime_s', '?')} s, previous run {'exited cleanly' if r.get('previous_run_exited_cleanly') else 'left no exit row'}")
+        if prev is not None and r.get("kind") in ("sample", "note"):
+            try:
+                a = time.mktime(time.strptime(prev, "%Y-%m-%d %H:%M:%S"))
+                b = time.mktime(time.strptime(r["t"], "%Y-%m-%d %H:%M:%S"))
+            except (ValueError, KeyError):
+                a = b = 0
+            if b - a > 4 * INTERVAL_S:
+                out.append(f"  silent gap {prev[5:]} to {r['t'][5:]} ({(b - a) / 60:.1f} min)")
+        if r.get("kind") in ("sample", "note"):
+            prev = r.get("t")
+    return out[:20]
+
+
 def summarize(rows: list[dict]) -> str:
     """Overall and between notes: the lowest available memory, the biggest total for G2's processes, swap, memory pressure, OOM kills."""
     samples = [r for r in rows if r.get("kind") == "sample"]
@@ -340,4 +442,5 @@ def summarize(rows: list[dict]) -> str:
         seg = [r for r in samples if m["t"] <= r["t"] < end]
         if seg:
             lines.append(f"  from {m['t'][5:]} {m.get('label', '')}: " + stats(seg))
+    lines.extend(_gap_lines(rows))
     return "\n".join(lines)

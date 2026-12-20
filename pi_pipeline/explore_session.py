@@ -244,6 +244,8 @@ def run_inprocess(shared: SharedParts, roam_s: float) -> str:
         ended = run_session(args, shared)
     finally:
         from .behavior import self_right
+        memlog.burst()
+        memlog.end_step("exploration end: began", why=ended)
         fell = ended == "fell"
         self_right.wait_until_done(since=t_mono if fell else None, start_grace_s=self_right.START_GRACE_S if fell else 0.0)    # a running self-righting finishes before the speech engine reloads (every session end, behavior/self_right.py)
         room_light.end()
@@ -255,8 +257,10 @@ def run_inprocess(shared: SharedParts, roam_s: float) -> str:
         except Exception:  # noqa: BLE001
             pass
         if released:
+            memlog.end_step("exploration end: speech engine reload starting")
             warm_speech(getattr(shared, "tts", None))
         diag.event("explore", "INFO", "explore.end", ended_by=ended)
+        memlog.end_step("exploration end: finished")
         _write_report(diag.session_dir, t_start, time.time(), "explore_" + time.strftime("%H%M%S", time.localtime(t_start)))       # the service's session is long: only this roam's window
     return ended
 

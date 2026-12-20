@@ -269,8 +269,11 @@ def run_goal_inprocess(shared, goal_id: str) -> dict:
             pass
     finally:
         from ..behavior import self_right
+        memlog.burst()                                                                                                                # a reading every 2 s for the next 2 minutes: the Pi has gone silent after a session end
+        memlog.end_step("goal end: began", why=summary.get("why"))
         fell = summary.get("why") == "fell"
         self_right.wait_until_done(since=session_mono if fell else None, start_grace_s=self_right.START_GRACE_S if fell else 0.0)    # a running self-righting finishes first: the guard
+        memlog.end_step("goal end: self-righting wait done")
         shared.exploring.clear()                                                                                                      # stands back in and the speech engine reloads (the
         memlog.fast(False)                                                                                                            # 14 s stall after every session end) only after it
         try:
@@ -280,12 +283,14 @@ def run_goal_inprocess(shared, goal_id: str) -> dict:
         except Exception:  # noqa: BLE001
             pass
         if released:
+            memlog.end_step("goal end: speech engine reload starting")
             warm_speech(getattr(shared, "tts", None))
         try:
             os.remove(running_path())
         except OSError:
             pass
         log_line(f"{END_MARK} " + json.dumps(summary, default=str) + " ==")
+        memlog.end_step("goal end: END line written")
     return summary
 
 
