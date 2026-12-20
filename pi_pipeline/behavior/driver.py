@@ -568,16 +568,19 @@ class BehaviorDriver:
         """The running choreography's label if it takes a picture ("survey", "naming"), else "" (the interest watch pauses its peeks meanwhile)."""
         return self._choreo.label if self._choreo.busy and self._choreo.label in ("survey", "naming") else ""
 
-    def _survey_shot(self, now: float, *, good_moment: bool) -> str | None:
+    def _survey_shot(self, now: float, *, good_moment: bool, body_level: bool = True, body_stable: bool = True) -> str | None:
         """Whether a survey stop starts now, and the kind of its picture. The four milestone pictures (25, 50, 75 and 99 percent of the roam) come first: at a good moment
         (a finished wall turn, the end of a leg), or after waiting `Survey.MILESTONE_WAIT_S` for one, wherever he is. Otherwise the usual cooldown and gate decide ("after_bow")."""
         s = self.survey
         if self.stood_ago is not None and s.stand_held(self.stood_ago()):
             return None                                       # a stand-up is under 20 s old: no look right after it (owner, 2026-12-19)
+        if not body_level:
+            return None                                       # the IMU says he is tilted (a tip may be starting): no look now (owner, 2026-12-20: a look began one second before a fall)
         if self._roam_began_at is not None:
             elapsed = now - self._roam_began_at
             i = s.milestone_due(elapsed)
-            if i is not None and (i == len(s.milestones) - 1 or s.share_ok(elapsed)) and (good_moment or elapsed - s.milestone_time(i) >= s.milestone_wait_s(i)):
+            waited = None if i is None else elapsed - s.milestone_time(i)
+            if i is not None and (i == len(s.milestones) - 1 or s.share_ok(elapsed)) and (good_moment or (waited >= s.milestone_wait_s(i) and (body_stable or i == len(s.milestones) - 1 or waited >= s.milestone_wait_s(i) + s.STILL_EXTRA_S))):
                 s.began(now)
                 return s.milestone_taken(i)
         if good_moment and s.ready(now) and (self._roam_began_at is None or s.share_ok(now - self._roam_began_at)):
@@ -788,6 +791,8 @@ class BehaviorDriver:
             side_from = "steer"
         plan = recovery.hit_plan(force or ("contact" if contact and not seen else "wall"), side, now, state=self._wall_state)      # the shared recovery ladder (behavior/recovery.py; default off: the HIT sizes)
         rad, back_s = plan.turn_rad, plan.back_s
+        if plan.laddered and rad != 0:
+            side = "right" if rad > 0 else "left"       # the ladder's second rung turns the OTHER way: the log and the words say the side he really turns (owner, 2026-12-20)
         self._wall_state.log_reaction("hit", abs(math.degrees(rad)), near, side, why=("contact" if contact and not seen else ("repeat" if str(force).startswith("wall turned away") else "progress" if force else "seen")), now=now, rung=plan.rung if plan.rung is not None else (plan.why or "default"), side_from=side_from, turn_signed_deg=round(math.degrees(rad)), back_s=round(back_s, 1))
         why = (f"{force}: oof, back up, turn {side}" if force and not contact and not seen else
                f"hit something (IMU: pushing without moving, {state}): oof, back up, turn {side}" if contact and not seen else
@@ -949,7 +954,7 @@ class BehaviorDriver:
         # and a 3-minute roam took no survey picture). The usual cooldown and gate apply; `G2_SURVEY_AFTER_WALL=0` turns it off.
         after_wall = (self._last_wall_reaction > -1e8 and self._wall_turn_until <= now < self._wall_turn_until + 1.5 and os.environ.get("G2_SURVEY_AFTER_WALL", "1") != "0")
         if self.survey is not None and self._vision and not self.explorer.listening(now):
-            shot = self._survey_shot(now, good_moment=after_wall)
+            shot = self._survey_shot(now, good_moment=after_wall, body_level=getattr(i, "imu_level", True), body_stable=getattr(i, "imu_stable", True))
             if shot:
                 self._choreo.start("survey", _plan_steps(survey_plan(self.survey.cfg, shot)), now=now)
                 return self._choreo.pump(now) + [Effect(EffectKind.DIAG, ("survey.start", "after a wall turn" if after_wall else "milestone"), "survey stop")]
@@ -1013,7 +1018,7 @@ class BehaviorDriver:
 
         shot = None
         if self.survey is not None and self._vision and d.action is ExploreAction.HOLD and d.reason == "leg done" and not self.explorer.listening(now):
-            shot = self._survey_shot(now, good_moment=True)
+            shot = self._survey_shot(now, good_moment=True, body_level=getattr(i, "imu_level", True), body_stable=getattr(i, "imu_stable", True))
         if shot:
             self._choreo.start("survey", _plan_steps(survey_plan(self.survey.cfg, shot)), now=now)
             return self._choreo.pump(now) + [Effect(EffectKind.DIAG, ("survey.start", "end of a leg"), "survey stop")]

@@ -127,6 +127,11 @@ def _build_runtime(link, *, hz: float, memory=None, frame_source=None, edge_sour
                     cfg=SensorConfig(person_labels=person_labels), edge_source=edge_source, wall_source=wall_source)
     if link is not None:
         hub.start_stream()   # nothing else turns the IMU print on in app mode
+    try:
+        from ..vision.detection_filter import set_tilt_source
+        set_tilt_source(lambda: not hub.is_level())      # no animal is believed while he is tilted over (owner, 2026-12-20)
+    except Exception:  # noqa: BLE001
+        log.debug("could not hand the tilt flag to the animal filter", exc_info=True)
     # B11 place memory: "the dog is often to the left" -> a durable fact
     on_obs = (lambda note: memory.store.add_fact(note)) if memory is not None else None
     rt = BehaviorRuntime(

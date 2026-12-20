@@ -23,8 +23,11 @@ class FilterConfig:
     animal_labels: tuple = ("cat", "dog")
     min_score: float = 0.60
     confirm_frames: int = 3
-    max_area: float = 0.55           # share of the frame; a real animal this close would be a few centimetres from the lens
-    max_width: float = 0.90
+    max_area: float = 0.40           # share of the frame; a real animal this close would be a few centimetres from the lens (owner, 2026-12-20: 0.55 let boxes of 0.54 through; was 0.55)
+    max_width: float = 0.70          # was 0.90: every kept false cat on Dec 20 was 0.73 to 0.87 wide
+    edge_box_min_w: float = 0.50     # a box this wide that touches the left or right edge of the frame (a wall or floor edge, not an animal) needs ...
+    edge_box_min_score: float = 0.90 # ... this score
+    edge_slack: float = 0.02
     max_aspect: float = 2.6          # width / height; a floor strip is far wider than an animal is long
 
 
@@ -55,6 +58,15 @@ class DetectionLog:
             log.debug("could not write the detection log", exc_info=True)
 
 
+_tilted = None        # callable() -> True while the IMU says he is tilted over (set by the app from the sensor hub): no animal is believed then (owner, 2026-12-20: a "dog" was kept while he lay on his back)
+
+
+def set_tilt_source(fn) -> None:
+    """Give the filter the IMU's tilted-over flag (`fn() -> bool`); None takes it away."""
+    global _tilted
+    _tilted = fn
+
+
 class AnimalDetectionFilter:
     def __init__(self, cfg: FilterConfig | None = None, *, on_event=None):
         self.cfg = cfg or FilterConfig()
@@ -71,8 +83,15 @@ class AnimalDetectionFilter:
         c = self.cfg
         if d.confidence < c.min_score:
             return f"score {d.confidence:.2f} below {c.min_score:.2f}"
+        try:
+            if _tilted is not None and _tilted():
+                return "tilted over (the IMU says he is not upright: a lying view is not an animal)"
+        except Exception:  # noqa: BLE001
+            pass
         if d.w * d.h > c.max_area or d.w > c.max_width:
             return "box covers most of the frame (floor or a wall, not an animal)"
+        if d.w >= c.edge_box_min_w and (d.x <= c.edge_slack or d.x + d.w >= 1.0 - c.edge_slack) and d.confidence < c.edge_box_min_score:
+            return "wide box on the edge of the frame (a wall or floor edge) below the edge-box score"
         if d.h > 0 and d.w / d.h > c.max_aspect:
             return "flat wide box (a strip of floor)"
         return ""

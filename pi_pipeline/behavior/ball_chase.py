@@ -491,7 +491,7 @@ class ChasePlanner:
             return Action("wall_turn", abs(plain) / self._turn_rate(side, False), plain, why + " (no back-up budget left: a plain turn away)")
         self.back_s += plan.back_s
         deg = math.degrees(plan.turn_rad)                       # signed: +right (the ladder's second rung turns the other side)
-        self.wall_state.log_reaction("hit", abs(deg), None if wall is None else wall.nearest_in, "right" if side > 0 else "left", why=why, now=None if wall is None else wall.t)
+        self.wall_state.log_reaction("hit", abs(deg), None if wall is None else wall.nearest_in, "right" if deg > 0 else "left", why=why, now=None if wall is None else wall.t)
         return Action("hit", plan.back_s, deg, why)
 
     def decide(self, ball: BallReading | None, wall: "WallSeen | None" = None) -> Action:

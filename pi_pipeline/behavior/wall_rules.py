@@ -22,7 +22,7 @@ import os
 import time
 from pathlib import Path
 
-from ..vision.wall_distance import AHEAD_GROUPS
+from ..vision.wall_distance import AHEAD_GROUPS, note_turn_side
 
 NEAR_TARGET_IN = 12.0        # a target (ball, puck, tub) this close or closer: a wall reading never turns him away (the walk is still stopped by the mode's own loop)
 REPEAT_N = 3                 # this many turn-aways ...
@@ -149,6 +149,8 @@ class WallReactionState:
 
     def log_reaction(self, kind: str, turn_deg: float, before_in: float | None, side: str | None, why: str = "", now: float | None = None, **extra) -> None:
         """One line for a reaction (kind: turn, blocked, parallel, hit; `extra` adds fields such as the recovery rung and the side's source); the next look's distance follows through `log_after`."""
+        if turn_deg > 0.5:
+            note_turn_side(side)                  # the shared tie-break of the wall estimate (vision/wall_distance.py)
         self._pending = {"t0": self._clock() if now is None else now, "kind": kind, "before_in": before_in}
         self._write({"event": "reaction", "mode": self.mode, "kind": kind, "turn_deg": round(turn_deg, 1), "before_in": before_in, "side": side, "repeat_count": len(self._hist), "why": why, **extra})
 

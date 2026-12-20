@@ -103,6 +103,10 @@ class SensorHub:
         else:
             self._unlevel_since = None
 
+    def is_level(self) -> bool:
+        """True while the body is roughly upright (the last IMU frame); True too when there is no IMU data."""
+        return self._level
+
     def _held(self, now: float) -> bool:
         return (self._unlevel_since is not None
                 and now - self._unlevel_since >= self.cfg.held_after_s)

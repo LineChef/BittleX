@@ -573,6 +573,12 @@ def _run_session(args, shared: SharedParts | None = None) -> str:
         except OSError:
             pass
         log.info("start-up took %.1f s", time.monotonic() - boot_t0)
+        try:                                               # owner, 2026-12-20: tell a fall at the start from handling or the board's own move (Dec 20: the board sent chr and up itself at a roam start)
+            from .link import command_log
+            own = [str(r.get("line")) for r in command_log.read(hours=1.0 / 60.0) if r.get("dir") == "board" and r.get("not_from_pi")]
+            log.info("roam start: the board's own moves in the last minute: %s", ", ".join(own[-6:]) if own else "none")
+        except Exception:  # noqa: BLE001
+            log.debug("could not read the board's own moves at the roam start", exc_info=True)
         log.info("exploration session running (Tier 0 on). commands via %s: arm / disarm / halt / release / stop", CMD_FILE)
 
         def _go_on_after_fall() -> bool:

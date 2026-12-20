@@ -34,6 +34,9 @@ from pathlib import Path
 log = logging.getLogger("g2.snag")
 
 SEGMENT_MIN_S = 1.0          # a move shorter than this is not summarised
+START_QUIET_S = 3.5          # owner, 2026-12-20: no turn_stall or accel_quiet candidate in the first 3.5 s of a move (7 of 8 stall events in the Dec 20 roams fired at 3.1 to 3.8 s: the gait or turn start-up, before yaw and shake have built up)
+QUIET_TURNING_LINE = 0.2     # ... and accel_quiet needs this lower line when the move has turned him more than TURNING_DEG (it fired at 0.22 to 0.29 while he turned 5 to 56 degrees)
+TURNING_DEG = 20.0
 SETTLE_S = 1.0               # the first second of a move is left out of its signals (the start rocks him)
 BASE_S = 1.5                 # the pitch / roll level of a move: the median of its frames between SETTLE_S and SETTLE_S + BASE_S
 RING_S = 22.0                # frames kept for an event or a flag (the 15 s before a flag and the 5 s after, with room)
@@ -255,10 +258,11 @@ class SnagWatch:
             v = s.get(k)
             if v is not None and abs(v) >= CANDIDATES[k]:
                 hits.append((k, v))
-        if seg["kind"] == "turn" and s.get("turn_last2s_deg") is not None and now - seg["t0"] >= 3.0 and s["turn_last2s_deg"] < CANDIDATES["turn_stall_deg"]:
+        if seg["kind"] == "turn" and s.get("turn_last2s_deg") is not None and now - seg["t0"] >= START_QUIET_S and s["turn_last2s_deg"] < CANDIDATES["turn_stall_deg"]:
             hits.append(("turn_stall_deg", s["turn_last2s_deg"]))
         q = s.get("accel_quiet_ratio")
-        if seg["kind"] in ("walk", "joints") and q is not None and q <= CANDIDATES["accel_quiet_ratio"]:
+        q_line = QUIET_TURNING_LINE if abs(s.get("yaw_change_deg") or 0.0) > TURNING_DEG else CANDIDATES["accel_quiet_ratio"]
+        if seg["kind"] in ("walk", "joints") and q is not None and now - seg["t0"] >= START_QUIET_S and q <= q_line:
             hits.append(("accel_quiet_ratio", q))
         line = PER_COMMAND_JITTER.get(seg["cmd"])
         if line is not None and now - seg["t0"] >= WALK_LINE_AFTER_S and (s.get("jitter_deg") or 0.0) >= line:

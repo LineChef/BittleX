@@ -29,7 +29,7 @@ def test_the_two_kitchen_false_positives_are_dropped_at_every_frame():
     floor_dog = det("dog", 0.54, cx=0.596, cy=0.683, w=0.781, h=0.233)       # a low flat strip, score 0.54
     assert run(f, [[floor_cat], [floor_dog]] * 4) == [[]] * 8
     assert f.reject_reason(floor_cat).startswith("box covers") and f.reject_reason(floor_dog).startswith("score")
-    assert f.reject_reason(det("dog", 0.9, cx=0.6, cy=0.7, w=0.78, h=0.23)).startswith("flat wide")                      # a strong score does not save a strip of floor
+    assert f.reject_reason(det("dog", 0.9, cx=0.5, cy=0.7, w=0.68, h=0.18)).startswith("flat wide")                      # a strong score does not save a strip of floor (a wider one is already dropped by the width line)
 
 
 def test_people_and_faces_pass_untouched_whatever_their_score_or_shape():
@@ -106,3 +106,23 @@ def test_the_serial_feed_applies_the_filter_to_every_frame(monkeypatch):
     except (StopIteration, RuntimeError):
         pass
     assert got == [[], [], []]                                         # a 240 x 190 box in a 240 frame is the whole view: dropped each time
+
+
+def test_a_wide_box_on_the_frame_edge_below_the_edge_score_is_dropped_and_a_strong_one_kept():
+    f = AnimalDetectionFilter()
+    edge = det("cat", 0.85, cx=0.2, cy=0.5, w=0.4, h=0.4)                        # x=0.0: touches the left edge, 0.4 wide: not wide enough for the rule
+    wide_edge = det("cat", 0.85, cx=0.26, cy=0.5, w=0.52, h=0.4)                 # x=0.0, 0.52 wide, score under 0.90
+    assert f.reject_reason(wide_edge).startswith("wide box on the edge")
+    assert f.reject_reason(edge) == ""
+    assert f.reject_reason(det("cat", 0.95, cx=0.26, cy=0.5, w=0.52, h=0.4)) == ""
+
+
+def test_animals_are_ignored_while_he_is_tilted():
+    from pi_pipeline.vision import detection_filter as df
+    f = AnimalDetectionFilter()
+    df.set_tilt_source(lambda: True)
+    try:
+        assert f.reject_reason(det("cat", 0.9)).startswith("tilted")
+    finally:
+        df.set_tilt_source(None)
+    assert f.reject_reason(det("cat", 0.9)) == ""

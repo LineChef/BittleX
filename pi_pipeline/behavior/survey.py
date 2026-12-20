@@ -81,6 +81,7 @@ class Survey:
     milestones: tuple = MILESTONES
     spent_s: float = 0.0
     MILESTONE_WAIT_S = 15.0       # a milestone waits this long for a good moment (a finished wall turn, the end of a leg) before he stops where he is
+    STILL_EXTRA_S = 10.0          # owner, 2026-12-20: and then it still waits up to this long more for the IMU to read steady (a look that started mid-stride began one second before a fall); the last milestone never waits for it
     roam_s: float = 0.0
     _taken: set = frozenset()
 

@@ -99,6 +99,16 @@ class WallEstimate:
     narrow: list = field(default_factory=list)   # thin dark objects (chair legs) with their distances, from `narrow_objects`; logged only, nothing steers on it
 
 
+_last_turn_side: str | None = None       # the side of the last wall turn any mode made (`WallLog.log_reaction` records it): the tie-break of `_estimate`
+
+
+def note_turn_side(side: str | None) -> None:
+    """Remember the side of the wall turn just made ("left" / "right"); anything else is ignored."""
+    global _last_turn_side
+    if side in ("left", "right"):
+        _last_turn_side = side
+
+
 def estimate(img, calibration: Calibration, *, near_cm: float = 30.0, localizer: ForegroundLocalizer | None = None) -> WallEstimate:
     """The wall estimate of one picture (`_estimate`) plus the narrow dark objects in it (`narrow_objects`, log only): every caller, the exploration's `WallLog` and the chase's `wall_seen`, gets both."""
     est = _estimate(img, calibration, near_cm=near_cm, localizer=localizer)
@@ -130,6 +140,8 @@ def _estimate(img, calibration: Calibration, *, near_cm: float = 30.0, localizer
     right = [c if c is not None else 1e9 for c in cm[half + 1:]]
     if min(left) != min(right):
         side = "left" if min(left) > min(right) else "right"                   # turn toward the side whose nearest obstacle is farther away
+    elif sum(left) == sum(right) and _last_turn_side in ("left", "right"):
+        side = "right" if _last_turn_side == "left" else "left"                  # an exact tie (a wall face fills the view: every group reads the clamped 8 in): turn the other way from the last wall turn, not always left (owner, 2026-12-20: 9 of 11 turns at 8 in went left)
     else:
         side = "left" if sum(left) >= sum(right) else "right"                  # a tie: the side with more room overall
     return WallEstimate(nearest, cm, False, side, f"nearest {nearest:.0f} cm: would turn {side}", clamped)

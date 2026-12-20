@@ -184,7 +184,7 @@ def _tilt_of(line):
 def read_lie(imu, seconds: float = READ_S, *, clock=time.monotonic, sleep=time.sleep) -> dict:
     """How he lies, from the accelerometer: {"tilt": degrees from upright (median), "ay": median, "side": "right" | "left" | None, "n": frames}."""
     from ..gait.imu_parse import accel_tilt_from_vertical, parse_imu_accel
-    tilts, ays = [], []
+    tilts, ays, axs, azs = [], [], [], []
     t0 = clock()
     while clock() - t0 < seconds:
         for line in imu.poll_imu() or []:
@@ -193,6 +193,8 @@ def read_lie(imu, seconds: float = READ_S, *, clock=time.monotonic, sleep=time.s
             if g is not None:
                 tilts.append(g)
                 ays.append(acc[1])
+                axs.append(acc[0])
+                azs.append(acc[2])
         sleep(0.05)
     if not tilts:
         return {"tilt": None, "ay": None, "side": None, "n": 0}
@@ -201,7 +203,8 @@ def read_lie(imu, seconds: float = READ_S, *, clock=time.monotonic, sleep=time.s
     side = None
     if SIDE_TILT[0] <= tilt <= SIDE_TILT[1] and abs(ay) >= SIDE_AY:
         side = "left" if ay > 0 else "right"
-    return {"tilt": round(tilt, 1), "ay": round(ay, 2), "side": side, "n": len(tilts)}
+    shape = "side" if side else ("upright" if tilt < SIDE_TILT[0] else "back_or_other")       # log only (owner, 2026-12-20): a back lie (tilt past the side band, or tilted with the sideways pull too small to name a side) is told apart from a side lie in the tally; no recovery runs from it
+    return {"tilt": round(tilt, 1), "ay": round(ay, 2), "side": side, "n": len(tilts), "shape": shape, "ax": round(med(axs), 2), "az": round(med(azs), 2)}
 
 
 def _write_chunked(link, data: bytes, sleep, clock=time.monotonic) -> dict:
