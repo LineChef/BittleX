@@ -13,16 +13,25 @@ def _journal(tmp_path):
 
 def test_open_session_is_closed_with_its_counts(tmp_path):
     j = _journal(tmp_path)
-    j.write("session_start", session="s1", goal="basket")
-    j.write("attempt", session="s1", goal="basket", outcome={"code": "made", "success": True})
     j.write("session_start", session="s2", goal="basket")
     j.write("session_end", session="s2", goal="basket", why="attempts")
+    j.write("session_start", session="s1", goal="basket")
+    j.write("attempt", session="s1", goal="basket", outcome={"code": "made", "success": True})
     rows = close_interrupted(j, last_line="12:18:46 line-up: too far", power_lost=True)
     assert [r["session"] for r in rows] == ["s1"]
     end = rows[0]
     assert end["why"] == "interrupted" and end["attempts"] == 1 and end["successes"] == 1 and end["power_lost"] is True
     assert "line-up" in end["last_line"]
     assert close_interrupted(j) == []                                  # closed once
+
+
+def test_old_sessions_without_an_end_row_are_not_closed(tmp_path):
+    j = _journal(tmp_path)
+    j.write("session_start", session="old", goal="ball_punt")
+    j.write("session_start", session="s1", goal="basket")
+    j.write("session_end", session="s1", goal="basket", why="attempts")
+    j.write("session_start", session="cut", goal="basket")
+    assert [r["session"] for r in close_interrupted(j)] == ["cut"]
 
 
 def test_a_session_started_after_the_cutoff_is_left_alone(tmp_path):

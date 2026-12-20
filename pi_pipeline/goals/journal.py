@@ -129,8 +129,10 @@ def close_interrupted(journal: "Journal | None" = None, *, before: float | None 
     j = journal or Journal()
     rows = j.read()
     ended = {r.get("session") for r in rows if r.get("kind") == "session_end"}
+    last_end = max([i for i, r in enumerate(rows) if r.get("kind") == "session_end"] or [-1])      # position in the file: rows written in the same second still order
     out = []
-    for st in [r for r in rows if r.get("kind") == "session_start" and r.get("session") not in ended]:
+    # only sessions that began after the newest end row: older ones with no end row are from before end rows were written and were not cut off by a power loss (the first deploy closed 8 of those by mistake)
+    for st in [r for i, r in enumerate(rows) if i > last_end and r.get("kind") == "session_start" and r.get("session") not in ended]:
         mine = [r for r in rows if r.get("session") == st.get("session")]
         try:
             t0 = time.mktime(time.strptime(st["time"], "%Y-%m-%d %H:%M:%S"))
