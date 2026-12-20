@@ -328,6 +328,8 @@ class VoiceLoop:
             from . import restart_notice
             restart_notice.announce_online(self._speak)        # "G2 online.": the loop has finished starting and is listening
             self._offer_goal_suggestions()
+        from . import module_mute
+        module_mute.mute_voice_module(self._speak)             # the board's own voice module stops acting on room sounds until someone says "play sound"
         try:
             while True:
                 self._one_turn()
