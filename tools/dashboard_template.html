@@ -39,10 +39,12 @@
   svg { display: block; width: 100%; height: auto; overflow: visible; }
   svg text { fill: var(--ink2); font: 11px system-ui, sans-serif; }
   .tip { position: fixed; pointer-events: none; background: #000; color: var(--ink); border: 1px solid var(--axis); border-radius: 8px; padding: 6px 9px; font-size: 12px; display: none; z-index: 5; max-width: 260px; }
-  .rec { display: grid; grid-template-columns: 110px 1fr 150px; gap: 6px 14px; align-items: center; margin-top: 6px; }
+  .rec { display: grid; grid-template-columns: 110px 1fr 270px; gap: 6px 14px; align-items: center; margin-top: 6px; }
   .rec .nm { font-weight: 600; font-size: 14px; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
   .bar { display: flex; gap: 2px; height: 14px; border-radius: 3px; overflow: hidden; background: var(--raise); }
   .bar i { display: block; height: 100%; }
+  .rates { display: flex; flex-wrap: wrap; gap: 4px; font-size: 12px; align-items: center; }
+  .thin { font-size: 11px; color: var(--ink2); font-style: italic; }
   .conf { position: relative; height: 14px; background: linear-gradient(90deg, rgba(220,60,61,.30) 0 75%, rgba(251,179,21,.30) 75% 90%, rgba(10,172,35,.30) 90% 100%); border-radius: 3px; }
   .conf u { position: absolute; top: -3px; bottom: -3px; width: 3px; background: var(--ink); border-radius: 2px; text-decoration: none; }
   .conf span { position: absolute; left: 6px; top: -1px; font-size: 11px; color: var(--ink); text-shadow: 0 0 3px #000; }
@@ -119,7 +121,8 @@ function render() {
   h += tile("Available memory", T.memory, T.memory.value ?? "–", " MB low point");
   h += tile("Falls", T.falls, T.falls.value ?? "–", "", D.falls.missing ? "not pulled from the Pi" : (T.falls.start ? `plus <b>${T.falls.start}</b> found tilted at service start (not counted)` : trend(T.falls, "")));
   h += tile("Mac fallback to Pi", T.fallback, T.fallback.value ?? "–", "% of calls", D.perf.missing ? "not pulled from the Pi" : (D.perf.share == null ? "no Mac calls logged" : trend(T.fallback, "%")));
-  h += tile("Recognition right", T.recognition, T.recognition.value ?? "–", "% of reviewed", D.recognition.missing ? "no review logged" : `${D.recognition.judged} judged pictures · <b>new</b>, no earlier review to compare`);
+  const RC = D.recognition, ro = RC.overall || {}, pc = (x) => x == null ? "–" : Math.round(x * 100) + "%";
+  h += tile("Recognition (lower of precision, recall)", T.recognition, T.recognition.value ?? "–", "%", RC.missing ? "no review logged" : `precision <b>${pc(ro.precision)}</b> of ${ro.precision_n} reads · recall <b>${pc(ro.recall)}</b> of ${ro.recall_n}${ro.thin ? " · <b>thin evidence</b>" : ""}<br>${ro.tn} quiet-and-right pictures not counted${ro.unclear ? " · " + ro.unclear + " unclear" : ""}${T.recognition.prev == null ? "" : " · " + trend(T.recognition, "%")}`);
   h += `</div>`;
   const F = D.fresh || {};
   if (F.live === false) h += `<div class="anom" style="border-color:var(--serious)">⏱ Pi data is not live (${F.why}). ${F.copy ? "Battery, falls, fallback and memory come from the copy pulled " + F.copy + "." : "No earlier Pi copy exists."}</div>`;
@@ -151,17 +154,25 @@ function render() {
   if (D.recognition.missing) h += `<div class="empty">No review has been logged yet.</div>`;
   else {
     const R = D.recognition;
-    h += `<p class="sub">Worst first · bar = what the reviewed pictures showed · marker = confidence (bands: red under 75%, amber 75–90%, green 90%+)</p>
-      <div class="legend"><span><i style="background:var(--blue)"></i>right</span><span><i style="background:var(--violet)"></i>missed (visible, unread)</span><span><i style="background:var(--orange)"></i>false read</span></div>`;
+    const lvl = (x) => x == null ? "none" : x >= D.levels.rec[0] ? "good" : x >= D.levels.rec[1] ? "warning" : "critical";
+    const rate = (nm, x, n) => x == null ? `<span class="chip" style="--c:var(--none)">${nm} – (${n})</span>` : `<span class="chip" style="--c:${LV[lvl(x)][0]}">${nm} ${Math.round(x * 100)}% (${n})</span>`;
+    h += `<p class="sub">Worst first · two rates per object: <b>precision</b> = of what he read, how much was right; <b>recall</b> = of what was there, how much he read. Chip color: red under 75%, amber 75–90%, green 90%+. "(n)" is the cases behind it; under 10 is thin evidence, under 3 shows no rate. Pictures where nothing was there and nothing was read are counted apart and are in neither rate.</p>
+      <div class="legend"><span><i style="background:var(--blue)"></i>read and right</span><span><i style="background:var(--violet)"></i>missed (visible, unread)</span><span><i style="background:var(--orange)"></i>false read</span><span><i style="background:#555"></i>unclear</span></div>`;
     R.objects.forEach(o => {
-      const n = o.right + o.miss + o.false_read + o.unclear || 1, seg = (v, c) => `<i style="width:${v / n * 100}%;background:${c}"></i>`;
+      const n = o.reads_right + o.miss + o.false_read + o.unclear || 1, seg = (v, c) => `<i style="width:${v / n * 100}%;background:${c}"></i>`;
       const tr = o.trend == null ? "" : (o.trend > 0.005 ? " ▲" : o.trend < -0.005 ? " ▼" : " ●");
-      const cf = o.confidence == null ? `<div style="font-size:12px;color:var(--ink2)">too few reads (${o.reads} of 5)</div>` : `<div class="conf"><u style="left:${o.confidence * 100}%"></u><span>${Math.round(o.confidence * 100)}%${tr}</span></div>`;
-      h += `<div class="rec" data-o='${JSON.stringify(o).replace(/'/g, "&#39;")}'><div class="nm" title="${o.object}">${o.object}</div><div class="bar">${seg(o.right, "var(--blue)")}${seg(o.miss, "var(--violet)")}${seg(o.false_read, "var(--orange)")}${seg(o.unclear, "#555")}</div>${cf}</div>`;
+      const extra = [o.thin ? "thin evidence" : "", o.unscored ? o.unscored + " unscored guess" + (o.unscored > 1 ? "es" : "") : "", o.unclear ? o.unclear + " unclear" : "", o.true_neg ? o.true_neg + " quiet-and-right" : ""].filter(Boolean).join(" · ");
+      const cf = `<div><div class="rates">${rate("precision", o.precision, o.precision_n)}${rate("recall", o.recall, o.recall_n)}<span>${tr}</span></div><div class="thin">${extra}</div></div>`;
+      h += `<div class="rec" data-o='${JSON.stringify(o).replace(/'/g, "&#39;")}'><div class="nm" title="${o.object}">${o.object}</div><div class="bar">${seg(o.reads_right, "var(--blue)")}${seg(o.miss, "var(--violet)")}${seg(o.false_read, "var(--orange)")}${seg(o.unclear, "#555")}</div>${cf}</div>`;
     });
-    if (R.hidden.n) h += `<p class="sub" style="margin-top:10px">${R.hidden.n} low-score guesses (under ${D.levels.guess_min}) are hidden; ${R.hidden.right} of them were right.</p>`;
-    h += `<p class="sub" style="margin-top:2px">${R.reviewed} reviewed pictures in all. A grey bar part is unclear. Confidence is the cautious low end of the right share over reads, shown from 5 reads.</p>`;
-    h += `<details><summary>Table view</summary><table><tr><th>object</th><th>right</th><th>miss</th><th>false</th><th>unclear</th><th>confidence</th></tr>${R.objects.map(o => `<tr><td>${o.object}</td><td>${o.right}</td><td>${o.miss}</td><td>${o.false_read}</td><td>${o.unclear}</td><td>${o.confidence ?? "–"}</td></tr>`).join("")}</table></details>`;
+    if (R.hidden.n) h += `<p class="sub" style="margin-top:10px">${R.hidden.n} scored guesses under ${D.levels.guess_min} are hidden; ${R.hidden.right} of them were right. Guesses with no score are shown, and counted as unscored.</p>`;
+    h += `<p class="sub" style="margin-top:2px">${R.reviewed} reviewed pictures in all. The cautious low end of each rate is in the hover text.</p>`;
+    const T6 = R.tub_error;
+    if (T6 && !T6.missing) {
+      const g = (x) => x.found ? `${x.mean_abs_in} in average, ${x.max_abs_in} in worst, ${x.found} of ${x.pictures} read` : "none";
+      h += `<p class="sub" style="margin-top:6px"><b>Tub distance error</b> (tape-measured pictures, claw-down, face-on): held-out pictures ${g(T6.held_out)} · pictures the fit was built from ${g(T6.in_sample)} (in-sample, so flattering). Checked ${T6.checked} on code ${T6.commit || "unknown"}${T6.fresh ? "" : " · <b>not re-run for this build</b>"}.</p>`;
+    }
+    h += `<details><summary>Table view</summary><table><tr><th>object</th><th>read and right</th><th>miss</th><th>false</th><th>unclear</th><th>quiet and right</th><th>unscored</th><th>precision</th><th>recall</th></tr>${R.objects.map(o => `<tr><td>${o.object}</td><td>${o.reads_right}</td><td>${o.miss}</td><td>${o.false_read}</td><td>${o.unclear}</td><td>${o.true_neg}</td><td>${o.unscored}</td><td>${pc(o.precision)} (${o.precision_n})</td><td>${pc(o.recall)} (${o.recall_n})</td></tr>`).join("")}</table></details>`;
   }
   h += `</div>`;
 
@@ -195,7 +206,7 @@ function render() {
     fc.innerHTML = s + `</svg>`;
     fc.querySelectorAll("circle").forEach(c => { const f = D.falls.items[+c.dataset.i]; c.addEventListener("mousemove", e => showTip(e, `<b>${f.what}</b><br>${fmtT(f.t)}<br>${f.recovered === true ? "recovery righted him" : f.recovered === false ? "recovery failed" : "righting not confirmed in the record"}`)); c.addEventListener("mouseleave", hideTip); });
   }
-  document.querySelectorAll(".rec[data-o]").forEach(r => { const o = JSON.parse(r.dataset.o); r.addEventListener("mousemove", e => showTip(e, `<b>${o.object}</b><br>${o.right} right · ${o.miss} missed · ${o.false_read} false · ${o.unclear} unclear` + Object.entries(o.bands).map(([k, v]) => `<br>score ${k}: ${v[0]}/${v[1]} right`).join(""))); r.addEventListener("mouseleave", hideTip); });
+  document.querySelectorAll(".rec[data-o]").forEach(r => { const o = JSON.parse(r.dataset.o); r.addEventListener("mousemove", e => showTip(e, `<b>${o.object}</b><br>${o.reads_right} read and right · ${o.miss} missed · ${o.false_read} false · ${o.unclear} unclear<br>cautious low end: precision ${pc(o.precision_low)}, recall ${pc(o.recall_low)}` + ["random", "flagged"].map(k => o[k] ? `<br>${k} pictures: ${o[k].n}, precision ${pc(o[k].precision)} (${o[k].precision_n}), recall ${pc(o[k].recall)} (${o[k].recall_n})` : "").join("") + Object.entries(o.bands).map(([k, v]) => `<br>score ${k}: ${v[0]}/${v[1]} right`).join(""))); r.addEventListener("mouseleave", hideTip); });
 }
 render();
 </script>

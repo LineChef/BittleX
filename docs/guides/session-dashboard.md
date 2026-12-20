@@ -10,7 +10,8 @@ One page, built after every hardware session, that shows only what the owner wat
 - Memory and battery charts: free memory on the Pi with the amber and red lines and the voice-service restarts marked; the pack percent over the session.
 - Falls: a timeline of dots. An amber dot is a fall (he tipped while running, including the standing sag that ends in a tip). A violet dot is a tilt found at a service start: the record opened with him already lying tilted, so it is shown and labeled but is not a fall and is not counted. Hover a dot for the peak tilt and whether righting is recorded.
 - Mac versus Pi: a bar per service (speech, pictures, voice) of who answered, with a one-line reason for every fallback, or "0 fallbacks".
-- Recognition: one row per object, worst first, with a bar of right, missed and false reads and a confidence marker. An object with fewer than 5 reads shows "too few reads". Low-score guesses (under 0.5) are hidden and counted.
+- Recognition: one row per object, worst first, with a bar of reads that were right, missed and false reads and unclear pictures, and two chips: precision and recall, each with the number of cases behind it. An object with fewer than 3 cases for a rate shows no rate; under 10 it is marked thin evidence. Pictures where nothing was there and nothing was read are counted apart (quiet-and-right) and are in neither rate. Unclear pictures and guesses with no score are counted on the row. Scored guesses under 0.5 are hidden and counted; a guess with no score is shown.
+- Tub distance error: one line under the recognition rows, from the tape-measured calibration pictures read with the current tub finder: held-out pictures and pictures the distance fit was built from (flattering, so shown apart), with the date and commit of the check.
 - Goal runs: drawn only when the session had goal runs.
 - Anomaly line: one sentence, only when something is off (many voice restarts, out-of-memory kills, a failed fall recovery, fallbacks over 5%).
 - Next session: only the items the owner asked to have in the plan, read from `~/g2_reports/data/next_session.json` (rows of `item` and `detail`).
@@ -21,12 +22,23 @@ One page, built after every hardware session, that shows only what the owner wat
 - Memory (available on the Pi, the session's low point): over 100 MB good, 60 to 100 amber, under 60 red.
 - Falls: 0 good, 1 recovered amber, 2 or more or any failed recovery red.
 - Mac fallback share of calls: 0 good, up to 5% amber, over 5% red.
-- Recognition right share of judged reads: 90% or more good, 75 to 90% amber, under 75% red.
+- Recognition: the lower of precision and recall, pooled over every reviewed object: 90% or more good, 75 to 90% amber, under 75% red. The chip is colored by the plain percent; thin evidence (under 10 cases) is written beside it (owner, 2026-12-19, option C).
 
 3\. How recognition is judged
 -----------------------------
 
-Right and wrong are only known from a picture review. After each run the researcher agent reviews the pictures the log flags plus about 8 random ones, and the verdicts (right, miss, false read, unclear) are appended with `python3 tools/g2_recog_verdicts.py add < rows.jsonl`. The log lives in `~/g2_reports/recognition_verdicts.jsonl`, outside the repo, because object names are personal data. The confidence marker is the 95% lower bound (Wilson) of right over reads; misses are counted but do not lower it. `python3 tools/g2_recog_verdicts.py summary` prints the table. The page shows how many pictures were reviewed, never a rate nobody checked.
+Right and wrong are only known from a picture review. After each run the researcher agent reviews the pictures the log flags plus about 8 random ones, and the verdicts (right, miss, false read, unclear) are appended with `python3 tools/g2_recog_verdicts.py add < rows.jsonl`. Each row also says whether the picture was `flagged` or `random`, and may carry the picture's brightness and the object's distance. The log lives in `~/g2_reports/recognition_verdicts.jsonl`, outside the repo, because object names are personal data.
+
+Two rates per object, never one blended number:
+
+- Precision: of what he read, how much was right (right reads over right reads plus false reads).
+- Recall: of what was there, how much he read (right reads over right reads plus misses).
+
+A picture with nothing in it and nothing read is a true negative: it is easy to get right, so it is shown as its own count and is in neither rate. An unclear picture is shown as a count and is in neither rate. The cautious low end (95% Wilson) of each rate is in the hover text. `python3 tools/g2_recog_verdicts.py summary` prints the table, with flagged and random pictures apart (flagged ones were chosen because something looked wrong, so they over-represent errors). The page shows how many pictures were reviewed, never a rate nobody checked.
+
+A guess from the object gallery is judged by its similarity score, which is in the picture's sidecar (`guess.objects`, the best `sim`). The Pi already writes it; the review copies it into the row. A guess with no score is counted as unscored and shown, not hidden.
+
+The tub's distance error comes from `tools/g2_tub_error.py` (run by the build with the Pi venv): it reads the face-on claw-down tub pictures of the `basket-puck` calibration set and compares each reading with its tape-measured label.
 
 4\. Build it
 ------------
@@ -41,4 +53,6 @@ The falls, battery and Mac fallback logs exist only on the Pi. With the Pi off, 
 ----------------
 
 - A fall record does not say what G2 was doing. A record is a service-start tilt when the tilt was already there at the first frame and the record opened at a voice-service start; every other record is a fall.
-- Puck and tub reads have no true confidence in the logs, only a width in pixels, so their confidence comes from the review verdicts alone.
+- Puck and tub reads have no true confidence in the logs, only a width in pixels, so their precision and recall come from the review verdicts alone.
+- The reviewer is the researcher agent alone; its labels have not been checked against the owner's own (a random 10 to 15 pictures a session for that is proposed, not built).
+- With fewer than 30 reads per object, read the chips as "the reviewed pictures looked mostly fine", not as a measured accuracy.

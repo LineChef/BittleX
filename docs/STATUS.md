@@ -106,6 +106,7 @@ Open decisions
 - Gait comparisons run in simulation only.
 - Idle looking around is off because the legs sag when he stands still.
 - Claude descriptions of survey pictures (one billed call each) are on hold.
+- Recognition is judged by precision and recall per object, with thin evidence marked under 10 cases (tools only, nothing deployed). Not built yet: a random 10 to 15 pictures a session verdicted by the owner, to check the researcher's labels.
 - Waiting on the owner: the tub estimate carried into the re-pick after an unsure hold; a back-up for a near tub cut off at the picture's edge; turning on the weak far-puck recheck.
 - Waiting on the owner (exploration and data): the by-eye doorway test that sets the width and threshold-ridge numbers; a settle step after a `kbalance` (needs a mode exception); a watched run with `G2_NAV_ALL=1` and a destination (the dining room) once the board answers; turning on the go-around once its logged cases show real narrow objects; an interest-watch stop only after he has walked a leg since the last stop (the same view read as a known animal asked for repeated stops in one place); re-pinning the relabelled `puck-near` calibration set (only its labels file differs from the pin).
 

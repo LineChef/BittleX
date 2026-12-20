@@ -28,7 +28,7 @@ GAP_S = 6 * 3600
 MEM_GOOD, MEM_WARN = 100, 60                    # available MB on the Pi: above 100 good, 60-100 warning, below 60 critical
 FALL_WARN = 1                                   # falls: 0 good, 1 recovered warning, 2+ or a failed recovery critical
 FB_GOOD, FB_WARN = 0.0, 0.05                    # Mac fallback share: 0 good, up to 5% warning, above critical
-REC_GOOD, REC_WARN = 0.90, 0.75                 # recognition right share
+REC_GOOD, REC_WARN = 0.90, 0.75                 # recognition: the lower of precision and recall (owner 2026-12-19, option C: the point estimate colors the chip, thin evidence is labeled beside it)
 GUESS_MIN = 0.5                                 # guess-layer reads below this score are hidden (owner approved 2026-12-19)
 
 
@@ -167,12 +167,34 @@ def perf(path: str, a: float, b: float) -> dict:
     return {"features": feats, "share": (tot_pi / (tot_mac + tot_pi)) if tot_mac + tot_pi else None, "n": len(rows)}
 
 
+def worst_rate(o: dict):
+    """The lower of precision and recall (None when neither is measured)."""
+    r = [x for x in (o.get("precision"), o.get("recall")) if x is not None]
+    return min(r) if r else None
+
+
+def tub_error() -> dict:
+    """The tub's distance error against the tape-measured pictures, from the file `tools/g2_tub_error.py` writes (the build runs it when the pictures and venv are here). Its date and commit are shown, so an old check is never read as current."""
+    path = os.path.expanduser("~/g2_reports/data/tub_distance_error.json")
+    ran = False
+    tool, py = os.path.join(HERE, "g2_tub_error.py"), os.path.join(os.path.dirname(HERE), "pi_pipeline", ".venv", "bin", "python")
+    if os.path.exists(py) and os.path.isdir(os.path.expanduser("~/Desktop/G2Memory/g2_pictures/wall_calibration/basket-puck")):
+        try:
+            ran = subprocess.run([py, tool, "--out", path], capture_output=True, timeout=120).returncode == 0
+        except (OSError, subprocess.SubprocessError):
+            ran = False
+    if not os.path.exists(path):
+        return {"missing": True}
+    d = json.load(open(path))
+    return {**d, "fresh": ran}
+
+
 def recognition() -> dict:
     import g2_recog_verdicts as rv
     rows = rv.load()
     if not rows:
         return {"missing": True}
-    hidden = [r for r in rows if r.get("source") == "guess" and (r.get("score") is None or r["score"] < GUESS_MIN)]
+    hidden = [r for r in rows if r.get("source") == "guess" and r.get("score") is not None and r["score"] < GUESS_MIN]     # a scored guess below the line stays hidden and counted; one with NO score is shown (it is a failure nobody could score)
     shown = [r for r in rows if r not in hidden]
     latest = max((r.get("reviewed", "") for r in shown), default="")
     before = [r for r in shown if r.get("reviewed", "") < latest]
@@ -180,13 +202,15 @@ def recognition() -> dict:
     prev = {o["object"]: o for o in rv.summarize(before)} if before else {}
     objs = []
     for name, o in now.items():
-        c, pc = o["confidence"], (prev.get(name) or {}).get("confidence")
-        objs.append({**{k: o[k] for k in ("object", "reviewed", "right", "miss", "false_read", "unclear", "reads", "reads_right", "bands")}, "confidence": c, "trend": None if c is None or pc is None else round(c - pc, 2)})
-    objs.sort(key=lambda o: (o["confidence"] is None, o["confidence"] if o["confidence"] is not None else 0, -(o["miss"] + o["false_read"])))
-    judged = [r for r in shown if r["verdict"] in ("right", "miss", "false_read")]
-    share = (sum(r["verdict"] == "right" for r in judged) / len(judged)) if judged else None
-    return {"objects": objs, "share": share, "judged": len(judged), "reviewed": len(shown),
-            "hidden": {"n": len(hidden), "right": sum(r["verdict"] == "right" for r in hidden)}}
+        w, pw = worst_rate(o), worst_rate(prev.get(name) or {})
+        objs.append({**{k: o[k] for k in ("object", "reviewed", "right", "miss", "false_read", "unclear", "true_neg", "unscored", "reads", "reads_right", "bands", "precision", "recall", "precision_n", "recall_n", "precision_low", "recall_low", "thin", "random", "flagged")},
+                     "worst": w, "trend": None if w is None or pw is None else round(w - pw, 2)})
+    all_ = rv.overall(shown)
+    prev_all = rv.overall(before) if before else None
+    low = worst_rate(all_)
+    return {"objects": objs, "overall": {k: all_[k] for k in ("precision", "recall", "precision_n", "recall_n", "precision_low", "recall_low", "thin", "tn", "unclear", "unscored")},
+            "share": low, "prev_share": None if prev_all is None else worst_rate(prev_all), "reviewed": len(shown),
+            "hidden": {"n": len(hidden), "right": sum(r["verdict"] == "right" for r in hidden)}, "tub_error": tub_error()}
 
 
 def goals(journal: list, a: float, b: float) -> list:
@@ -232,7 +256,7 @@ def build(pull: str, at: str | None, fresh: dict | None = None) -> dict:
         "falls": {"value": nfall, "level": fall_level, "prev": None, "better": "lower", "start": n_start},
         "fallback": {"value": None if pf.get("missing") or pf.get("share") is None else round(pf["share"] * 100, 1),
                      "level": "none" if pf.get("missing") or pf.get("share") is None else level(pf["share"], FB_GOOD, FB_WARN, False), "prev": None, "better": "lower"},
-        "recognition": {"value": None if rec.get("missing") or rec["share"] is None else round(rec["share"] * 100), "level": "none" if rec.get("missing") or rec["share"] is None else level(rec["share"], REC_GOOD, REC_WARN), "prev": None, "better": "higher"},
+        "recognition": {"value": None if rec.get("missing") or rec["share"] is None else round(rec["share"] * 100), "level": "none" if rec.get("missing") or rec["share"] is None else level(rec["share"], REC_GOOD, REC_WARN), "prev": None if rec.get("missing") or rec.get("prev_share") is None else round(rec["prev_share"] * 100), "better": "higher"},
     }
     anomalies = []
     if len(mem["restarts"]) > 1:
