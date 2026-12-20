@@ -74,7 +74,7 @@ Tested on the real robot
 
 ### Not yet run on G2
 
-- Interrupted goal sessions (built Dec 20, untested on G2): a goal session cut off by a power loss or crash gets an "interrupted" end row when the voice service next starts, and the session dashboard lists it with its last log line.
+- Interrupted goal sessions (built Dec 20, untested on G2): a goal session cut off by a power loss or crash gets an "interrupted" end row when the voice service next starts, and the session dashboard lists it with its last log line. Only sessions that began after the newest end row are closed, so old sessions without end rows are left alone. A power loss also drops unsaved writes: the Dec 20 basket run's attempt and end rows were lost although the system journal held them.
 
 - Stall logging for the Pi going silent after a goal end (built Dec 20, untested on G2): a reading every 2 s for 2 minutes after each goal or exploration end, end-step notes, start rows with the silence before them, silent gaps in `g2mem` (see the diagnostics page).
 
