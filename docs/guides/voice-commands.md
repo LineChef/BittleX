@@ -121,7 +121,7 @@ G2's BiBoard has a separate offline voice module with no wake word: it listens a
 
 - "bing bing": switches the module to English, when it has fallen back to Chinese and ignores English commands.
 - "play sound": a liveness test (a Do-Re-Mi tone in either language); also turns its commands back on after "be quiet".
-- "be quiet": mutes the module's commands until "play sound". The voice loop says it once each time it starts, so the module does not act on room sounds (`G2_MUTE_VOICE_MODULE=0` turns that off); say "play sound" to turn the module's commands back on.
+- "be quiet": mutes the module's commands until "play sound". The voice loop says it once per Pi boot (not at a service restart), so the module does not act on room sounds (`G2_MUTE_VOICE_MODULE=0` turns that off); say "play sound" to turn the module's commands back on.
 - "rest": one of its fixed commands (G2 lies down); "stop" is not one.
 - "gee two, switch to English" (also "fix your language", "reset your language", "set your language to English"): the Pi's own command. It answers "Okay, setting my voice module to English." and sends `XAc`, `XAb`, `XAa` about 1.2 s apart; it works while the module is in the wrong language, because the Pi hears the speaker. Needs the voice service and G2 not mid-gait (`voice_language` in `voice/commands.py`).
 

@@ -1,7 +1,7 @@
 #!/bin/bash
 # The Mac's picture-embedding service (tools/mac_embed_service.py): start | stop | restart | restart-if-running | status | bench.
 #   start/stop/restart: runs it in the background from this checkout (pid in ~/.local/share/g2/mac_embed.pid, output in ~/.local/share/g2/mac_embed.out).
-#   restart-if-running: what the deploy script calls after a verified deploy, so a running service always has the checkout's code (nothing happens when it is off).
+#   restart-if-running: what the deploy script calls BEFORE it restarts the Pi (so the Pi finds the service up), so a running service always has the checkout's code (nothing happens when it is off).
 #   bench: the gate test from the Pi's side (needs the Pi to have the deployed code and the service running): times embeds on the Pi itself and through this Mac, then prints median and p95.
 #   speechbench: the same gate for speech recognition (voice/mac_speech.py): time per 0.25 s audio block on the Pi's own Vosk and through the Mac.
 # The Pi uses the Mac only when its G2_MAC_EMBED is set to this service's URL; unset, nothing changes.

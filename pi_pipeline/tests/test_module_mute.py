@@ -36,3 +36,26 @@ def test_the_voice_loop_says_it_after_it_is_ready(monkeypatch):
     cue = _t.SimpleNamespace(set=lambda s: None)
     VoiceLoop(wake_word=wake, stt=stt, conversation=_t.SimpleNamespace(), tts=tts, actuator=act, cue=cue, announce_online=True).run_forever()
     assert said == ["G2 online.", "be quiet"]
+
+
+def test_it_says_it_once_per_boot(monkeypatch):
+    monkeypatch.delenv("G2_MUTE_VOICE_MODULE", raising=False)
+    monkeypatch.setattr(module_mute, "_boot_id", lambda: "boot-a")
+    said = []
+    assert module_mute.mute_voice_module(said.append) is True
+    assert module_mute.mute_voice_module(said.append) is False      # a service restart in the same boot stays quiet
+    assert said == ["be quiet"]
+    monkeypatch.setattr(module_mute, "_boot_id", lambda: "boot-b")  # a new Pi boot says it again
+    assert module_mute.mute_voice_module(said.append) is True
+    assert said == ["be quiet", "be quiet"]
+
+
+def test_a_failed_speech_is_not_recorded_as_muted(monkeypatch):
+    monkeypatch.delenv("G2_MUTE_VOICE_MODULE", raising=False)
+    monkeypatch.setattr(module_mute, "_boot_id", lambda: "boot-a")
+
+    def boom(_t):
+        raise RuntimeError("no speaker")
+    assert module_mute.mute_voice_module(boom) is False
+    said = []
+    assert module_mute.mute_voice_module(said.append) is True

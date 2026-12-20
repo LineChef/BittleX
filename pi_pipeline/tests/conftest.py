@@ -43,6 +43,7 @@ def _isolate_api_log(tmp_path, monkeypatch):
 def _isolate_voice_module_stamp(tmp_path, monkeypatch):
     """The "voice module set to English a moment ago" marker is per test, never the developer's ~/.local/share/g2."""
     monkeypatch.setenv("G2_VOICE_MODULE_STAMP", str(tmp_path / "voice_module_applied"))
+    monkeypatch.setenv("G2_MUTE_STAMP", str(tmp_path / "voice_module_muted"))
 
 
 @pytest.fixture(autouse=True)

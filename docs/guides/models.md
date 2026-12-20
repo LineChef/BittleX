@@ -67,6 +67,7 @@ Prerequisites: the embedding service steps above (the same service and port), an
 2. It is on whenever `G2_POSE2PAW=1` and `G2_MAC_EMBED` are set; `G2_MAC_SPEECH=0` in the Pi's environment turns speech off alone. Restart the voice service after a change.
 
 Behaviour:
+- A deploy restarts the Mac service before it restarts the Pi, so the Pi's start-up check finds it answering; a Pi started while the Mac service is down loads its own Vosk and Piper (about 200 MB more, measured Dec 20) and keeps them until the next restart.
 - With the Mac answering at start-up, the Pi's Vosk model is not loaded. If it is not answering then, the model loads as before.
 - A block that fails or runs past `G2_MAC_SPEECH_BUDGET_S` makes the Pi load its model (a few seconds), replay the last seconds of the current utterance and carry on locally. The Mac is skipped for `G2_MAC_SPEECH_COOLDOWN_S`.
 - The command-grammar recogniser keeps its audio and sends it to the Mac in one go when the utterance ends.

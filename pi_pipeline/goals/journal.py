@@ -84,6 +84,11 @@ class Journal:
         os.makedirs(os.path.dirname(self.path) or ".", exist_ok=True)
         with open(self.path, "a") as f:
             f.write(json.dumps(row, default=str) + "\n")
+            f.flush()
+            try:
+                os.fsync(f.fileno())           # a power loss drops unsynced writes (the Dec 20 basket attempt was lost that way)
+            except OSError:
+                pass
         return row
 
     def read(self) -> list[dict]:

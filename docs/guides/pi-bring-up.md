@@ -131,6 +131,8 @@ free -h ; swapon --show
 (High `swappiness` is counter-intuitive but correct *when the primary swap is
 zram*: cold pages should be compressed into RAM early, not cause an out-of-memory kill.)
 
+Automatic package updates stay off on the Pi (`sudo systemctl disable --now unattended-upgrades.service apt-daily.timer apt-daily-upgrade.timer`): `unattended-upgrades` was measured holding 116 MB in the middle of a goal run, a quarter of the Pi's memory. Update packages by hand while the robot is idle.
+
 5\. Serial for the BiBoard link (config only, no robot yet)
 ----------------------------------------------------------
 
