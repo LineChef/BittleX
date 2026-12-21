@@ -199,6 +199,27 @@ function render() {
         const st = {}; g.attempts.forEach(a => Object.entries(a.funnel || {}).forEach(([k, v]) => { st[k] = (st[k] || 0) + (v ? 1 : 0); }));
         h += `<div style="font-size:12px;color:var(--ink2);margin-top:2px">Funnel of ${g.attempts.length}: ${Object.entries(st).map(([k, v]) => `${k} ${v}`).join(" → ")}</div>`;
       }
+      if (g.goal === "walls") {
+        const ev = g.attempts, bumps = ev.filter(a => a.code.endsWith("bumped") || a.code.endsWith("turned_but_hit"));
+        const hit = ev.filter(a => a.code.endsWith("bumped")).length;
+        h += `<div style="font-size:12px;color:var(--ink2);margin-top:2px">Bumped ${hit} of ${ev.length} (${ev.length ? Math.round(100 * hit / ev.length) : 0}%) · turned but still touched ${bumps.length - hit}</div>`;
+        ["explore", "chase"].forEach(src => {
+          const d = ev.filter(a => a.source === src && a.nearest_in != null).map(a => a.nearest_in);
+          if (d.length) h += `<div style="font-size:12px;color:var(--ink2)">Turn distance, ${src}: average ${(d.reduce((x, y) => x + y, 0) / d.length).toFixed(1)} in, nearest ${Math.min(...d).toFixed(1)} in, farthest ${Math.max(...d).toFixed(1)} in (${d.length} turns)</div>`;
+        });
+        const row = a => `<tr><td>${fmtT(a.t)}</td><td>${a.source || ""}</td><td>${a.nearest_in == null ? "" : a.nearest_in + " in"}</td><td>${a.touch_s == null ? "" : a.touch_s + " s"}</td><td>${a.text}</td><td>${a.why || ""}</td></tr>`;
+        const head = `<table><tr><th>time</th><th>source</th><th>distance when he turned</th><th>turn to touch</th><th>what happened</th><th>what he saw</th></tr>`;
+        if (bumps.length) h += `<details><summary>Every bump (${bumps.length})</summary>${head}${bumps.map(row).join("")}</table></details>`;
+        h += `<details><summary>Every wall event (${ev.length})</summary>${head}${ev.map(row).join("")}</table></details>`;
+        return;
+      }
+      if (g.goal === "discover_objects") {
+        const sum = k => g.attempts.reduce((x, a) => x + ((a.disc || {})[k] || 0), 0), mins = g.attempts.reduce((x, a) => x + (a.seconds || 0), 0) / 60;
+        h += `<div style="font-size:12px;color:var(--ink2);margin-top:2px">Pictures ${sum("pictures")} (usable ${sum("usable")}${sum("pictures") ? ", " + Math.round(100 * sum("usable") / sum("pictures")) + "%" : ""}) · new candidates ${sum("new_candidates")} · grown ${sum("grown_candidates")} · people ${sum("people")} · places ${sum("places")} · ${mins ? (sum("pictures") / mins).toFixed(1) : 0} pictures per minute of roaming · ${g.attempts.filter(a => a.code === "nothing_new").length} runs found nothing new</div>`;
+        h += `<details><summary>Every run</summary><table><tr><th>time</th><th>length</th><th>what happened</th><th>pack</th><th>ended</th><th>pictures</th><th>usable</th><th>new</th><th>grown</th><th>people</th><th>places</th></tr>` +
+          g.attempts.map(a => { const d = a.disc || {}; return `<tr><td>${fmtT(a.t)}</td><td>${a.seconds == null ? "" : Math.round(a.seconds) + " s"}</td><td>${a.text || a.code}</td><td>${a.pack == null ? "" : a.pack + "%"}</td><td>${String(a.ended).replace(/_/g, " ")}</td><td>${d.pictures ?? ""}</td><td>${d.usable ?? ""}</td><td>${d.new_candidates ?? ""}</td><td>${d.grown_candidates ?? ""}</td><td>${d.people ?? ""}</td><td>${d.places ?? ""}</td></tr>`; }).join("") + `</table></details>`;
+        return;
+      }
       const th = g.goal === "basket";
       h += `<details><summary>Every attempt</summary><table><tr><th>time</th><th>length</th><th>what happened</th><th>pack</th><th>ended</th><th>counted</th><th>fell</th>${th ? "<th>throw</th>" : ""}</tr>` +
         g.attempts.map(a => `<tr><td>${fmtT(a.t)}</td><td>${a.seconds == null ? "" : Math.round(a.seconds) + " s"}</td><td>${a.text || a.code}</td><td>${a.pack == null ? "" : a.pack + "%"}</td><td>${String(a.ended).replace(/_/g, " ")}</td><td>${a.counted ? "yes" : "no"}</td><td>${a.fell ? "<b style='color:var(--crit)'>fell</b>" : ""}</td>${th ? `<td>${a.throw ? `${a.throw.verdict || ""}${a.throw.pitch_dev != null ? ", pitch " + a.throw.pitch_dev + "°" : ""}${a.throw.roll_dev != null ? ", roll " + a.throw.roll_dev + "°" : ""}${a.throw.owner ? ", you: " + a.throw.owner : ""}` : ""}</td>` : ""}</tr>`).join("") + `</table></details>`;

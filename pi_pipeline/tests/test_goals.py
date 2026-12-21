@@ -909,7 +909,7 @@ def test_the_exploration_tally_keeps_timed_wall_events_for_the_walls_goal():
     tally.note("contact", "imu"); t[0] = 3.0
     tally.note("survey.start", "")
     ev = events_from_diag(tally.events)
-    assert ev == [{"t": 0.0, "kind": "steer", "nearest_in": 14.0, "source": "explore"}, {"t": 2.0, "kind": "hit", "source": "explore"}] and tally.counts()["survey.start"] == 1
+    assert ev == [{"t": 0.0, "kind": "steer", "nearest_in": 14.0, "source": "explore", "why": "wall ahead (14 in, 2 groups): turn left"}, {"t": 2.0, "kind": "hit", "source": "explore"}] and tally.counts()["survey.start"] == 1
 
 
 def test_the_walls_goal_learns_from_encounters_and_puts_its_values_into_the_code(tmp_path):

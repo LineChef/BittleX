@@ -72,7 +72,7 @@ def events_from_diag(rows: list) -> list[dict]:
     for t, name, reason in rows or []:
         if name == "wall.steer":
             m = _NEAR.search(str(reason))
-            out.append({"t": float(t), "kind": "steer", "nearest_in": float(m.group(1)) if m else None, "source": "explore"})
+            out.append({"t": float(t), "kind": "steer", "nearest_in": float(m.group(1)) if m else None, "source": "explore", "why": reason})
         elif name in ("wall.hit", "contact"):
             out.append({"t": float(t), "kind": "hit", "source": "explore"})
     return out
@@ -99,8 +99,11 @@ def score_encounters(events: list[dict]) -> list[Outcome]:
             near = st.get("nearest_in")
             where = f" at {near:.0f} in" if near is not None else ""
             nums = {"nearest_in": near, "source": source}
+            if st.get("why"):
+                nums["steer_why"] = str(st["why"])[:120]            # the log line behind the turn (what the look saw), for the dashboard's wall table
             if hit is not None:
                 used.add(hit)
+                nums["seconds_to_touch"] = round(bumps[hit]["t"] - st["t"], 1)
                 out.append(_o(pre + "turned_but_hit", 0.2, False, f"I turned away from a wall{where} but still touched it", source, nums))
             elif source == "explore" and near is not None and near > EARLY_IN:
                 out.append(_o("turned_early", 0.7, False, f"I turned away from a wall{where}: earlier than I needed", source, nums))

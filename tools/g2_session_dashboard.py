@@ -234,6 +234,11 @@ def attempt_row(r: dict) -> dict:
     code = out.get("code") or "?"
     row = {"t": round(ts(r.get("time"))), "code": code, "text": out.get("text") or "", "seconds": r.get("seconds"), "pack": r.get("pack_pct", nums.get("pack_pct")),
            "ended": r.get("ended") or "?", "counted": out.get("score") is not None, "fell": code == "fell" or r.get("ended") == "fell" or bool(thr.get("fell"))}
+    if r.get("goal") == "walls":
+        row.update({"nearest_in": nums.get("nearest_in"), "source": nums.get("source"), "touch_s": nums.get("seconds_to_touch"), "why": nums.get("steer_why")})
+    if r.get("goal") == "discover_objects":
+        ex = r.get("extra") or {}
+        row["disc"] = {k: nums.get(k, ex.get(k)) for k in ("pictures", "usable", "new_candidates", "grown_candidates", "people", "places")}
     if r.get("goal") == "ball_punt":
         causes = {}
         tr = r.get("trace")
