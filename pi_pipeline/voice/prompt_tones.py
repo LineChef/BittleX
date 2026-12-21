@@ -82,11 +82,12 @@ def _play(pcm_fn, rate: int, wait: bool) -> None:
     def _run() -> None:
         try:
             import sounddevice as sd
+            log.info("prompt tone playing: %s", getattr(pcm_fn, "__name__", "tone"))      # (owner, 2026-12-21) the start horn was not heard in a roam and nothing in the log said whether it played
             sd.play(pcm_fn(rate), rate)
             if wait:
                 sd.wait()
         except Exception:  # noqa: BLE001
-            log.debug("prompt tone failed", exc_info=True)
+            log.warning("prompt tone failed: %s", getattr(pcm_fn, "__name__", "tone"), exc_info=True)
     if wait:
         _run()
     else:
