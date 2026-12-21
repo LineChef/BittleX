@@ -213,13 +213,53 @@ def recognition() -> dict:
             "hidden": {"n": len(hidden), "right": sum(r["verdict"] == "right" for r in hidden)}, "tub_error": tub_error()}
 
 
+def backup_cause(why: str) -> str:
+    """The ball goal's back-up reasons, in the words the chase logs (behavior/ball_chase.py)."""
+    w = (why or "").lower()
+    if "too close to line up" in w:
+        return "too close to line up"
+    if "vanished" in w:
+        return "ball lost after a turn"
+    if "overshot" in w:
+        return "turn overshot"
+    return "other"
+
+
+def attempt_row(r: dict) -> dict:
+    """One goal attempt for the dashboard: when, how long, what happened in words, pack, where it ended, falls, and the goal's own details (ball: back-ups by cause; basket: funnel stages and the throw)."""
+    out = r.get("outcome") or {}
+    nums = r.get("numbers") or {}
+    rec = (r.get("extra") or {}).get("rec") or {}
+    thr = rec.get("throw") or {}
+    code = out.get("code") or "?"
+    row = {"t": round(ts(r.get("time"))), "code": code, "text": out.get("text") or "", "seconds": r.get("seconds"), "pack": r.get("pack_pct", nums.get("pack_pct")),
+           "ended": r.get("ended") or "?", "counted": out.get("score") is not None, "fell": code == "fell" or r.get("ended") == "fell" or bool(thr.get("fell"))}
+    if r.get("goal") == "ball_punt":
+        causes = {}
+        tr = r.get("trace")
+        for e in tr if isinstance(tr, list) else []:
+            if isinstance(e, dict) and e.get("kind") == "act" and e.get("act") == "back":
+                c = backup_cause(e.get("why", ""))
+                causes[c] = causes.get(c, 0) + 1
+        row["backups"] = causes
+    if r.get("goal") == "basket":
+        start = rec.get("start") or {}
+        row["funnel"] = {"puck in claw": bool(rec.get("holding")) or (start.get("pick") or {}).get("outcome") == "held",
+                         "lined up": (start.get("lineup") or {}).get("outcome") == "aligned", "threw": bool(thr), "made": code == "made"}
+        if thr:
+            row["throw"] = {"verdict": thr.get("verdict"), "pitch_dev": thr.get("pitch_dev"), "roll_dev": thr.get("roll_dev"), "fell": bool(thr.get("fell")),
+                            "owner": (rec.get("owner_make") or {}).get("verdict")}
+        row["run"] = rec.get("time")
+    return row
+
+
 def goals(journal: list, a: float, b: float) -> list:
     by = {}
     for r in journal:
         if r.get("kind") != "attempt" or not a - 600 <= ts(r.get("time")) <= b + 600:
             continue
         g = by.setdefault(r.get("goal", "?"), [])
-        g.append({"t": round(ts(r.get("time"))), "code": (r.get("outcome") or {}).get("code") or "?"})
+        g.append(attempt_row(r))
     out = [{"goal": k, "attempts": v} for k, v in by.items()]
     ended = {r.get("session"): r for r in journal if r.get("kind") == "session_end"}
     for st in [r for r in journal if r.get("kind") == "session_start" and a - 600 <= ts(r.get("time")) <= b + 600]:

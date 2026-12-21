@@ -188,6 +188,20 @@ function render() {
         g.attempts.map(a => `<span title="${fmtT(a.t)} ${a.code}" style="width:22px;height:22px;border-radius:4px;background:${a.code === "made" ? "var(--blue)" : a.code === "fell" ? "var(--crit)" : "var(--orange)"};opacity:.92"></span>`).join("") + `</div>`;
       const codes = {}; g.attempts.forEach(a => codes[a.code] = (codes[a.code] || 0) + 1);
       h += `<div style="font-size:12px;color:var(--ink2);margin-top:4px">${Object.entries(codes).map(([k, v]) => `${k.replace(/_/g, " ")} ${v}`).join(" · ")}</div>`;
+      const notCounted = g.attempts.filter(a => !a.counted).length, nfell = g.attempts.filter(a => a.fell).length;
+      h += `<div style="font-size:12px;color:var(--ink2);margin-top:2px">${notCounted} not counted (stopped or no result) · ${nfell} fell</div>`;
+      if (g.goal === "ball_punt") {
+        const bk = {}; g.attempts.forEach(a => Object.entries(a.backups || {}).forEach(([k, v]) => bk[k] = (bk[k] || 0) + v));
+        const tot = Object.values(bk).reduce((x, y) => x + y, 0);
+        h += `<div style="font-size:12px;color:var(--ink2);margin-top:2px">Back-ups ${tot}${tot ? ": " + Object.entries(bk).map(([k, v]) => `${k} ${v}`).join(" · ") : ""}</div>`;
+      }
+      if (g.goal === "basket") {
+        const st = {}; g.attempts.forEach(a => Object.entries(a.funnel || {}).forEach(([k, v]) => { st[k] = (st[k] || 0) + (v ? 1 : 0); }));
+        h += `<div style="font-size:12px;color:var(--ink2);margin-top:2px">Funnel of ${g.attempts.length}: ${Object.entries(st).map(([k, v]) => `${k} ${v}`).join(" → ")}</div>`;
+      }
+      const th = g.goal === "basket";
+      h += `<details><summary>Every attempt</summary><table><tr><th>time</th><th>length</th><th>what happened</th><th>pack</th><th>ended</th><th>counted</th><th>fell</th>${th ? "<th>throw</th>" : ""}</tr>` +
+        g.attempts.map(a => `<tr><td>${fmtT(a.t)}</td><td>${a.seconds == null ? "" : Math.round(a.seconds) + " s"}</td><td>${a.text || a.code}</td><td>${a.pack == null ? "" : a.pack + "%"}</td><td>${String(a.ended).replace(/_/g, " ")}</td><td>${a.counted ? "yes" : "no"}</td><td>${a.fell ? "<b style='color:var(--crit)'>fell</b>" : ""}</td>${th ? `<td>${a.throw ? `${a.throw.verdict || ""}${a.throw.pitch_dev != null ? ", pitch " + a.throw.pitch_dev + "°" : ""}${a.throw.roll_dev != null ? ", roll " + a.throw.roll_dev + "°" : ""}${a.throw.owner ? ", you: " + a.throw.owner : ""}` : ""}</td>` : ""}</tr>`).join("") + `</table></details>`;
     });
     h += `</div>`;
   }
