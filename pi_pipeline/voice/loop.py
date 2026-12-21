@@ -88,6 +88,12 @@ def asks_g2_to_learn_his_looks(text: str) -> bool:
 
 
 _CANCEL_WORDS = {"cancel", "stop", "wait", "no", "dont", "never", "mind", "abort", "hold"}
+CANCEL_MAX_WORDS = 4      # a cancel is a short phrase ("cancel", "no wait stop"); a longer transcript in the window is room noise or his own voice (owner, 2026-12-21: 'stop please check the point to the or power' cancelled a power-down nobody cancelled)
+
+
+def is_cancel(text: str) -> bool:
+    words = re.sub(r"[^a-z\s]", " ", re.sub(r"['’`]", "", (text or "").lower())).split()
+    return 0 < len(words) <= CANCEL_MAX_WORDS and any(w in _CANCEL_WORDS for w in words)
 
 
 def _normalize_words(text: str) -> set[str]:
@@ -868,7 +874,7 @@ class VoiceLoop:
             if self._on_poweroff is not None and is_clear_shutdown(user_text):
                 self._speak("Powering down.")             # he still listens `shutdown_confirm_s` for "cancel"
                 reply = (self._stt.listen(timeout_s=self._shutdown_confirm_s) or "") if self._shutdown_confirm_s > 0 else ""
-                if any(w in _normalize_words(reply) for w in _CANCEL_WORDS):
+                if is_cancel(reply):
                     log.info("power-off cancelled (voice): %r", reply)
                     self._speak("Okay, staying on.")
                     self._end_session()

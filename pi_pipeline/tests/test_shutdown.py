@@ -44,6 +44,13 @@ def test_other_cancel_words_also_work_and_a_stray_word_does_not():
         assert ("<POWER OFF>" in said) is powered, reply
 
 
+def test_a_long_garbled_transcript_in_the_window_is_not_a_cancel():
+    reply = "stop please check the point to the or power"                           # 2026-12-21: heard in the window, nobody said cancel
+    lp, said, _, _ = make(["shut down", reply], on_poweroff=lambda: said.append("<POWER OFF>"))
+    lp._one_turn()
+    assert "<POWER OFF>" in said and "Okay, staying on." not in said
+
+
 def test_without_a_power_off_handler_or_for_an_unclear_phrase_it_is_the_old_lie_down_and_go_dormant():
     lp, said, _, events = make(["shut down"])                                        # no handler (e.g. text mode on a laptop)
     lp._one_turn()
