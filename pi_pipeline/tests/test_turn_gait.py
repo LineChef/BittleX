@@ -221,8 +221,8 @@ def test_a_close_turn_of_eighteen_degrees_or_more_is_whole_pivot_cycles_sized_by
     """Owner 2026-12-08: closer than the pivot band, a ball 18 deg or more off gets the basket's in-place pivot, not the arc pulse (within 6 in the pivot turned 0.75 to 1.01 of the ask, the arc pulse 0.17 to 2.83)."""
     monkeypatch.setattr(bc, "CLOSE_PIVOT", True)
     one = _planner_ask(monkeypatch, 6.0, 29.0, G2_PIVOT_MIN_IN="8")
-    assert one.pivot and one.stop_deg == bc.PIVOT_DEG_PER_CYCLE                            # 29 / 23 rounds to one cycle
-    two = _planner_ask(monkeypatch, 4.0, -45.0, G2_PIVOT_MIN_IN="8")
+    assert one.pivot and one.stop_deg == bc.PIVOT_DEG_PER_CYCLE                            # 29 / 38 rounds to one cycle
+    two = _planner_ask(monkeypatch, 4.0, -60.0, G2_PIVOT_MIN_IN="8")
     assert two.pivot and two.stop_deg == bc.PIVOT_DEG_PER_CYCLE * bc.PIVOT_MAX_CYCLES and two.degrees < 0
     assert _planner_ask(monkeypatch, 6.0, 70.0, G2_PIVOT_MIN_IN="8").stop_deg == bc.PIVOT_DEG_PER_CYCLE * bc.PIVOT_MAX_CYCLES   # never more than the cap
     small = _planner_ask(monkeypatch, 6.0, 15.0, G2_PIVOT_MIN_IN="8")
