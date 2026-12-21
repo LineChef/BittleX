@@ -28,7 +28,7 @@ SPEC = {
     "nudge_gait": ("NUDGE_GAIT", str, ("scripted", "policy"), None, "how the small steps closer are walked: Petoi's scripted walk (steadier, the default) or the learned policy"),
     "walk_aim_in": ("WALK_AIM_IN", float, 1.5, 8.0, "the long walk steps are timed to leave the ball about this far from the camera (never closer than punt_max_in + 1 in: the walk has no feedback)"),
     "punt_align_deg": ("PUNT_ALIGN_DEG", float, 2.0, 30.0, "the ball must be within this many degrees of straight ahead before the punch"),
-    "punch_lunge_s": ("PUNCH_LUNGE_S", float, 0.05, 0.6, "seconds for the lunge itself (smaller = harder and faster)"),
+    "punch_lunge_s": ("PUNCH_LUNGE_S", float, 0.01, 0.6, "seconds for the lunge itself (smaller = harder and faster)"),
     "punch_hold_s": ("PUNCH_HOLD_S", float, 0.0, 1.0, "seconds the lunge is held before he comes back"),
     "lost_looks": ("LOST_LOOKS", int, 1, 8, "looks in a row without the ball before he starts searching"),
     "nudge_proportional": ("NUDGE_PROPORTIONAL", bool, None, None, "a small step closer is timed to the gap to the ball (aiming at 3 in), not always the full step length"),
