@@ -137,7 +137,7 @@ def main() -> None:
         b = find_ball(snap.jpeg)
         return None if b is None else (b.x / 240.0, b.y / 240.0, b.width / 240.0, b.height / 240.0)
     try:
-        chase._stand_if_lying(link, "kbalance")
+        chase._stand_if_lying(link, "kbalance", camera=cam)
         res = run_lift_cal(robot, look, lifts=LIFTS_UP if args.up else LIFTS)
         print(f"RESULT: {res['ended']}")
     except KeyboardInterrupt:

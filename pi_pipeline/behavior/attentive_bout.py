@@ -255,7 +255,7 @@ def main() -> None:
         print(f"picture {seen['n']}: " + (", ".join(f"{d[0]} {d[1]:.2f} at x={d[2]:.2f} area={d[4] * d[5]:.3f}" for d in dets) if dets else "no detections"))
         return dets
     try:
-        chase._stand_if_lying(link, "kbalance")
+        chase._stand_if_lying(link, "kbalance", camera=cam)
         if args.live:
             from . import live_follow as lf
             if targets is None:

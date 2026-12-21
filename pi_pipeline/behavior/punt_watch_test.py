@@ -91,7 +91,7 @@ def main() -> None:
     except OSError:
         pass
     try:
-        chase._stand_if_lying(link, "kbalance")
+        chase._stand_if_lying(link, "kbalance", camera=cam)
         if not args.no_punt:
             announce("punting")
             state = robot.punt()

@@ -175,7 +175,7 @@ def main() -> None:
     cam = CameraSnapshotter(settings.vision_serial_port, labels=settings.vision_labels, sensor_opt=0, ae_bump=settings.vision_ae_bump)       # exposure balancing stays on
     robot = chase.SerialRobot(link)
     try:
-        chase._stand_if_lying(link, args.stand)
+        chase._stand_if_lying(link, args.stand, camera=cam)
         if args.hold:
             if args.gb:
                 link.send("gb", read_reply=False, settle=0.0)

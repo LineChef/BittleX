@@ -175,7 +175,7 @@ def main() -> None:
         os.remove(stop_path)
     res = None
     try:
-        chase._stand_if_lying(link, "kbalance")
+        chase._stand_if_lying(link, "kbalance", camera=cam)
         cam._open()
         res = run_follow_cal(robot, lambda f, c, clk, sv: lf.StreamGrabber(cam._ser, f, c, clock=clk, save=None), BallTracker(pan_sign=chase.CLAW_PAN_SIGN),
                              steps=tuple(float(s) for s in args.steps.split(",")), repeats=max(1, args.repeats), pan_sign=chase.CLAW_PAN_SIGN, stopped=lambda: os.path.exists(stop_path), exposure_lock=args.lock_ae)

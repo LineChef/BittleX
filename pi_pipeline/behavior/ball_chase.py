@@ -2710,7 +2710,7 @@ def _wait_for_camera(port: str, wait_s: float | None = None, sleep=time.sleep, e
         sleep(1.0)
 
 
-def _stand_if_lying(link, token: str = "kbalance") -> bool:
+def _stand_if_lying(link, token: str = "kbalance", camera=None) -> bool:
     """At the start of a session: read the pose once (`j`) and stand him up the way it needs: standing, nothing; the attention pose, `token` with the link set up to run the
     back-legs-first stand-up (the plain firmware stand-up out of it flipped him over, 2026-11-02); rest or a sit, `token` (the plain firmware stand-up is `kbalance`; `kup` is the
     firmware's neutral stand, claw_look --stand kup). An unreadable pose counts as lying (a stand-up from standing changes nothing; a missed one leaves him lying while he "searches",
@@ -2731,6 +2731,9 @@ def _stand_if_lying(link, token: str = "kbalance") -> bool:
             return True
         # an unreadable pose (garbled serial reads, STATUS 15) counts as lying: a stand-up from standing changes nothing, a missed one leaves him lying while he "searches" (2026-11-01)
         print({"attention": "in the attention pose: standing up back legs first", "unknown": "could not read the pose: standing up first"}.get(pose, "lying down: standing up first"))
+        warm = getattr(camera, "warm", None)                  # (owner, 2026-12-21) the camera opens and meters the light NOW, lying down: opened at the first picture it cost 6.5 s of standing still and the legs sagged (a punt test, twice)
+        if callable(warm):
+            warm()
         if hasattr(link, "last_motion_command"):
             link.last_motion_command = {"attention": "kcalib", "sit": "ksit"}.get(pose, "krest")      # the link picks its stand-up from this: make it the pose just read
         link.send(token, read_reply=False, settle=0.0)
@@ -2810,14 +2813,14 @@ def _main() -> None:
     if not _wait_for_camera(settings.vision_serial_port):
         print(f"THE CAMERA IS NOT THERE: {settings.vision_serial_port} did not appear or could not be opened within {CAMERA_WAIT_S:.0f} s. Check its USB plug. Nothing was moved.")
         raise SystemExit(4)
-    pose_read = _stand_if_lying(link)
+    cam = CameraSnapshotter(settings.vision_serial_port, labels=settings.vision_labels, sensor_opt=0, ae_bump=settings.vision_ae_bump)
+    pose_read = _stand_if_lying(link, camera=cam)
     if not pose_read and not args.dry_run:                # no pose AND no pack reading: the BiBoard is not answering (hung or off), and he would "search" for the whole attempt without moving (2026-11-01, three times)
         from ..power import battery as _battery
         _ok, _pct, _v = _battery.motion_gate(link)
         if _pct is None:
             print("THE BIBOARD IS NOT ANSWERING: no pose and no battery reading. It needs a power-cycle (switch it off, wait, switch it on). Nothing was moved.")
             raise SystemExit(3)
-    cam = CameraSnapshotter(settings.vision_serial_port, labels=settings.vision_labels, sensor_opt=0, ae_bump=settings.vision_ae_bump)
     trace: list = []
     robot = SerialRobot(link, use_pick=args.use_pick)
     walls_used, wall_check = None, None

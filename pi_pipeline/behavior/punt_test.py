@@ -103,7 +103,7 @@ def main() -> None:
         return
     cam = CameraSnapshotter(settings.vision_serial_port, labels=settings.vision_labels, sensor_opt=0, ae_bump=settings.vision_ae_bump)       # exposure balancing stays on
     try:
-        _stand_if_lying(link)
+        _stand_if_lying(link, camera=cam)
         rows = run_tests(SerialRobot(link, use_pick=args.use_pick), _SnapshotCamera(cam), args.distances, repeat=args.repeat, csv_path=args.csv)
         print(f"\n{len(rows)} punches recorded in {args.csv}")
     except KeyboardInterrupt:

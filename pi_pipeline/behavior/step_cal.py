@@ -196,7 +196,7 @@ def main() -> None:
         return None
     res = None
     try:
-        chase._stand_if_lying(link, "kbalance")
+        chase._stand_if_lying(link, "kbalance", camera=cam)
         print(f"gait for the long walk: {chase.default_gait()}")
         res = run_step_cal(robot, look, order(args.kinds, max(1, args.repeats)), stopped=lambda: os.path.exists(stop_path))
         print(f"RESULT: {res['ended']}")

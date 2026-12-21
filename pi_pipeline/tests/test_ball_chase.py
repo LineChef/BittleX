@@ -677,6 +677,25 @@ def test_the_session_start_reads_the_pose_once_and_waits_a_fixed_time(monkeypatc
     assert bc._stand_if_lying(lk) is True and sent == ["kbalance"] and lk.last_motion_command == "kcalib"
 
 
+def test_the_camera_is_opened_and_metered_lying_down_before_the_stand_up_and_never_when_already_standing(monkeypatch):
+    """(owner, 2026-12-21) Opened at the first picture the camera cost 6.5 s of standing still and the legs sagged: it is warmed before the stand-up, only when he is stood up."""
+    import types
+    monkeypatch.setattr(bc.time, "sleep", lambda s: None)
+    order = []
+    cam = types.SimpleNamespace(warm=lambda: order.append("warm"))
+    row = ",\t".join(str(v) for v in [0] * 8 + [67, 67, 77, 77, -47, -47, -53, -53]).encode()          # the rest pose
+    ser = types.SimpleNamespace(in_waiting=len(row), reset_input_buffer=lambda: None, write=lambda b: None, read=lambda n: row)
+    lk = types.SimpleNamespace(_ser=ser, send=lambda c, **k: order.append(c), last_motion_command="")
+    assert bc._stand_if_lying(lk, camera=cam) is True
+    assert order == ["warm", "kbalance"]                                                                  # warmed first, then the stand-up
+    order.clear()
+    stand = ",\t".join(str(v) for v in [0] * 8 + [30, 30, 30, 30, -30, -30, -30, -30]).encode()
+    ser.read = lambda n: stand
+    monkeypatch.setattr(bc, "classify_pose", lambda j: "stand")
+    assert bc._stand_if_lying(lk, camera=cam) is True and order == []                                    # already standing: no warm-up, no stand-up
+    assert bc._stand_if_lying(lk) is True                                                                # no camera given: as before
+
+
 def test_the_light_is_metered_in_the_background_before_a_move_and_the_pack_is_not_read_twice():
     """2026-11-02: metering the light and a second pack read happened while he stood waiting for the first picture (the legs let go after 7 to 10 s standing)."""
     import threading
