@@ -27,6 +27,29 @@ from pi_pipeline.vision import mac_embedder  # noqa: E402
 from pi_pipeline.vision.embedder import _make_local_embedder, spec_for  # noqa: E402
 
 MAX_BODY = 2_000_000
+SLOW_REQUEST_S = 0.5
+STALL_S = 0.3                                        # a heartbeat later than this = the whole process (not one request) was held up: the GIL, the OS or the CPU
+_in_flight: dict = {}
+_flight_lock = threading.Lock()
+
+
+def _heartbeat() -> None:
+    """Sleeps 50 ms in a loop; when it wakes late the whole process was held, and the line says what was running and how loaded the Mac is."""
+    last = time.monotonic()
+    while True:
+        time.sleep(0.05)
+        now = time.monotonic()
+        late = now - last - 0.05
+        last = now
+        if late >= STALL_S:
+            with _flight_lock:
+                cur = sorted(_in_flight.values())
+            try:
+                load = os.getloadavg()[0]
+            except OSError:
+                load = -1.0
+            sys.stderr.write("%s STALL the whole process paused %.2f s (load %.1f, in flight: %s)\n" % (time.strftime("%H:%M:%S"), late, load, cur or "none"))
+            sys.stderr.flush()
 _cache: dict = {}
 _lock = threading.Lock()
 
@@ -222,6 +245,21 @@ class Handler(BaseHTTPRequestHandler):
         return self._reply(200, out, "application/octet-stream")
 
     def do_POST(self):
+        """Times every call: one slower than SLOW_REQUEST_S is logged with what else was in flight, so a stall the Pi reads as a timeout can be traced (owner 2026-12-21: the Mac's occasional 1 to 1.5 s stalls)."""
+        t0 = time.monotonic()
+        with _flight_lock:
+            _in_flight[id(self)] = self.path.split("?")[0]
+            others = sorted(v for k, v in _in_flight.items() if k != id(self))
+        try:
+            return self._do_post()
+        finally:
+            with _flight_lock:
+                _in_flight.pop(id(self), None)
+            dt = time.monotonic() - t0
+            if dt >= SLOW_REQUEST_S:
+                sys.stderr.write("%s SLOW %s took %.2f s (model compute %s ms), also in flight: %s\n" % (time.strftime("%H:%M:%S"), self.path.split("?")[0], dt, f"{self._compute_ms:.0f}" if getattr(self, "_compute_ms", None) is not None else "-", others or "none"))
+
+    def _do_post(self):
         if not self._client_ok():
             return self._reply(403, b"forbidden")
         u = urlparse(self.path)
@@ -276,6 +314,7 @@ def main(argv=None) -> int:
                 get_voice(f.name)
             except Exception as ex:                    # noqa: BLE001 -- a voice that will not load is refused per request
                 print(f"voice {f.name} not loaded: {ex}", flush=True)
+    threading.Thread(target=_heartbeat, daemon=True).start()
     srv = make_server(a.host, a.port)
     print(f"Mac embedding service on {a.host}:{a.port}, allowed {sorted(ALLOW) if ALLOW else 'any'}, commit {mac_embedder.git_head()[:8] or 'unknown'}", flush=True)
     try:

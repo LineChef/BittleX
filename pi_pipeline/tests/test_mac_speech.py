@@ -191,3 +191,44 @@ def test_source_off_returns_a_plain_local_recogniser(monkeypatch):
     src = ms.RecognizerSource("models/vosk")
     rec = src.new(None, words=True)
     assert isinstance(rec, FakeRec) and rec.words is True
+
+
+def test_recogniser_goes_back_to_the_mac_and_the_model_is_freed(mac, monkeypatch):
+    loaded, released = [], []
+    monkeypatch.setattr("pi_pipeline.voice.vosk_model.get_model", lambda p: loaded.append(p) or object())
+    monkeypatch.setattr("pi_pipeline.voice.vosk_model.release", lambda p: released.append(p))
+    monkeypatch.setattr(ms.RecognizerSource, "_local", lambda self, g: (self.model(), FakeRec(grammar=g))[1])
+    speech = ms.MacSpeech(mac, cooldown_s=0)
+    speech.return_after_s = 0.0
+    src = ms.RecognizerSource("models/vosk", speech=speech)
+    rec = src.new(None)
+    speech.mark_down("timeout")                               # one slow block: the Pi builds its own recogniser
+    rec._to_pi("timeout", b"x" * 100)
+    assert rec.machine == "pi" and loaded == ["models/vosk"] and src._n_local == 1
+    for _ in range(3):                                         # the local fake ends an utterance on the 3rd block
+        rec.AcceptWaveform(b"x" * 100)
+    rec.AcceptWaveform(b"x" * 100)                             # the next block starts after the boundary: back to the Mac
+    assert rec.machine == "mac" and rec._local is None and released == ["models/vosk"] and src._n_local == 0
+
+
+def test_no_return_while_the_mac_failed_recently(mac, monkeypatch):
+    released = []
+    monkeypatch.setattr("pi_pipeline.voice.vosk_model.release", lambda p: released.append(p))
+    speech = ms.MacSpeech(mac, cooldown_s=0)
+    speech.return_after_s = 3600.0
+    rec = ms.SwitchingRecognizer(speech, _local, None, on_return=lambda: released.append("x"))
+    rec._to_pi("timeout", b"x" * 100)
+    for _ in range(7):
+        rec.AcceptWaveform(b"x" * 100)
+    assert rec.machine == "pi" and released == []
+
+
+def test_failed_return_keeps_the_pi_recogniser():
+    speech = ms.MacSpeech("http://127.0.0.1:9", budget_s=0.3, cooldown_s=0)
+    speech.return_after_s = 0.0
+    freed = []
+    rec = ms.SwitchingRecognizer(speech, _local, None, on_return=lambda: freed.append(1))
+    rec._to_pi("timeout", b"x" * 100)
+    for _ in range(7):
+        rec.AcceptWaveform(b"x" * 100)
+    assert rec.machine == "pi" and rec._local is not None and freed == []

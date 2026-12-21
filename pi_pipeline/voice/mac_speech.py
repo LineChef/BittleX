@@ -59,6 +59,8 @@ class MacSpeech:
         self.budget_s = float(os.environ.get("G2_MAC_SPEECH_BUDGET_S", "1.5")) if budget_s is None else float(budget_s)
         self.cooldown_s = float(os.environ.get("G2_MAC_SPEECH_COOLDOWN_S", "30")) if cooldown_s is None else float(cooldown_s)
         self._skip_until = 0.0
+        self.last_down = float("-inf")                  # when the Mac last failed: the Pi's own model goes back only after a quiet stretch (RETURN_AFTER_S)
+        self.return_after_s = float(os.environ.get("G2_MAC_SPEECH_RETURN_S", "120"))
         self.commit = _commit()
         self._lock = threading.Lock()
         self._rtts: list[float] = []
@@ -71,6 +73,7 @@ class MacSpeech:
 
     def mark_down(self, why: str) -> None:
         self._skip_until = time.monotonic() + self.cooldown_s
+        self.last_down = time.monotonic()
         log.warning("the Mac's speech service is not answering (%s): the Pi recognises speech itself for %.0f s", why, self.cooldown_s)
 
     def request(self, path: str, body: bytes = b"", query: dict | None = None, conn: http.client.HTTPConnection | None = None, timeout: float | None = None) -> tuple[bytes, http.client.HTTPConnection]:
@@ -150,8 +153,11 @@ class _Session:
 class SwitchingRecognizer:
     """A `KaldiRecognizer` stand-in: the Mac first, the Pi's own recogniser (built by `local_factory`, which loads the model) after a failure. `final_only` = only `FinalResult` is read: blocks are kept and sent together."""
 
-    def __init__(self, speech: MacSpeech, local_factory, grammar: str | None, rate: int = 16000, final_only: bool = False):
+    def __init__(self, speech: MacSpeech, local_factory, grammar: str | None, rate: int = 16000, final_only: bool = False, on_return=None):
         self.speech, self._local_factory, self.grammar, self.rate, self.final_only = speech, local_factory, grammar, rate, final_only
+        self._on_return = on_return                     # called when this recogniser goes back to the Mac and no longer holds a Pi recogniser (the source frees the model when none do)
+        self._local_since = 0.0
+        self._boundary = False                          # the last local result ended an utterance: the safe moment to go back to the Mac
         self._words = False
         self._session: _Session | None = None
         self._local = None
@@ -169,8 +175,12 @@ class SwitchingRecognizer:
 
     def AcceptWaveform(self, data: bytes) -> bool:
         data = bytes(data)
+        if self._local is not None and self._boundary:
+            self._maybe_return()
         if self._local is not None:
-            return self._local.AcceptWaveform(data)
+            acc = self._local.AcceptWaveform(data)
+            self._boundary = bool(acc)
+            return acc
         self._keep(data)
         if self.final_only:
             return False
@@ -198,7 +208,9 @@ class SwitchingRecognizer:
 
     def FinalResult(self) -> str:
         if self._local is not None:
-            return self._local.FinalResult()
+            out = self._local.FinalResult()
+            self._boundary = True
+            return out
         t0 = time.monotonic()
         try:
             if self.final_only:
@@ -224,6 +236,27 @@ class SwitchingRecognizer:
         self._buf_bytes = 0
         return out
 
+    def _maybe_return(self) -> None:
+        """Back to the Mac, and the Pi's model freed: only between utterances, only after the Mac has been quiet-and-well for `return_after_s` (no failure anywhere in this process in that time), and only when
+        the Mac opens a session now. A failed try counts as a failure (the Pi keeps its model another stretch)."""
+        now = time.monotonic()
+        sp = self.speech
+        if now - self._local_since < sp.return_after_s or now - sp.last_down < sp.return_after_s or not sp.available():
+            return
+        try:
+            sess = _Session(sp, self.grammar, self._words, self.rate)
+        except (MacSpeechDown, ValueError, KeyError) as e:
+            sp.mark_down(str(e))
+            self._local_since = now
+            return
+        self._session, self._local, self.machine = sess, None, "mac"
+        self._boundary = False
+        self._buf.clear()
+        self._buf_bytes = 0
+        log.info("the Mac's speech service has answered for %.0f s: this recogniser is back on the Mac and the Pi's copy is dropped", sp.return_after_s)
+        if self._on_return is not None:
+            self._on_return()
+
     # -- the switch ------------------------------------------------------------------------------------------------------------------------------
     def _keep(self, data: bytes) -> None:
         self._buf.append(data)
@@ -248,6 +281,7 @@ class SwitchingRecognizer:
         except Exception:  # noqa: BLE001
             pass
         self._local, self.machine = loc, "pi"
+        self._local_since, self._boundary = time.monotonic(), False
         accepted = False
         for b in self._buf:
             accepted = loc.AcceptWaveform(b)
@@ -268,6 +302,7 @@ class RecognizerSource:
         self.speech = speech
         self._model = None
         self._lock = threading.Lock()
+        self._n_local = 0                               # Pi recognisers built for a switch and not yet returned
         if self.speech is None:
             url = speech_url()
             if url:
@@ -290,11 +325,26 @@ class RecognizerSource:
         m = self.model()
         return KaldiRecognizer(m, self.rate, grammar) if grammar else KaldiRecognizer(m, self.rate)
 
+    def _local_counted(self, grammar: str | None):
+        with self._lock:
+            self._n_local += 1
+        return self._local(grammar)
+
+    def _returned(self) -> None:
+        """One switching recogniser went back to the Mac; when none holds a Pi recogniser the model is let go (about 110 MB on the Pi)."""
+        with self._lock:
+            self._n_local = max(0, self._n_local - 1)
+            if self._n_local:
+                return
+            self._model = None
+        from . import vosk_model
+        vosk_model.release(self.model_path)
+
     def new(self, grammar: str | None = None, *, words: bool = False, final_only: bool = False):
         if self.speech is None:
             rec = self._local(grammar)
         else:
-            rec = SwitchingRecognizer(self.speech, self._local, grammar, self.rate, final_only=final_only)
+            rec = SwitchingRecognizer(self.speech, self._local_counted, grammar, self.rate, final_only=final_only, on_return=self._returned)
         if words:
             try:
                 rec.SetWords(True)                      # per-word confidence in the results (the wake gate)

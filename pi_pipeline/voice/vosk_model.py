@@ -60,3 +60,12 @@ def get_model(path: str, *, _model_cls=None, _sleep=time.sleep):
         if key not in _models:
             _models[key] = _load(key, _model_cls, _sleep)
         return _models[key]
+
+
+def release(path: str) -> None:
+    """Let go of the loaded model for `path` (the caller has dropped every recogniser built on it), so the memory comes back; the next `get_model` loads it again."""
+    before = mem_available_mb()
+    with _lock:
+        _models.pop(str(path), None)
+    gc.collect()
+    log.info("speech model released; memory available %s MB -> %s MB", before, mem_available_mb())
