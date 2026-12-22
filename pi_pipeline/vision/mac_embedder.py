@@ -11,6 +11,7 @@ A picture that is already JPEG bytes goes to the Mac as is (the same bytes eithe
 """
 from __future__ import annotations
 
+import http.client
 import io
 import json
 import os
@@ -200,7 +201,7 @@ class MacEmbedder:
                 why = "timeout"
             except urllib.error.URLError as e:
                 why = "timeout" if isinstance(getattr(e, "reason", None), TimeoutError) or "timed out" in str(e.reason) else "unreachable"
-            except (OSError, ValueError):
+            except (OSError, ValueError, http.client.HTTPException):   # the last: an answer cut off by the service stopping
                 why = "error"
             self._skip_until = time.monotonic() + self.cooldown_s
         t1 = time.monotonic()

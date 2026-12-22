@@ -31,3 +31,44 @@ def test_run_stream_sends_only_i_commands_and_stops_when_not_allowed(monkeypatch
     t["now"] = 0.0
     res2 = T.run_stream(pts, "fl", sent2.append, allowed=lambda: "fell", now=lambda: t["now"], sleep=lambda s: t.__setitem__("now", t["now"] + 0.05))
     assert not sent2 and res2["stopped"].startswith("stopped")
+
+
+def _writes_of_a_run(monkeypatch, tmp_path, fell: bool) -> list:
+    from pi_pipeline import pose2paw_switch
+    from pi_pipeline.behavior import ball_chase as chase
+    from pi_pipeline.link import serial_link
+    monkeypatch.setenv(pose2paw_switch.ENV, "1")                 # main() sets it: restored after the test
+    writes = []
+
+    class Link:
+        def __init__(self, port):
+            pass
+
+        def connect(self):
+            pass
+
+        def write_raw(self, data):
+            writes.append(data)
+
+    class Robot:
+        def __init__(self, link):
+            pass
+
+        def stand_up_from_rest(self):
+            return "ok"
+
+        def _fell(self):
+            return fell
+
+    monkeypatch.setattr(serial_link, "SerialLink", Link)
+    monkeypatch.setattr(chase, "SerialRobot", Robot)
+    monkeypatch.setattr(chase, "ensure_rest", lambda link: None)
+    monkeypatch.setattr(T, "LOG_DIR", str(tmp_path))
+    T.main(["--leg", "fl", "--cycles", "1"])
+    return writes
+
+
+def test_the_stand_value_is_not_written_after_a_fall(monkeypatch, tmp_path):
+    assert _writes_of_a_run(monkeypatch, tmp_path, fell=True) == []
+    hi = pp.command_bytes(pp.map_pose(pp.PoseInput({"fl": pp.LegInput(bend=180.0)})))
+    assert _writes_of_a_run(monkeypatch, tmp_path, fell=False)[-1] == hi

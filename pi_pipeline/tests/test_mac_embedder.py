@@ -290,3 +290,31 @@ def test_service_guard_runs_the_git_checks_once_per_window(monkeypatch):
     monkeypatch.setattr(svc.mac_embedder, "vision_dirty", lambda root=None, subtree="x": True)
     dirty = svc.guard_reply("abc12345", "pi_pipeline/voice", now=100.0)
     assert dirty[0] == 409 and b"uncommitted" in dirty[1]
+
+
+def test_a_cut_off_answer_falls_back_to_the_pi(monkeypatch):
+    """A Mac service stopped mid-answer raises http.client.IncompleteRead, which is neither an OSError nor a ValueError."""
+    class Cut(BaseHTTPRequestHandler):
+        def do_POST(self):
+            self.rfile.read(int(self.headers.get("Content-Length") or 0))
+            self.send_response(200)
+            self.send_header("Content-Length", "4000")
+            self.end_headers()
+            self.wfile.write(b"abcd")
+            self.close_connection = True
+
+        def log_message(self, *a):
+            pass
+
+    monkeypatch.setattr(mac_embedder, "code_commit", lambda: "abc123")
+    srv = HTTPServer(("127.0.0.1", 0), Cut)
+    threading.Thread(target=srv.serve_forever, daemon=True).start()
+    try:
+        inner = HistogramEmbedder()
+        inner.key = "histogram"
+        me = mac_embedder.MacEmbedder(inner, url=f"http://127.0.0.1:{srv.server_address[1]}", budget_s=2.0, cooldown_s=30)
+        assert np.allclose(me.embed(_jpeg()), inner.embed(_jpeg()))
+        assert me._skip_until > time.monotonic()
+    finally:
+        srv.shutdown()
+        srv.server_close()

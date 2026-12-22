@@ -10,7 +10,7 @@ Runs by itself after every goal session and every `g2goal pull`. It does four th
   2. Check the lessons he saved to memory (facts with source goal_lesson) against their evidence (the decisions in the journal whose note is the lesson):
        - every attempt behind it retired or marked wrong: the lesson is deleted (to the trash, `--restore` brings it back)
        - newer attempts under the current scoring disagree (the value it kept succeeded under a third of 3 or more tries), or it is over 60 days old with nothing new behind it: FLAGGED only, in the report
-  3. Rotate the logs: turn_log.jsonl keeps 30 days, the older lines go to the trash.
+  3. Rotate the logs: the turn, decision, performance and Mac embed logs keep 30 days, the older lines go to the trash.
   4. Empty the trash of anything older than 30 days.
 
 Nothing it never deletes: your goals, overrides, "right" verdicts, the journal, facts you told him. `--dry` lists what it would do and changes nothing.
@@ -158,10 +158,19 @@ def check_lessons(journal, store, goals: dict, dry: bool, now: float | None = No
 
 
 def rotate_turn_log(dry: bool, now: float | None = None) -> int:
-    """Old lines of the turn log and the decision log go to the trash files."""
+    """Old lines of the turn, decision, performance and Mac embed logs go to the trash files."""
     return (_rotate_log("G2_TURN_LOG", "~/.local/share/g2/turn_log.jsonl", "turn_log.jsonl", dry, now)
             + _rotate_log("G2_DECISION_LOG", "~/.local/share/g2/decision_log.jsonl", "decision_log.jsonl", dry, now)
-            + _rotate_log("G2_DECISIONS_LOG", "~/.local/share/g2/decisions.jsonl", "decisions.jsonl", dry, now))
+            + _rotate_log("G2_DECISIONS_LOG", "~/.local/share/g2/decisions.jsonl", "decisions.jsonl", dry, now)
+            + _rotate_log("G2_PERF_LOG", "~/.local/share/g2/perf_log.jsonl", "perf_log.jsonl", dry, now)
+            + _rotate_log("G2_MAC_EMBED_LOG", "~/.local/share/g2/mac_embed_log.jsonl", "mac_embed_log.jsonl", dry, now))
+
+
+def _stamp(row: dict, default: str = "9") -> str:
+    """A row's local time: "time", else its epoch "t" (the performance and Mac embed logs)."""
+    if "time" not in row and isinstance(row.get("t"), (int, float)):
+        return time.strftime("%Y-%m-%d %H:%M:%S", time.localtime(row["t"]))
+    return row.get("time", default)
 
 
 def _rotate_log(env: str, default: str, trash_name: str, dry: bool, now: float | None = None) -> int:
@@ -172,7 +181,7 @@ def _rotate_log(env: str, default: str, trash_name: str, dry: bool, now: float |
     keep, old = [], []
     for ln in open(path):
         try:
-            (old if json.loads(ln).get("time", "9") < cutoff else keep).append(ln)
+            (old if _stamp(json.loads(ln)) < cutoff else keep).append(ln)
         except ValueError:
             keep.append(ln)
     if old and not dry:
@@ -193,7 +202,8 @@ def empty_trash(dry: bool, now: float | None = None) -> int:
         keep, gone = [], 0
         for ln in open(p):
             try:
-                stamp = json.loads(ln).get("trashed") or json.loads(ln).get("time") or "9"
+                row = json.loads(ln)
+                stamp = row.get("trashed") or _stamp(row) or "9"
             except ValueError:
                 stamp = "9"
             if stamp < cutoff:

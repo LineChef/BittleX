@@ -452,7 +452,7 @@ def nearer_prediction(a, b, pred: tuple):
 
 
 def lineup(look, mover, max_steps: int = 120, say=print, target_in: float | None = None, dist_tol: float | None = None, align_tol: float | None = None, first=None, announce=None, attempt_cap: int | None = ALIGN_ATTEMPTS, search_sign: int = 1, close_tol: float | None = None, hint_b: float | None = None, hint_d: float | None = None,
-           stop_when=None, near_in: float | None = None, clock=time.monotonic) -> dict:
+           stop_when=None, near_in: float | None = None, clock=time.monotonic, first_confirm: bool = False) -> dict:
     """Run the line-up. `search_sign`: -1 to search for the tub to the left first (it was last seen there), else to the right. `look()` takes a fresh picture and returns a reading or None; `mover` has scan(deg), pivot(deg), nudge(deg), forward(inches), back(inches) (each one step, then still, and answering "fell" when he went over). Returns
     {"outcome": "aligned" | "forced" (the shot is taken after ALIGN_ATTEMPTS attempts, aligned or not) | "basket_not_found" | "could_not_align" | "too_many_steps" | "fell", "steps": [...], "last": reading}.
     Each logged step carries its timing (owner, 2026-12-10: which kind of step costs the most time): "t_s" seconds from the line-up's start to the decision, "look_s" the seconds of
@@ -470,7 +470,8 @@ def lineup(look, mover, max_steps: int = 120, say=print, target_in: float | None
     est = (float(hint_d), float(hint_b)) if hint_b is not None and hint_d is not None else None   # the tub carried through the retrieval, carried on through his moves here until the first reading: logged against it as an "estimate_check" (how good the carried tub is)
     est_moves: list = []
     sights: list = []                                                                    # the far first sightings and whether a second picture confirmed each (returned as "first_sights")
-    unseen = first is None                                                               # the last decision had no tub (or this is the start with no reading in hand): the next far reading is a first sighting
+    agrees = first is not None and est is not None and abs(float(first.claw_in) - est[0]) <= CARRIED_TRUST_IN and abs(float(first.bearing_deg) - est[1]) <= CARRIED_TRUST_DEG
+    unseen = first is None or (first_confirm and pred is None and float(first.claw_in) >= FIRST_SIGHT_CONFIRM_IN and not agrees)      # the last decision had no tub (or no reading is in hand, or it is one nothing backs, `first_confirm`): the next far reading is a first sighting
     searching = False                                                                    # "searching for the basket" aloud once when a search for the tub begins (owner, 2026-11-25)
     t0 = clock()
     for _ in range(max_steps):

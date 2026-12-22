@@ -18,7 +18,7 @@
 #   pi_read.sh memlog [HOURS]              the memory log summary over HOURS (default 2, up to 72): lowest available memory, swap, pressure, OOM kills
 #   pi_read.sh runs [SUBPATH]              the newest 20 entries of ~/g2_runs or a folder in it (like basket_run or auto/20261213), newest first, with sizes and times
 #   pi_read.sh run-file SUBPATH [N]        the last N (default 40, up to 400) lines of one file under ~/g2_runs, each cut at 2000 characters
-#   pi_read.sh logs-pull [DEST]            copy the goal journal and the memory log from the Pi to DEST on this Mac (default $TMPDIR/g2_logs_pull) and print the path; reads the Pi only
+#   pi_read.sh logs-pull [DEST]            copy the goal journal, the memory log and what the session dashboard reads from the Pi to DEST on this Mac (default $TMPDIR/g2_logs_pull) and print the path; reads the Pi only
 # journal's SINCE may also be the word "boot": this boot only (a time window can mix in lines from before a power-off).
 # Needs G2_PI. PATTERN is a plain extended regex of letters, digits, space, | : _ . - only; SINCE likewise; anything else is refused.
 set -uo pipefail
@@ -83,9 +83,9 @@ case "$sub" in
              n="${2:-40}"; [[ "$n" =~ ^[0-9]+$ ]] && [ "$n" -ge 1 ] && [ "$n" -le 400 ] || { echo "refused: N is a number from 1 to 400" >&2; exit 2; }
              r "test -f ~/g2_runs/$sub2 && tail -n $n ~/g2_runs/$sub2 | cut -c1-2000 || echo 'no such file: ~/g2_runs/$sub2'"; fi ;;
   logs-pull) dest="${1:-${TMPDIR:-/tmp}/g2_logs_pull}"; mkdir -p "$dest"
-             scp -q -o ConnectTimeout=8 -o ServerAliveInterval=5 -o ServerAliveCountMax=3 -o BatchMode=yes "$G2_PI:.local/share/g2/goal_journal.jsonl" "$G2_PI:.local/share/g2/memory_log.jsonl" "$dest/" && echo "$dest"
-             # the session dashboard also reads the battery log, the Mac-or-Pi performance log and the fall records (read-only copies; a missing one is skipped)
-             for f in battery_voltage.csv perf_log.jsonl; do scp -q -o ConnectTimeout=8 -o BatchMode=yes "$G2_PI:.local/share/g2/$f" "$dest/" 2>/dev/null || true; done
+             scp -q -o ConnectTimeout=8 -o ServerAliveInterval=5 -o ServerAliveCountMax=3 -o BatchMode=yes "$G2_PI:.local/share/g2/goal_journal.jsonl" "$G2_PI:.local/share/g2/memory_log.jsonl" "$dest/" && echo "$dest" || exit 1
+             # the session dashboard also reads the battery log, the Mac-or-Pi performance log, the motion events (self-righting results) and the fall records (read-only copies; a missing one is skipped)
+             for f in battery_voltage.csv perf_log.jsonl motion_events.jsonl; do scp -q -o ConnectTimeout=8 -o BatchMode=yes "$G2_PI:.local/share/g2/$f" "$dest/" 2>/dev/null || true; done
              scp -q -r -o ConnectTimeout=8 -o BatchMode=yes "$G2_PI:.local/share/g2/falls" "$dest/" 2>/dev/null || true ;;
   *) echo "usage: $0 status|battery|journal [PATTERN [SINCE|boot]]|falls [NAME]|goal-log [N]|goal-running|data NAME [N]|pics [STAMP]|pics-pull STAMP [DEST]|goal-journal [N]|diag-list|diag [SESSION|KIND]|cmds [HOURS [board]]|health|memlog [HOURS]|runs [SUBPATH]|run-file SUBPATH [N]|logs-pull [DEST]" >&2; exit 2 ;;
 esac

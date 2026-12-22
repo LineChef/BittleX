@@ -920,3 +920,23 @@ def test_a_first_reading_that_matches_the_carried_tub_is_trusted_and_one_that_do
     assert m.moves[0][0] == "back" and m.moves[0][1] > bl.DOUBT_BACK_MAX_IN
     out, m = _run([Read(9.0, 0.0), Read(16.0, 0.0)], max_steps=1, hint_b=0.0, hint_d=16.0)
     assert m.moves == [("back", bl.DOUBT_BACK_MAX_IN)] or m.moves[0][0] == "forward"
+
+
+def test_a_far_hold_check_reading_that_nothing_backs_gets_a_second_picture_before_he_moves():
+    from types import SimpleNamespace as NS
+    events = []
+
+    class Mover:
+        def forward(self, v):
+            events.append("move")
+            return "ok"
+
+    def look():
+        events.append("look")
+        return NS(claw_in=25.0 if "move" not in events else 16.6, bearing_deg=0.0)
+
+    bl.lineup(look, Mover(), first=NS(claw_in=25.0, bearing_deg=0.0), first_confirm=True)
+    assert events[0] == "look"
+    events.clear()
+    bl.lineup(look, Mover(), first=NS(claw_in=25.0, bearing_deg=0.0), first_confirm=True, hint_b=0.0, hint_d=25.0)
+    assert events[0] == "move"

@@ -49,6 +49,7 @@ class RecoveryLadder:
         self._lock = threading.Lock()
         self.rung = 0
         self._last = -1e9
+        self._first_sgn = 1.0
         self._blocked: list[tuple[float, float, float]] = []      # x, y, until
 
     def plan(self, reason: str, side: str | int | None, now: float | None = None, *, pose=None, state=None) -> Plan:
@@ -75,7 +76,9 @@ class RecoveryLadder:
                 rung = min(self.rung, len(RUNG_DEG) - 1)
                 self.rung += 1
                 self._last = now
-            turn_sgn = -sgn if rung == 1 else sgn
+                if rung == 0:
+                    self._first_sgn = sgn
+            turn_sgn = -self._first_sgn if rung == 1 else sgn      # the other way from the first turn, whatever side is passed (the caller alternates blind hits: two flips cancelled)
             p = Plan(wall_rules.HIT_BACK_S, math.radians(RUNG_DEG[rung]) * turn_sgn, rung, reason, True)
             if rung == 3 and pose is not None:
                 self.mark_blocked(pose[0], pose[1], pose[2], now)

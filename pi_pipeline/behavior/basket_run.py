@@ -1976,7 +1976,7 @@ def lineup_phase(env, rec: dict, say=print, persist=lambda state="running": None
         try:
             hint_d = getattr(env, "tub_distance_hint", None)                        # read before take_tub_hint clears it
             sign, hint = take_tub_hint(env)
-            lu = bl.lineup(watch_for_drop(env) if drops < MAX_DROPS else env.quick_basket, env.mover, first=take_hold_tub(env), say=say, announce=announce, attempt_cap=cap, search_sign=sign, hint_b=hint, hint_d=hint_d)
+            lu = bl.lineup(watch_for_drop(env) if drops < MAX_DROPS else env.quick_basket, env.mover, first=take_hold_tub(env), first_confirm=True, say=say, announce=announce, attempt_cap=cap, search_sign=sign, hint_b=hint, hint_d=hint_d)
             break
         except PuckDropped as e:
             drops += 1

@@ -271,6 +271,8 @@ class SerialLink:
             log.info("not sent while %s runs: %r", self.writes_held_by, command.strip()[:30])     # any byte stops the running flip (behavior/self_right.py)
             return ""
         if self._refused_after_fall(command):
+            if command.strip() == "krest":
+                self.rest_plain_once = False               # it was meant for this rest, which is not sent
             return ""
         if not self.is_connected and not (self._auto_reconnect and self.connect()):
             log.debug("send(%r) dropped -- not connected", command)
@@ -280,6 +282,20 @@ class SerialLink:
             self._query_t = time.monotonic()      # its banner names the board: not a start-up (see looks_like_boot)
         if command.strip() == "gB" and not self._gyro_allowed():
             command = "gb"                        # the fitted attachment runs with the firmware gyro balance off (attachments.flag "gyro_balance"); before the quiet hold, so a held toggle is the gb too
+        if command[:1] == "b" and len(command) > 1 and command[1] in "-0123456789":      # a BiBoard buzzer beep, handled before the quiet hold: a beep must not end a skill's quiet window
+            try:
+                from ..voice import audio_gate
+                last = (self.last_motion_command or "").strip()
+                if last not in transitions.STOP_SKILLS and transitions.kind(last) == "gait":      # a beep written during a firmware gait stops the walk (2026-12-22 roam): the speaker plays the notes
+                    from ..voice import prompt_tones
+                    prompt_tones.play_notes(command)
+                    return ""
+                if not _deferred and audio_gate.is_busy():      # speech or another beep is sounding: send this beep a moment later from its own thread. NEVER wait here: the link is shared and a wait starved the walk loop of IMU frames (2026-10-10)
+                    threading.Thread(target=self._send_deferred_beep, args=(command, settle), name="beep-wait", daemon=True).start()
+                    return ""
+                audio_gate.note_beep(audio_gate.beep_seconds(command))
+            except Exception:  # noqa: BLE001
+                log.debug("beep handling failed", exc_info=True)
         if self._quiet_hold(command.strip()):
             return ""                             # a behavior skill is playing: nothing may be written to the board until it ends (see SKILL_QUIET_S)
         try:
@@ -306,17 +322,6 @@ class SerialLink:
             if transitions.pose_balance(command) and self._gyro_allowed():
                 self._write_pose("gB")            # a pose plays with the firmware gyro balance on (user, 2026-10-19); after the ease, which runs with it off
                 self.pose_balance_epoch += 1      # the stand guard turns it off again once he has been still
-            if command[:1] == "b" and len(command) > 1 and command[1] in "-0123456789":      # a BiBoard buzzer beep
-                from ..voice import audio_gate
-                last = (self.last_motion_command or "").strip()
-                if last not in transitions.STOP_SKILLS and transitions.kind(last) == "gait":     # a beep written during a firmware gait stops the walk (2026-12-22 roam): the speaker plays the notes
-                    from ..voice import prompt_tones
-                    prompt_tones.play_notes(command)
-                    return ""
-                if not _deferred and audio_gate.is_busy():          # speech or another beep is sounding: send this beep a moment later from its own thread. NEVER wait here: the link is shared and a wait starved the walk loop of IMU frames (2026-10-10)
-                    threading.Thread(target=self._send_deferred_beep, args=(command, settle), name="beep-wait", daemon=True).start()
-                    return ""
-                audio_gate.note_beep(audio_gate.beep_seconds(command))
             lifted = self._lifted_turn_message(command)       # tile floor with the arm: the turn is the raised-claw behavior skill (link/lifted_turns.py), not the board's gait that drops the claw
             if lifted is None and gyro_gaits_on() and not opencat.recovery_off() and command[:1] == "k" and command.strip() not in transitions.STOP_SKILLS and transitions.kind(command.strip()) == "gait":
                 self._ser.write(b"gB\n")                 # the gyro balance on for a gait only (G2_GYRO_GAITS=1; user, 2026-11-08). The stop `kbalance` is followed by `gb` as before, so it is never on in the attention / sit poses,
@@ -481,6 +486,7 @@ class SerialLink:
             self.righted_falls = self.fall_count          # every fall up to here was righted: a robot made before them moves again (ball_chase.SerialRobot._link_fell)
         self.fall_latched_at, self.fall_latched_why, self._fall_horn_t = None, "", None
         self.lying_on_side = None
+        self.rest_plain_once = False                       # it was for the fallen body: the next rest from a stand is eased again
         return was
 
     def _note_board_line(self, line: str) -> None:

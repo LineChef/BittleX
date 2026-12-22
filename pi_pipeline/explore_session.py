@@ -129,7 +129,12 @@ def _start_interest(survey, saver, vision, rt, settings, args, link=None):
                 wall_log.skip("he is lying down or getting up")
                 nav_snap(snap)
                 return
-            img = to_image(snap.jpeg)
+            try:
+                img = to_image(snap.jpeg)
+            except OSError:                                            # a truncated JPEG: not a look at all, another one soon
+                log.info("wall look dropped: the picture is broken, another one soon")
+                watch.every_s = fast_s
+                return
             if wd.no_view(img):                                          # black, after a camera restart: not a look at all (the last real one keeps its age, so the blind-walking cap still counts)
                 log.info("wall look dropped: the picture is black, another one soon")
                 watch.every_s = fast_s
@@ -506,7 +511,7 @@ def _run_session(args, shared: SharedParts | None = None) -> str:
             body.note_fall()
             log.warning("G2 fell: stopping the roam (it goes on only if the self-righting rolls him back onto his belly)")
             if fall_at["t"] is None:
-                fall_at["t"] = time.monotonic()               # the FIRST fall of this episode: a second reading while he is still down (run 5, Dec 17: 3 s later) moved it past the self-righting's start, so the
+                fall_at["t"] = getattr(link, "fall_latched_at", None) or time.monotonic()      # when the link latched it (this call can come later, after the self-righting has started); the FIRST fall of this episode: a second reading while he is still down (run 5, Dec 17: 3 s later) moved it past the self-righting's start, so the
                                                               # righting was not matched to the fall and the session ended although he rolled back (owner: a righted fall goes on with the roam)
             if fall_at["token"] is None:
                 fall_at["token"] = rt.driver.estop.freeze_token
@@ -633,6 +638,8 @@ def _run_session(args, shared: SharedParts | None = None) -> str:
             return True
 
         started = time.monotonic()
+        from .behavior import recovery
+        recovery.get().reset()                                                 # blocked spots are in the last roam's coordinates
         progress_watch.get().reset_roam()                                      # the per-roam stuck report (plan item 14) counts from here
         armed_at: float | None = None
         was_exploring, left_at = False, None
@@ -708,12 +715,16 @@ def _run_session(args, shared: SharedParts | None = None) -> str:
             if listener is not None:
                 listener.stop()
             log.info("ending the exploration session")
+            from .behavior import destination
+            destination.clear()                                                # "go to the X" is for this roam only
             try:
                 progress_watch.get().write_roam(ended_by)                      # stuck seconds, recoveries, net distance, rooms: one line for the diag report
             except Exception:  # noqa: BLE001
                 log.debug("roam progress record failed", exc_info=True)
             try:
                 if fell.is_set() or ended_by in ("fell", "board_silent"):
+                    look_stop.set()                                            # the camera and the link are handed back: a running claw look ends and is waited for
+                    rt.bindings.wait_claw_look(CLAW_LOOK_END_WAIT_S)
                     ended_by = "board_silent" if ended_by == "board_silent" else "fell"                                         # he is on his side or back: no stand-up, no "complete" jingle, no second rest (the fall already stopped and rested him); only let the "I fell" announcement finish
                     for th in announce_threads:
                         th.join(timeout=12.0)
@@ -725,6 +736,9 @@ def _run_session(args, shared: SharedParts | None = None) -> str:
                 if not rt.bindings.wait_claw_look(CLAW_LOOK_END_WAIT_S):
                     log.warning("the claw look was still running after %.0f s", CLAW_LOOK_END_WAIT_S)
                 time.sleep(1.0)
+                cancel = getattr(getattr(rt.bindings, "walker", None), "cancel", None)
+                if callable(cancel):
+                    cancel()                                                  # a turn's own thread sends nothing into the settle and the rest
                 if policy_walker is not None:
                     policy_walker.stop(rest=False)                            # stop walking first, then settle into a balanced stand, and only then lie down:
                 from .behavior.ball_chase import settle_to_stand

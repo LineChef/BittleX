@@ -10,6 +10,8 @@
 # Log: ~/g2_logs/deploy_<time>.log. Writes ~/g2_logs/deploy_done when the deploy succeeded. The Pi's own .env, .venv and memory data are never touched.
 # A/B slot (tools/g2_ab_slot.sh, run on the Pi): before the rsync the Pi's live pi_pipeline/ is kept as ~/bittleX/.ab/prev. If the new code does not import, the files are put back and nothing restarts;
 # if the voice service does not stay up for 30 s after the restart (down, or restarted by systemd), the previous version is restored and the service restarted: exit 4. The new version is tried once.
+# Any failure after the copy of pi_pipeline/ starts puts the previous version back. If that fails (the link dropped, nothing kept): exit 6, and the Pi keeps .ab/incomplete so that a retry does not
+# replace the good previous version with the half-deployed one.
 # g2-voice is NOT restarted while a baseline run (g2-baseline) is active: that unit stops g2-voice itself and starts it again when it ends.
 set -uo pipefail
 : "${G2_PI:?set G2_PI to user@host of the Pi}"
@@ -77,18 +79,27 @@ if [ -n "$DIRTY" ]; then
   say "NOTE: $(echo "$DIRTY" | wc -l | tr -d ' ') uncommitted change(s) under pi_pipeline/ are NOT deployed (only commit $HEAD_SHORT is):"
   echo "$DIRTY" | head -10 | tee -a "$LOG"
 fi
+POLICY=$(sed -n 's/^DEFAULT_POLICY = "\([^"]*\)".*/\1/p' "$EXPORT/pi_pipeline/gait/residual_policy.py" | head -1)     # (not python: the system python3 has no numpy, the import failed, the name came back empty and rsync copied the wrong thing)
+TR="$ROOT/rl_training/opencat-gym/trained"
+[ -n "$POLICY" ] && [ -f "$TR/$POLICY" ] || { say "could not read DEFAULT_POLICY, or its file is missing: NOT deploying"; exit 1; }
+# runs ab_slot "$1" (restore or rollback) after a failure; if that fails too, says so and ends with exit 6
+put_back() {
+  pissh "$G2_PI" "bash -s $1" < "$AB" 2>&1 | tee -a "$LOG"; local rc=${PIPESTATUS[0]}
+  [ "$rc" = 0 ] && return 0
+  say "ROLLBACK FAILED (exit $rc): the Pi still runs or holds commit $HEAD_SHORT, whole or in part. Check it, then: $(basename "$0") --rollback, or deploy again"
+  exit 6
+}
 pissh "$G2_PI" 'bash -s snapshot' < "$AB" 2>&1 | tee -a "$LOG"
 [ "${PIPESTATUS[0]}" = 0 ] || { say "could not keep the previous version on the Pi: NOT deploying"; exit 1; }
 if busy; then say "a goal or a run started during the deploy: NOT deploying, nothing was changed on the Pi"; exit 5; fi
+pissh "$G2_PI" 'bash -s begin' < "$AB" 2>&1 | tee -a "$LOG"
+[ "${PIPESTATUS[0]}" = 0 ] || { say "could not record the deploy as started on the Pi: NOT deploying"; exit 1; }
 say "rsync pi_pipeline/ (commit $HEAD_SHORT)"
 # --checksum and no times: the export's file times are all the commit's, so files are compared by content; the filter drops the
 # "time differs only" lines so the log lists the files that really changed
 rsync -e "ssh $SSHO" -rlpz --checksum --itemize-changes --exclude .venv --exclude __pycache__ --exclude memory/data --exclude .pytest_cache --exclude .env \
       "$EXPORT/pi_pipeline/" "$G2_PI:bittleX/pi_pipeline/" 2>&1 | grep -Ev '^\.[fdL]\.\.T\.+ ' | tee -a "$LOG" | tail -n 25
-[ "${PIPESTATUS[0]}" = 0 ] || { say "rsync of pi_pipeline failed"; exit 1; }
-POLICY=$(sed -n 's/^DEFAULT_POLICY = "\([^"]*\)".*/\1/p' "$EXPORT/pi_pipeline/gait/residual_policy.py" | head -1)     # (not python: the system python3 has no numpy, the import failed, the name came back empty and rsync copied the wrong thing)
-TR="$ROOT/rl_training/opencat-gym/trained"
-[ -n "$POLICY" ] && [ -f "$TR/$POLICY" ] || { say "could not read DEFAULT_POLICY, or its file is missing: NOT syncing the policy"; exit 1; }
+[ "${PIPESTATUS[0]}" = 0 ] || { say "rsync of pi_pipeline failed: putting the previous version back"; put_back restore; exit 1; }
 FILES=("$TR/$POLICY" "$TR/$POLICY.json")
 # every policy an attachment's saved gait names (pi_pipeline/attachments/gait_profiles.json), so switching attachments never needs another deploy
 # (plain json module only: the system python3 has no numpy, and this never imports pi_pipeline)
@@ -109,7 +120,7 @@ say "checking the new code imports on the Pi (in parallel with the policy copy)"
 IMPORT_PID=$!
 say "rsync ${#FILES[@]} policy file(s), one transfer"
 rsync -e "ssh $SSHO" -az "${FILES[@]}" "$G2_PI:bittleX/rl_training/opencat-gym/trained/" 2>&1 | tee -a "$LOG"
-[ "${PIPESTATUS[0]}" = 0 ] || { say "rsync of the policies failed"; exit 1; }
+[ "${PIPESTATUS[0]}" = 0 ] || { say "rsync of the policies failed: putting the previous version back"; wait "$IMPORT_PID" 2>/dev/null; rm -f "$IMPORT_OUT" "$IMPORT_OUT.rc"; put_back restore; exit 1; }
 
 # keep the Pi's trained/ folder to the exported release candidates only (stray files there are leftovers of earlier syncs)
 STRAY=$(pissh "$G2_PI" 'cd ~/bittleX/rl_training/opencat-gym/trained 2>/dev/null && ls -1 | grep -vE "^Release_Candidate[^ /]*_ppo\.onnx(\.json)?$"' 2>/dev/null || true)
@@ -123,7 +134,7 @@ tee -a "$LOG" < "$IMPORT_OUT"
 IMPORT_RC=$(cat "$IMPORT_OUT.rc" 2>/dev/null || echo 1); rm -f "$IMPORT_OUT" "$IMPORT_OUT.rc"
 if [ "$IMPORT_RC" != 0 ]; then
   say "the new code does not import on the Pi; NOT restarting g2-voice; putting the previous version back"
-  pissh "$G2_PI" 'bash -s restore' < "$AB" 2>&1 | tee -a "$LOG"
+  put_back restore
   exit 1
 fi
 
@@ -132,7 +143,7 @@ if pissh "$G2_PI" 'systemctl is-active --quiet g2-baseline'; then
 elif busy; then
   # checked again right before the restart (2026-12-22: a goal started seconds after the first check, and the restart under it left the goal with no fall guard)
   say "a goal or a run started during the deploy: g2-voice is NOT restarted; putting the previous version back"
-  pissh "$G2_PI" 'bash -s restore' < "$AB" 2>&1 | tee -a "$LOG"
+  put_back restore
   exit 5
 else
   say "restarting g2-voice"
@@ -140,11 +151,13 @@ else
   say "watching the voice service for 30 s"
   if ! pissh "$G2_PI" 'bash -s confirm 30' < "$AB" 2>&1 | tee -a "$LOG" | tail -n 1 | grep -q '^ok'; then
     say "the new version did not come up: ROLLING BACK to the previous one"
-    pissh "$G2_PI" 'bash -s rollback' < "$AB" 2>&1 | tee -a "$LOG"
+    put_back rollback
     say "ROLLED BACK: the Pi runs the previous version again (log $LOG); the new commit $HEAD_SHORT needs a fix before the next deploy"
     exit 4
   fi
 fi
+pissh "$G2_PI" 'bash -s done' < "$AB" 2>&1 | tee -a "$LOG"
+[ "${PIPESTATUS[0]}" = 0 ] || say "note: could not clear the unfinished-deploy flag on the Pi (the next deploy keeps the older previous version)"
 say "Pi memory after the restart: $(pissh "$G2_PI" "free -m | awk '/Mem:/ {print \$7}'" 2>/dev/null) MB available (a change that costs memory shows here; the lowest seen in an exploration was 40 MB)"
 say "DEPLOYED. API call log on the Pi: ~/.local/share/g2/api_calls.jsonl  (python -m pi_pipeline.voice.api_log --last 40)"
 ( G2_PI="$G2_PI" nohup bash "$(dirname "$0")/g2_sync.sh" run --force goals >> "$LOG" 2>&1 & ) || true      # in the background, the deploy does not wait for it: a Mac copy of his goal data, readable while he is off (user, 2026-11-01); the other copies run on their own schedule

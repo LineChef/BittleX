@@ -193,7 +193,13 @@ def test_source_off_returns_a_plain_local_recogniser(monkeypatch):
     assert isinstance(rec, FakeRec) and rec.words is True
 
 
+def _fake_keeps_nothing(monkeypatch):
+    """The fake's own list of instances would hold every recogniser alive (the real one has no such list)."""
+    monkeypatch.setattr(FakeRec, "instances", type("Forget", (list,), {"append": lambda self, x: None})())
+
+
 def test_recogniser_goes_back_to_the_mac_and_the_model_is_freed(mac, monkeypatch):
+    _fake_keeps_nothing(monkeypatch)
     loaded, released = [], []
     monkeypatch.setattr("pi_pipeline.voice.vosk_model.get_model", lambda p: loaded.append(p) or object())
     monkeypatch.setattr("pi_pipeline.voice.vosk_model.release", lambda p: released.append(p))
@@ -232,3 +238,62 @@ def test_failed_return_keeps_the_pi_recogniser():
     for _ in range(7):
         rec.AcceptWaveform(b"x" * 100)
     assert rec.machine == "pi" and rec._local is not None and freed == []
+
+
+def test_final_only_keeps_an_utterance_the_mac_endpointed_inside_the_one_chunk(mac, monkeypatch):
+    """With enough trailing silence the Mac's Vosk ends the utterance on the audio call itself and the final is then empty: the text of that answer counts."""
+    class Endpoints(FakeRec):
+        def AcceptWaveform(self, data):
+            self.said = True
+            return True
+
+        def Result(self):
+            return json.dumps({"text": "power down"})
+
+        def FinalResult(self):
+            return json.dumps({"text": ""})
+
+    monkeypatch.setattr(sys.modules[__name__], "FakeRec", Endpoints)
+    rec = ms.SwitchingRecognizer(ms.MacSpeech(mac), _local, "[\"power down\"]", final_only=True)
+    rec.AcceptWaveform(b"z" * 8000)
+    assert json.loads(rec.FinalResult())["text"] == "power down"
+
+
+def _switching_source(mac, monkeypatch):
+    released = []
+    monkeypatch.setattr("pi_pipeline.voice.vosk_model.get_model", lambda p: object())
+    monkeypatch.setattr("pi_pipeline.voice.vosk_model.release", lambda p: released.append(p))
+    monkeypatch.setattr(ms.RecognizerSource, "_local", lambda self, g: (self.model(), FakeRec(grammar=g))[1])
+    _fake_keeps_nothing(monkeypatch)
+    speech = ms.MacSpeech(mac, cooldown_s=0)
+    speech.return_after_s = 0.0
+    return ms.RecognizerSource("models/vosk", speech=speech), released
+
+
+def test_a_dropped_pi_recogniser_does_not_keep_the_model_loaded(mac, monkeypatch):
+    src, released = _switching_source(mac, monkeypatch)
+    src.speech.return_after_s = 3600.0
+    dropped = src.new(None)
+    dropped._to_pi("timeout", b"x" * 100)
+    del dropped                                               # a finished listen turn: never returned
+    rec = src.new(None)
+    rec._to_pi("timeout", b"x" * 100)
+    src.speech.return_after_s = 0.0
+    for _ in range(4):
+        rec.AcceptWaveform(b"x" * 100)
+    assert rec.machine == "mac" and released == ["models/vosk"] and src._n_local == 0
+
+
+def test_the_model_goes_at_the_next_recogniser_when_the_only_pi_one_was_dropped(mac, monkeypatch):
+    src, released = _switching_source(mac, monkeypatch)
+    src.speech.return_after_s = 3600.0
+    dropped = src.new(None)
+    dropped._to_pi("timeout", b"x" * 100)
+    del dropped
+    src.new(None)
+    assert released == []                                     # the Mac failed a moment ago: the model stays
+    src.speech.return_after_s = 0.0
+    src.new(None)
+    assert released == ["models/vosk"] and src._model is None
+    src.new(None)
+    assert released == ["models/vosk"]                        # nothing loaded, nothing to release

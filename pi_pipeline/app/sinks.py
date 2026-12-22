@@ -149,6 +149,10 @@ class WalkerSink:
 
     _held = False
 
+    def cancel(self) -> None:
+        """A stop: a running timed turn or 3-point turn sends nothing more (their threads watch `_turn_until`). Sends nothing itself."""
+        self._turn_until, self._last = 0.0, ""
+
     def walk(self, bias: float = 0.0) -> None:
         if self._held:
             return

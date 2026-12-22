@@ -87,7 +87,7 @@ def test_a_second_fall_reading_keeps_the_first_falls_time():
     import inspect
     from pi_pipeline import explore_session
     src = inspect.getsource(explore_session)
-    assert 'if fall_at["t"] is None:\n                fall_at["t"] = time.monotonic()' in src
+    assert 'if fall_at["t"] is None:\n                fall_at["t"] = getattr(link, "fall_latched_at", None) or time.monotonic()' in src
 
 
 def test_the_chase_answers_a_wall_with_the_3_point_turn_and_its_back_half_ends_on_the_gyro():
@@ -103,7 +103,7 @@ def test_the_chase_answers_a_wall_with_the_3_point_turn_and_its_back_half_ends_o
         def stand_up(self):
             return "ok"
 
-        def _skill(self, token, seconds, stop_yaw_deg=None, then=None):
+        def _skill(self, token, seconds, stop_yaw_deg=None, then=None, bail=None):
             calls.append((token, round(seconds, 2), stop_yaw_deg))
             return "ok"
     bc.SerialRobot.three_point_turn(R(), 45.0, bc.THREE_POINT_BACK_S, 2.0)

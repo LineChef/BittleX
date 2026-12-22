@@ -69,6 +69,8 @@ class ProgressWatch:
             self.track = travel.Track()
             self.recoveries = 0
             self.verdicts = 0
+            self.would = 0
+            self._verdict = None
             self.rooms: set[str] = set()
             self._stuck_cmd = None
 

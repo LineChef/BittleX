@@ -929,6 +929,17 @@ class BehaviorDriver:
             logging.getLogger("g2.wall.hit").debug("progress reason failed", exc_info=True)
         return None
 
+    def _doorway_blocked(self, i: DriverInputs, now: float) -> list | None:
+        """The drive through a doorway keeps the wall reflex's hard cases (behavior/doorway.py): a BLOCKED look, an IMU bump or a stuck verdict ends it with the hit sequence. A plain "near" does not:
+        that is a door jamb."""
+        w = i.wall
+        why = self._progress_reason(now)
+        contact = self._contact_t > self._contact_seen
+        blocked = w is not None and w.state == "blocked" and w.t > self._wall_seen_t
+        if not (why or contact or blocked):
+            return None
+        return self._hit_wall(i, now, force=why) if why else self._hit_wall(i, now)
+
     def _from_explore(self, i: DriverInputs, now: float) -> list:
         if self.survey is not None:
             self.survey.closed(now)                  # a survey stop that just ended: its measured length counts toward the stops' share of the roam
@@ -969,15 +980,15 @@ class BehaviorDriver:
         cap = leg_plan.leg_cap_s(w, now)
         if cap is not None:
             self.explorer.cap_leg(cap)                                  # the blind-walking and sag caps (behavior/leg_plan.py; default off)
-            if self.explorer._leg_start != self._cap_logged_leg:
-                self._cap_logged_leg = self.explorer._leg_start         # once per leg: which rule capped it, at how many seconds, how old the wall look was
-                why = "+".join(leg_plan.cap_causes(w, now))
-                logging.getLogger("g2.leglan").info("leg capped at %.1f s by %s (wall look %s old)", cap, why, "none" if w is None or getattr(w, "t", None) is None else f"{now - w.t:.1f} s")
-                decisions.log("explore", "leg_cap", f"leg capped at {cap:.1f} s by {why}", chose={"cap_s": round(cap, 1)}, inputs={"look_age_s": None if w is None or getattr(w, "t", None) is None else round(now - w.t, 1)})
         leg_t0 = self.explorer._leg_start
         d = self.explorer.decide(list(i.frame), now)
         if d.action is not ExploreAction.HOLD:
             self._walked_t = now
+        if cap is not None and self.explorer._leg_start is not None and self.explorer._leg_start != self._cap_logged_leg:      # after `decide`, which starts the leg: once per leg
+            self._cap_logged_leg = self.explorer._leg_start         # once per leg: which rule capped it, at how many seconds, how old the wall look was
+            why = "+".join(leg_plan.cap_causes(w, now))
+            logging.getLogger("g2.leglan").info("leg capped at %.1f s by %s (wall look %s old)", cap, why, "none" if w is None or getattr(w, "t", None) is None else f"{now - w.t:.1f} s")
+            decisions.log("explore", "leg_cap", f"leg capped at {cap:.1f} s by {why}", chose={"cap_s": round(cap, 1)}, inputs={"look_age_s": None if w is None or getattr(w, "t", None) is None else round(now - w.t, 1)})
         if d.action is ExploreAction.HOLD and d.reason == "leg done" and leg_t0 is not None:
             if self._leg_log is None:
                 self._leg_log = leg_plan.LegLog()
@@ -1212,6 +1223,11 @@ class BehaviorDriver:
         # 2. a running choreography -- unless a safety event this tick (a
         #    non-wake choreo was already cleared in _apply_events on pickup)
         safety = self._cliff_reflex(i, now)
+        if safety is None and self._choreo.busy and self._choreo.label == "doorway":
+            broke = self._doorway_blocked(i, now)
+            if broke is not None:
+                effects += broke
+                return self._finish(self.mode.update(now), effects, now, reason=self._last_reason)
         if self._choreo.busy and safety is None:
             effects += self._choreo.pump(now)
             mode = self.mode.update(now)
@@ -1337,6 +1353,8 @@ class BehaviorDriver:
 
     def _finish(self, mode: Mode, effects: list, now: float, *, reason: str) -> DriverTick:
         self._last_reason = reason
+        if any(e.kind in (EffectKind.WALK, EffectKind.TURN) or (e.kind is EffectKind.SKILL and str(e.payload).startswith("kbk")) for e in effects):
+            self._walked_t = now                  # a choreography's walks and back-ups too: a wall look from before them no longer says what is ahead
         diags: list = []
         if mode is not self._prev_mode:
             diags.append(Effect(EffectKind.DIAG, ("mode", f"{self._prev_mode.value}->{mode.value}"),

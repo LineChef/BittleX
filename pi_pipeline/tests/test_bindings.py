@@ -22,7 +22,7 @@ def test_each_effect_kind_routes_to_its_sink():
     ])
     assert out[0] == "skill:kstr"
     assert mb.names() == [
-        "actuator.perform", "actuator.stop", "walker.walk", "walker.turn",
+        "actuator.perform", "walker.cancel", "actuator.stop", "walker.walk", "walker.turn",
         "head.move", "tts.speak", "camera.set_capture", "cue.set", "diag",
     ]
     # payloads landed

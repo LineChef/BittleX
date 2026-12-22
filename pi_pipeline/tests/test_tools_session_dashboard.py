@@ -59,3 +59,38 @@ def test_the_long_term_trend_compares_the_newest_attempts_with_the_ones_before()
     assert v["seconds"]["word"] == "better" and v["falls"]["word"] == "worse" and v["falls"]["good"] is False
     assert [(s["attempts"], s["success"], s["success_5"]) for s in t["sessions"]] == [(10, 20.0, 20.0), (10, 80.0, 50.0)]
     assert dash.trend(rows[:12], "basket", dash.ts("2026-01-03 00:00:00"), n=10)["verdict"]["success"]["word"] == "not enough data"
+
+
+def test_speech_blocks_stay_out_of_the_fallback_share(tmp_path):
+    rows = [{"t": 1.0, "feature": "stt_block", "machine": "mac", "n": 1000}, {"t": 2.0, "feature": "stt", "machine": "pi", "why": "timeout"}]
+    rows += [{"t": 3.0, "feature": "embed", "machine": "pi" if i < 10 else "mac"} for i in range(20)]
+    (tmp_path / "perf.jsonl").write_text("".join(json.dumps(r) + "\n" for r in rows))
+    p = dash.perf(str(tmp_path / "perf.jsonl"), 0.0, 10.0)
+    assert p["share"] == 0.5
+    assert p["features"]["speech"]["switches"] == 1 and p["features"]["speech"]["why"] == {"timeout": 1}
+
+
+def test_a_failed_recovery_is_critical(tmp_path):
+    falls = tmp_path / "falls"
+    falls.mkdir()
+    # a hand lifted him afterwards (righted_s set); the recovery itself failed
+    (falls / "20260102_100000.json").write_text(json.dumps({"summary": {"first_over_20_s": 1.0, "righted_s": 40.0}}))
+    (falls / "20260102_103000.json").write_text(json.dumps({"summary": {"first_over_20_s": 1.0}}))
+    events = tmp_path / "motion_events.jsonl"
+    ev = [{"t": "2026-01-02 10:00:20", "event": "self_right", "result": "failed", "source": "service"},
+          {"t": "2026-01-02 10:30:15", "event": "self_right", "result": "righted", "source": "service"}]
+    events.write_text("".join(json.dumps(e) + "\n" for e in ev))
+    a, b = dash.ts("2026-01-02 09:00:00"), dash.ts("2026-01-02 11:00:00")
+    assert [i["recovered"] for i in dash.falls(str(falls), a, b, str(events))["items"]] == [False, True]
+    mem = [{"kind": "sample", "t": f"2026-01-02 {h}:00", "avail_mb": 200} for h in ("09:50", "10:00", "10:10")]
+    (tmp_path / "memory_log.jsonl").write_text("".join(json.dumps(r) + "\n" for r in mem))
+    events.write_text(json.dumps(ev[0]) + "\n")
+    (falls / "20260102_103000.json").unlink()
+    old = dash.recognition, dash.G2MEM
+    dash.recognition, dash.G2MEM = (lambda: {"missing": True}), str(tmp_path / "none")
+    try:
+        d = dash.build(str(tmp_path), None)
+    finally:
+        dash.recognition, dash.G2MEM = old
+    assert d["tiles"]["falls"]["level"] == "critical"
+    assert "1 fall recovery did not right him" in d["anomalies"]

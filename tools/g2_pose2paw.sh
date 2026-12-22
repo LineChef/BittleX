@@ -25,12 +25,14 @@ case "${1:-status}" in
     ip="$(ipconfig getifaddr en0 2>/dev/null)"; [ -n "$ip" ] || { echo "no Wi-Fi address on en0: the Pi cannot reach this Mac" >&2; exit 1; }
     url="http://$ip:$PORT"
     ssh "$G2_PI" "f=$ENVF; touch \$f
+      [ -z \"\$(tail -c1 \$f)\" ] || echo >> \$f   # a last line with no newline would get the new one glued onto it
       if grep -q '^G2_POSE2PAW=' \$f; then sed -i 's|^G2_POSE2PAW=.*|G2_POSE2PAW=1|' \$f; else echo 'G2_POSE2PAW=1' >> \$f; fi
       if grep -q '^G2_MAC_EMBED=' \$f; then sed -i 's|^G2_MAC_EMBED=.*|G2_MAC_EMBED=$url|' \$f; else echo 'G2_MAC_EMBED=$url' >> \$f; fi
-      echo \"Pi .env: G2_POSE2PAW lines \$(grep -c '^G2_POSE2PAW=1\$' \$f), G2_MAC_EMBED lines \$(grep -c '^G2_MAC_EMBED=$url\$' \$f)\"" || exit 1
+      a=\$(grep -c '^G2_POSE2PAW=1\$' \$f); b=\$(grep -c '^G2_MAC_EMBED=$url\$' \$f)
+      echo \"Pi .env: G2_POSE2PAW lines \$a, G2_MAC_EMBED lines \$b\"; [ \$a -ge 1 ] && [ \$b -ge 1 ]" || { echo "Pose2Paw NOT confirmed on: the Pi did not answer or its .env was not updated" >&2; exit 1; }
     echo "Pose2Paw ON: the Pi asks $url first (new processes now; the voice service at its next start)" ;;
   off)
-    ssh "$G2_PI" "f=$ENVF; [ -f \$f ] && sed -i '/^G2_POSE2PAW=/d; /^G2_MAC_EMBED=/d' \$f; echo \"Pi .env: G2_POSE2PAW lines \$(grep -c '^G2_POSE2PAW=' \$f), G2_MAC_EMBED lines \$(grep -c '^G2_MAC_EMBED=' \$f)\""
+    ssh "$G2_PI" "f=$ENVF; if [ -f \$f ]; then sed -i '/^G2_POSE2PAW=/d; /^G2_MAC_EMBED=/d' \$f || exit 1; fi; echo \"Pi .env: G2_POSE2PAW lines \$(grep -c '^G2_POSE2PAW=' \$f), G2_MAC_EMBED lines \$(grep -c '^G2_MAC_EMBED=' \$f)\"" || { echo "could not verify: the Pi did not answer or its .env was not changed, Pose2Paw is not confirmed off" >&2; exit 1; }
     bash "$ROOT/tools/g2_mac_embed.sh" stop
     echo "Pose2Paw OFF: every picture is embedded on the Pi (new processes now; the voice service at its next start)" ;;
   status)

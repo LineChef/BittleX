@@ -239,7 +239,7 @@ function render() {
   h += `<div class="tiles">`;
   h += tile("Available memory", T.memory, T.memory.value ?? "–", " MB low point");
   h += tile("Falls", T.falls, T.falls.value ?? "–", "", D.falls.missing ? "not pulled from the Pi" : (T.falls.start ? `plus <b>${T.falls.start}</b> found tilted at service start (not counted)` : trend(T.falls, "")));
-  h += tile("Mac fallback to Pi", T.fallback, T.fallback.value ?? "–", "% of calls", D.perf.missing ? "not pulled from the Pi" : (D.perf.share == null ? "no Mac calls logged" : trend(T.fallback, "%")));
+  h += tile("Mac fallback to Pi", T.fallback, T.fallback.value ?? "–", "% of calls", D.perf.missing ? "not pulled from the Pi" : ((D.perf.share == null ? "no picture or voice calls logged" : trend(T.fallback, "%")) + (D.perf.features.speech && D.perf.features.speech.switches ? `<br><b>${D.perf.features.speech.switches}</b> speech switches to the Pi (not in the %)` : "")));
   const RC = D.recognition, ro = RC.overall || {}, pc = (x) => x == null ? "–" : Math.round(x * 100) + "%";
   h += tile("Recognition (lower of precision, recall)", T.recognition, T.recognition.value ?? "–", "%", RC.missing ? "no review logged" : `precision <b>${pc(ro.precision)}</b> of ${ro.precision_n} reads · recall <b>${pc(ro.recall)}</b> of ${ro.recall_n}${ro.thin ? " · <b>thin evidence</b>" : ""}<br>${ro.tn} quiet-and-right pictures not counted${ro.unclear ? " · " + ro.unclear + " unclear" : ""}${T.recognition.prev == null ? "" : " · " + trend(T.recognition, "%")}`);
   h += `</div>`;
@@ -262,10 +262,15 @@ function render() {
   else {
     h += `<p class="sub">Who answered each call; every switch to the Pi has its reason</p><div class="legend"><span><i style="background:var(--aqua)"></i>Mac answered</span><span><i style="background:var(--orange)"></i>Pi answered (fallback)</span></div>`;
     for (const [n, f] of Object.entries(D.perf.features)) {
+      if (n === "speech") {
+        const w = Object.entries(f.why).map(([k, v]) => `${k} ${v}`).join(", ");
+        h += `<div class="rec" style="grid-template-columns:90px 1fr 190px"><div class="nm">${n}</div><div style="font-size:12px;color:var(--ink2)">${f.switches} switches to the Pi · ${f.mac} audio blocks on the Mac</div><div style="font-size:12px;color:var(--ink2)">${w}</div></div>`;
+        continue;
+      }
       const tot = f.mac + f.pi || 1, why = Object.entries(f.why).map(([k, v]) => `${k} ${v}`).join(", ");
       h += `<div class="rec" style="grid-template-columns:90px 1fr 190px"><div class="nm">${n}</div><div class="bar"><i style="width:${f.mac / tot * 100}%;background:var(--aqua)"></i><i style="width:${f.pi / tot * 100}%;background:var(--orange)"></i></div><div style="font-size:12px;color:var(--ink2)">${f.mac} Mac · ${f.pi} Pi${why ? "<br>" + why : ""}</div></div>`;
     }
-    if (!D.perf.share) h += `<p class="sub" style="margin-top:8px">✓ 0 fallbacks</p>`;
+    if (!D.perf.share && !(D.perf.features.speech || {}).switches) h += `<p class="sub" style="margin-top:8px">✓ 0 fallbacks</p>`;
   }
   h += `</div>`;
 

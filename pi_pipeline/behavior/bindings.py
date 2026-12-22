@@ -94,6 +94,9 @@ class DriverBindings:
             fn(e.payload)
             return f"skill:{e.payload}"
         if k is EffectKind.STOP:
+            cancel = self.walker and _call(self.walker, "cancel")
+            if cancel:
+                cancel()                                 # or a 3-point turn's thread sends its back-up and arc after the stop
             fn = self.actuator and _call(self.actuator, "stop")
             if not fn:
                 return self._miss("stop")

@@ -72,3 +72,9 @@ def test_tub_error_keeps_in_sample_apart_from_held_out():
     assert out["held_out"] == {"pictures": 2, "found": 1, "mean_abs_in": 2.0, "max_abs_in": 2.0}
     assert te.is_tub_distance_picture({"label": "basket_tub_8_ahead", "distance_in": 8, "angle_deg": 0})
     assert not te.is_tub_distance_picture({"label": "basket_tub_8_ahead", "distance_in": 8, "angle_deg": 20})
+
+
+def test_add_writes_a_repeat_within_one_input_once(tmp_path):
+    log = str(tmp_path / "v.jsonl")
+    assert rv.add([row("e", "right"), row("e", "right")], "2026-01-02", log) == 1
+    assert len(rv.load(log)) == 1

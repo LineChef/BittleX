@@ -995,6 +995,7 @@ class SerialRobot:
             if isinstance(righted, int) and righted > base:            # those falls were righted and the session goes on (owner, 2026-12-18): only a later one ends the moves. The ball goal keeps one robot for all its attempts
                 base = self._fall_base = righted
                 self._link_fall_said, self.last_fall = False, None
+                self.posture = "rest"                                  # the self-righting leaves him lying: the next move stands him up
             if c > base:
                 if not getattr(self, "_link_fall_said", False):
                     self._link_fall_said = True
@@ -1220,9 +1221,10 @@ class SerialRobot:
             return "fell"
         return "ok"
 
-    def _skill(self, token: str, seconds: float, stop_yaw_deg: float | None = None, then: list | None = None) -> str:
+    def _skill(self, token: str, seconds: float, stop_yaw_deg: float | None = None, then: list | None = None, bail: tuple | None = None) -> str:
         """Play the firmware gait `token` for `seconds` and end it in the balance pose. `then`: [(token, seconds)] gaits played straight after it with nothing between (no balance, no wait): the straightened back-up is
-        kbkF then kbkL, and ending each in its own balance reset the arm twice (the claw holding a puck jerked after every pick-up, 2026-11-29) and waited 3 s between them."""
+        kbkF then kbkL, and ending each in its own balance reset the arm twice (the claw holding a puck jerked after every pick-up, 2026-11-29) and waited 3 s between them.
+        `bail` (seconds, degrees), with `stop_yaw_deg`: the gait has not turned him that many degrees by then, so it stops."""
         self.last_heading = None
         if self._gate() == "fell":
             return "fell"
@@ -1261,6 +1263,7 @@ class SerialRobot:
         if yaw0 is not None:
             limit = max(align_cap_for(token), 1.5 * seconds)
         spikes = 0
+        turned_before = last_dyaw = 0.0                   # degrees counted before a yaw spike restarted the count, and since (for `bail`)
         ended_by = "timed" if yaw0 is None else "cap"
         stopped_at = None
         last_yaw, yaw_moved_t = self._yaw, t0
@@ -1284,6 +1287,7 @@ class SerialRobot:
                 dyaw = abs(_yaw_diff(self._yaw, yaw0))
                 if dyaw > YAW_SPIKE_RATE_DEG_S * (self._clock() - t0) + YAW_SPIKE_MARGIN_DEG:
                     spikes += 1
+                    turned_before, last_dyaw = turned_before + last_dyaw, 0.0
                     log.warning("yaw spike: %.1f deg in %.2f s is faster than a turn can be: ignored (counting from here)", dyaw, self._clock() - t0)
                     yaw0 = self._yaw
                 elif dyaw >= align_stop_at(stop_yaw_deg, self._coast_deg):
@@ -1292,10 +1296,16 @@ class SerialRobot:
                         stopped_at = dyaw
                         break
                     yaw0 = self._yaw                      # too early to be a real turn: count from this reading instead
+                else:
+                    last_dyaw = dyaw
+                    if bail is not None and self._clock() - t0 >= bail[0] and turned_before + dyaw < bail[1]:
+                        ended_by = "bail"                 # this gait is not turning him: stop it, the caller makes up the rest
+                        break
             if pending and self._clock() - t0 >= pending[0][1]:
                 self._tx(pending.pop(0)[0])               # straight into the next gait: no balance in between
             self._sleep(0.02 if yaw0 is not None else 0.05)
         ran = self._clock() - t0
+        self._skill_ran_s = ran
         self._work.append((self._clock(), ran))
         n_imu = min(len(self._imu_t), len(self._roll))
         self.last_move_imu = (list(self._imu_t[-n_imu:]) if n_imu else [], list(self._roll[-n_imu:]) if n_imu else [], list(self._pitch[-n_imu:]) if n_imu else [])      # the gait's own frames, before the stop and the stillness after it (the cycle measurement reads them)
@@ -1444,7 +1454,12 @@ class SerialRobot:
         """Ready to move (user, 2026-11-02: check the pose before every move and decide from it). The pose is read (`j`): standing, nothing to do; the attention pose, the back-legs-
         first stand-up (the link's stand_from_attention); rest or a sit, the normal stand-up (the firmware `kbalance`; from a sit the link's slow back-legs stand-up). An unreadable
         pose falls back to the last one he was told to take (none yet: standing, as the session start left him). Then it waits until the board reads the stand,
-        watching for a fall; "fell" if he went over. Standing, and the last move ended under QUICK_MOVE_S ago: nothing to check, he goes at once."""
+        watching for a fall; "fell" if he went over. Standing, and the last move ended under QUICK_MOVE_S ago: nothing to check, he goes at once. Lying in rest (after the post-punt watch or a righted
+        fall): the eased stand-up first, so no move or punt is ever streamed to a body on the floor."""
+        if self._link_fell():
+            return "fell"
+        if self.posture == "rest" and self.last_fall is None:
+            return self.stand_up_from_rest()
         tilt = None
         recheck = self._sag_checked_t is None or self._clock() - self._sag_checked_t >= SAG_RECHECK_S or self._picture_hint()      # a clean check is repeated every few seconds of standing and at once after a rolled picture:
         if self.posture in ("stand", "unknown") and self._moved_at is not None and self._clock() - self._moved_at >= SAG_CHECK_AFTER_S and recheck:      # the legs sag AFTER a clean one (2026-11-15: 11.5 s still, roll 22 deg, then a back-up threw him over)
@@ -1983,10 +1998,20 @@ class SerialRobot:
         if self.stand_up() == "fell":
             return "fell"
         back_tok, fwd_tok = wall_rules.three_point_tokens("right" if degrees > 0 else "left")
+        self.last_back_s = None
         if wall_rules.three_point_on():                   # owner, 2026-12-17: the back half backed up too little; it now backs up until the heading changed THREE_POINT_BACK_DEG (the gyro ends it,
-            state = self._skill(back_tok, wall_rules.THREE_POINT_BACK_MAX_S / 1.5, stop_yaw_deg=wall_rules.THREE_POINT_BACK_STOP_DEG)   # capped at THREE_POINT_BACK_MAX_S), the same back half as the exploration's
+            self.last_turn_deg = None                     # capped at THREE_POINT_BACK_MAX_S), the same back half as the exploration's, its bail and make-up included
+            state = self._skill(back_tok, wall_rules.THREE_POINT_BACK_MAX_S / 1.5, stop_yaw_deg=wall_rules.THREE_POINT_BACK_STOP_DEG,
+                                bail=(wall_rules.THREE_POINT_BAIL_S, wall_rules.THREE_POINT_BAIL_DEG))
+            self.last_back_s = getattr(self, "_skill_ran_s", None)
+            turned = getattr(self, "last_turn_deg", None)
+            if turned is not None and degrees:            # what the back half missed of its share goes on the forward half
+                rad = math.radians(degrees)
+                more = wall_rules.three_point_forward_rad(rad, turned + wall_rules.THREE_POINT_BACK_DEG - wall_rules.THREE_POINT_BACK_STOP_DEG)
+                forward_s *= more / rad
         else:
             state = self._skill(back_tok, back_s)
+            self.last_back_s = getattr(self, "_skill_ran_s", None)
         if state == "fell":
             return state
         return self._skill(fwd_tok, forward_s)
@@ -2028,6 +2053,8 @@ class SerialRobot:
         self._fell()
         self._imu_release()
         self._moved_at = self._clock()
+        if hasattr(self._lk, "last_motion_command"):
+            self._lk.last_motion_command = "kbalance"              # he ended in the balance pose: without this the link reads the punch's own `i1` stream as "a pose it does not know" and lies him down with the un-eased firmware `krest`
         if arm_up:
             self._claw = (0.0, CLAW_LIFT_DEG)                           # the arm is up and centred: the next claw move starts from there
         return "ok"
@@ -2323,13 +2350,22 @@ def _progress():
     return progress_watch.get()
 
 
+def _charge_back(robot, planner, charged_s: float) -> None:
+    """The gyro decides how long a 3-point turn backs up (up to THREE_POINT_BACK_MAX_S): what it backed beyond the `charged_s` already counted goes on the attempt's back-up budget."""
+    ran = getattr(robot, "last_back_s", None)
+    if isinstance(ran, (int, float)):
+        planner.back_s += max(0.0, ran - charged_s)
+
+
 def _run_hit(robot, planner, degrees: float, back_s: float | None = None) -> str:
     """Carry out the hit sequence (`ChasePlanner.hit_action`): back up `wall_rules.HIT_BACK_S`, then turn `degrees` (about 150, toward the open side). Returns the robot's state.
     With the 3-point turn on (every mode, owner 2026-12-17) it is the 3-point turn, as the exploration's hit: the turning back-up gives the first THREE_POINT_BACK_STOP_DEG, the forward turn the rest."""
     if wall_rules.three_point_on() and callable(getattr(robot, "three_point_turn", None)):
         side = 1 if degrees > 0 else -1
         fwd = max(abs(degrees) - wall_rules.THREE_POINT_BACK_STOP_DEG, 30.0) * side
-        return robot.three_point_turn(fwd, THREE_POINT_BACK_S, abs(fwd) / planner._turn_rate(side, False))
+        state = robot.three_point_turn(fwd, THREE_POINT_BACK_S, abs(fwd) / planner._turn_rate(side, False))
+        _charge_back(robot, planner, wall_rules.HIT_BACK_S if back_s is None else back_s)
+        return state
     state = robot.back(back_s if back_s is not None else wall_rules.HIT_BACK_S)
     if state not in ("fell", "board_silent"):
         side = 1 if degrees > 0 else -1
@@ -2633,6 +2669,7 @@ def _chase_loop(robot: Robot, camera: Camera, stop: Callable[[], bool], *, plann
                 announce("backing up")
             side = 1 if act.degrees > 0 else -1
             state = robot.three_point_turn(act.degrees, act.seconds, abs(act.degrees) / planner._turn_rate(side, False))
+            _charge_back(robot, planner, THREE_POINT_BACK_S)
         elif act.kind in ("back", "search_back"):
             if announce is not None:
                 announce("backing up")                    # he says it when he picks the back-up (user, 2026-11-01)

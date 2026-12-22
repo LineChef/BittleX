@@ -22,6 +22,7 @@ import os
 import threading
 import time
 import urllib.parse
+import weakref
 from collections import deque
 
 from .. import perf_log
@@ -220,8 +221,11 @@ class SwitchingRecognizer:
                     raise MacSpeechDown("cooldown")
                 s = _Session(self.speech, self.grammar, self._words, self.rate)
                 try:
-                    s.audio(b"".join(self._buf))
-                    out = s.final()
+                    ans = s.audio(b"".join(self._buf))
+                    # trailing silence can end the utterance on this very call: its result is then the only copy (the final is empty)
+                    out = ans.get("result") or "" if ans.get("accept") else ""
+                    if not (out and json.loads(out).get("text")):
+                        out = s.final()
                 finally:
                     s.close()
             else:
@@ -302,7 +306,8 @@ class RecognizerSource:
         self.speech = speech
         self._model = None
         self._lock = threading.Lock()
-        self._n_local = 0                               # Pi recognisers built for a switch and not yet returned
+        self._live: weakref.WeakSet = weakref.WeakSet()  # Pi recognisers built for a switch and still held by someone (a dropped one leaves by itself)
+        self._building = 0
         if self.speech is None:
             url = speech_url()
             if url:
@@ -325,15 +330,24 @@ class RecognizerSource:
         m = self.model()
         return KaldiRecognizer(m, self.rate, grammar) if grammar else KaldiRecognizer(m, self.rate)
 
+    @property
+    def _n_local(self) -> int:
+        return len(self._live) + self._building
+
     def _local_counted(self, grammar: str | None):
         with self._lock:
-            self._n_local += 1
-        return self._local(grammar)
+            self._building += 1
+        try:
+            rec = self._local(grammar)
+            self._live.add(rec)
+        finally:
+            with self._lock:
+                self._building -= 1
+        return rec
 
     def _returned(self) -> None:
         """One switching recogniser went back to the Mac; when none holds a Pi recogniser the model is let go (about 110 MB on the Pi)."""
         with self._lock:
-            self._n_local = max(0, self._n_local - 1)
             if self._n_local:
                 return
             self._model = None
@@ -344,6 +358,9 @@ class RecognizerSource:
         if self.speech is None:
             rec = self._local(grammar)
         else:
+            sp = self.speech                            # the Pi recognisers may all have been dropped, never returned: same quiet stretch, then let the model go
+            if self._model is not None and not self._n_local and sp.available() and time.monotonic() - sp.last_down >= sp.return_after_s:
+                self._returned()
             rec = SwitchingRecognizer(self.speech, self._local_counted, grammar, self.rate, final_only=final_only, on_return=self._returned)
         if words:
             try:

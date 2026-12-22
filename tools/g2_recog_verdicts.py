@@ -42,6 +42,7 @@ def add(rows: list, reviewed: str, path: str = LOG) -> int:
                 continue
             if (r.get("session"), r["picture"], r["object"]) in have:
                 continue
+            have.add((r.get("session"), r["picture"], r["object"]))
             f.write(json.dumps({**r, "reviewed": reviewed}) + "\n")
             n += 1
     return n

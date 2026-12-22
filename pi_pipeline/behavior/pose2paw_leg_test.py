@@ -100,7 +100,8 @@ def main(argv=None) -> None:
             out["verdict"] = "fell_on_stand"
         else:
             res = run_stream(points, args.leg, link.write_raw, allowed=lambda: "fell" if robot._fell() else None)
-            link.write_raw(pp.command_bytes(hi))                      # the leg back to its stand value
+            if not res["stopped"]:                                     # write_raw passes every guard: nothing after a fall
+                link.write_raw(pp.command_bytes(hi))                  # the leg back to its stand value
             out.update(res)
             out["verdict"] = "fell" if res["stopped"] else "streamed"
     finally:

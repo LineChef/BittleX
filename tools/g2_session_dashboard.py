@@ -3,7 +3,7 @@
 
     python3 tools/g2_session_dashboard.py [--pull=DIR] [--at="YYYY-MM-DD HH:MM"] [--out=DIR] [--json-only]
 
---pull    a folder made by `bash tools/pi_read.sh logs-pull DIR` (goal journal, memory log, battery_voltage.csv, perf_log.jsonl, falls/); missing files fall back to the synced copies under
+--pull    a folder made by `bash tools/pi_read.sh logs-pull DIR` (goal journal, memory log, battery_voltage.csv, perf_log.jsonl, motion_events.jsonl, falls/); missing files fall back to the synced copies under
           ~/Desktop/G2Memory (journal and memory log only). A section whose data is missing says so; it never shows a made-up zero.
 --at      show the session that contains this time (default: the newest one).
 --out     default ~/g2_reports/dashboard; writes index.html (data embedded, no network) and data.json.
@@ -118,7 +118,10 @@ def battery(path: str, a: float, b: float) -> dict:
     return {"series": [[round(t), p] for t, p in thin(pts)], "start": pts[0][1] if pts else None, "end": pts[-1][1] if pts else None}
 
 
-def falls(folder: str, a: float, b: float) -> dict:
+RECOVERY_S = 90                                 # a self-righting ends within this long after the fall call (two flips and their waits)
+
+
+def falls(folder: str, a: float, b: float, motion: str = "") -> dict:
     if not folder:
         return {"missing": True}
     out = []
@@ -148,6 +151,13 @@ def falls(folder: str, a: float, b: float) -> dict:
             out[-1] = {**row, "t": old["t"], "what": what if "peak" in what else old["what"], "recovered": rec if rec is not None else old["recovered"]}
             continue
         out.append(row)
+    # the self-righting's own result beats righted_s, which also counts a hand lifting him
+    events = [(ts(e.get("t")), e.get("result")) for e in jl(motion) if e.get("event") == "self_right" and e.get("source", "service") == "service" and e.get("result") in ("righted", "failed")]
+    for k, row in enumerate(out):
+        end = min(row["t"] + RECOVERY_S, out[k + 1]["t"] if k + 1 < len(out) else float("inf"))
+        mine = [res for t, res in events if row["t"] - 2 <= t < end]
+        if mine:
+            row["recovered"] = mine[-1] == "righted"
     return {"items": out}
 
 
@@ -162,6 +172,12 @@ def perf(path: str, a: float, b: float) -> dict:
         if not name or r.get("feature") == "tts_switch" and r.get("machine") != "pi":
             continue
         f = feats.setdefault(name, {"mac": 0, "pi": 0, "why": {}})
+        if name == "speech":
+            f.setdefault("switches", 0)
+            if r.get("feature") == "stt" and r.get("machine") == "pi":      # one row per switch to the Pi; the Mac's rows count audio blocks, so speech stays out of the share
+                f["switches"] += 1
+                f["why"][r.get("why") or "?"] = f["why"].get(r.get("why") or "?", 0) + 1
+                continue
         if r.get("feature") == "tts_switch":
             f["why"][r.get("why") or "?"] = f["why"].get(r.get("why") or "?", 0) + 1
             continue
@@ -169,8 +185,8 @@ def perf(path: str, a: float, b: float) -> dict:
             f[r["machine"]] += n
             if r["machine"] == "pi" and r.get("why"):
                 f["why"][r["why"]] = f["why"].get(r["why"], 0) + n
-    tot_mac = sum(f["mac"] for f in feats.values())
-    tot_pi = sum(f["pi"] for f in feats.values())
+    tot_mac = sum(f["mac"] for n, f in feats.items() if n != "speech")
+    tot_pi = sum(f["pi"] for n, f in feats.items() if n != "speech")
     return {"features": feats, "share": (tot_pi / (tot_mac + tot_pi)) if tot_mac + tot_pi else None, "n": len(rows)}
 
 
@@ -407,7 +423,7 @@ def build(pull: str, at: str | None, fresh: dict | None = None) -> dict:
     pa, pb = cl[i - 1] if i else (None, None)
     mem = memory(mem_rows, a, b)
     bat = battery(pick(pull, "battery_voltage.csv"), a, b)
-    fl = falls(pick(pull, "falls") if pull and os.path.isdir(os.path.join(pull, "falls")) else "", a, b)
+    fl = falls(pick(pull, "falls") if pull and os.path.isdir(os.path.join(pull, "falls")) else "", a, b, pick(pull, "motion_events.jsonl"))
     pf = perf(pick(pull, "perf_log.jsonl"), a, b)
     rec = recognition()
     gl = goals(journal, a, b)

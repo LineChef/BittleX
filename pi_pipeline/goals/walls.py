@@ -198,7 +198,7 @@ def wall_seen(jpeg: bytes, ball, cal, memory: dict | None = None):
     half = GROUPS // 2
     left = [c if c is not None else 1e9 for c in cm[:half]]
     right = [c if c is not None else 1e9 for c in cm[half + 1:]]
-    side = "left" if min(left) > min(right) else "right" if min(right) > min(left) else ("left" if sum(left) >= sum(right) else "right")
+    side = "left" if min(left) > min(right) else "right" if min(right) > min(left) else "left" if sum(left) > sum(right) else "right" if sum(right) > sum(left) else (est.turn or "left")      # even: the estimator's side (it alternates with the last turn)
     return WallSeen(nearest, side, state, state == "near" and prev_state in ("near", "blocked"), near_groups, sum(votes), par_confirmed, now)
 
 
