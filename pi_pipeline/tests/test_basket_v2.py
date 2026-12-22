@@ -36,7 +36,8 @@ class _Robot:
         return "ok"
 
 
-def test_the_step_tables_are_the_measured_ones():
+def test_the_step_tables_are_the_measured_ones(monkeypatch):
+    monkeypatch.setattr(bm, "BACK_SCALE", 1.0)
     assert bm.forward_seconds_v2(1.0) == 0.4 and bm.forward_seconds_v2(4.3) == 0.6 and bm.forward_seconds_v2(0.2) == 0.4
     assert 0.4 < bm.forward_seconds_v2(3.0) < 0.6 and bm.forward_seconds_v2(10.0) == 2.0
     assert bm.back_seconds_v2(3.8) == 0.6 and bm.back_seconds_v2(6.1) == 1.0 and bm.back_seconds_v2(2.7) == 0.3 and bm.back_seconds_v2(1.0) == 0.3   # 2026-12-10 plain back-up rows
@@ -51,7 +52,8 @@ def test_the_step_tables_are_the_measured_ones():
     assert r.calls == [("walk", 0.4), ("back", 1.0)]                 # no more 1.2 s floor on a forward step
 
 
-def test_a_small_turn_is_timed_and_a_big_one_is_not_changed():
+def test_a_small_turn_is_timed_and_a_big_one_is_not_changed(monkeypatch):
+    monkeypatch.setattr(bm, "NUDGE_SCALE", 1.0)
     r = _Robot()
     m = bm.BasketMover(r)
     m.nudge(8.0)
@@ -63,6 +65,13 @@ def test_a_small_turn_is_timed_and_a_big_one_is_not_changed():
     m.nudge(25.0)
     assert r.calls[-1][3] == 25.0                                     # a pivot-sized turn keeps its gyro stop, as before
     assert chase.PIVOT_MIN_DEG > 8.0
+
+
+def test_the_scales_from_the_logs_lengthen_a_back_up_and_shorten_a_turn_pulse():       # 2026-12-22, owner approved
+    assert bm.BACK_SCALE == 1.4 and abs(bm.back_seconds_v2(3.8) - 0.84) < 1e-9 and bm.back_seconds_v2(9.6) == bm.BACK_MAX_S_V2
+    r = _Robot()
+    bm.BasketMover(r).nudge(12.0)
+    assert bm.NUDGE_SCALE == 0.65 and abs(r.calls[-1][2] - 0.65 * 12.0 / bm.ARC_RATE_DEG_S) < 1e-9
 
 
 def _puck(d, b=0.0, x=None, clipped=False):

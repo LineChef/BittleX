@@ -277,6 +277,60 @@ def history(journal: list, goal: str, upto: float, n: int = 8) -> list:
     return out
 
 
+TREND_N = 20                                    # the newest attempts compared with the same number before them
+TREND_MIN = 10                                  # fewer than this on either side: no verdict
+TREND_CLEAR = {"success": 20.0, "seconds": 20.0, "falls": 10.0}      # a difference this big (points, percent, falls per 100) is called better or worse; half of it is only a lean, which chance alone can make
+
+
+def compare(new: list, old: list, measure: str) -> dict:
+    """One measure of the newest attempts against the ones before: success (percent, higher better), seconds (median, lower better, difference in percent), falls (per 100 attempts, lower better)."""
+    def value(rows):
+        if measure == "success":
+            return 100.0 * sum(bool(x["ok"]) for x in rows) / len(rows)
+        if measure == "falls":
+            return 100.0 * sum(x["fell"] for x in rows) / len(rows)
+        v = sorted(x["sec"] for x in rows)
+        return v[len(v) // 2] if len(v) % 2 else (v[len(v) // 2 - 1] + v[len(v) // 2]) / 2
+    if len(new) < TREND_MIN or len(old) < TREND_MIN:
+        return {"word": "not enough data", "good": None, "new": None, "old": None, "n": [len(old), len(new)]}
+    a, b = value(old), value(new)
+    diff = 100.0 * (b - a) / a if measure == "seconds" and a else b - a
+    better = diff > 0 if measure == "success" else diff < 0
+    big, clear = abs(diff), TREND_CLEAR[measure]
+    word = "about the same" if big < clear / 2 else ("better" if better else "worse") if big >= clear else ("leaning better" if better else "leaning worse")
+    return {"word": word, "good": None if big < clear / 2 else better, "new": round(b, 1), "old": round(a, 1), "n": [len(old), len(new)]}
+
+
+def trend(journal: list, goal: str, upto: float, n: int = TREND_N) -> dict:
+    """The goal over every hardware session it ran: per session and pooled over the last 5, and the newest attempts against the ones before. Success uses only the newest scoring rules
+    (older scores do not compare); time and falls use every attempt."""
+    rows = sorted((r for r in journal if r.get("kind") == "attempt" and r.get("goal") == goal and ts(r.get("time")) <= upto), key=lambda r: ts(r["time"]))
+    epoch = max([r.get("scoring_epoch") or 0 for r in rows], default=0)
+    items = []
+    for r in rows:
+        out, a = r.get("outcome") or {}, attempt_row(r)
+        scored = out.get("score") is not None and (r.get("scoring_epoch") or 0) == epoch
+        items.append({"t": ts(r["time"]), "scored": scored, "ok": bool(out.get("success")), "sec": r.get("seconds"), "fell": a["fell"]})
+
+    def med(v):
+        v = sorted(v)
+        return None if not v else round(v[len(v) // 2] if len(v) % 2 else (v[len(v) // 2 - 1] + v[len(v) // 2]) / 2, 1)
+    groups = [[x for x in items if a <= x["t"] <= b] for a, b in clusters([x["t"] for x in items])] if items else []
+    sessions = []
+    for i, mine in enumerate(groups):
+        pool = [x for g in groups[max(0, i - 4):i + 1] for x in g]
+        row = {"t": round(mine[0]["t"]), "attempts": len(mine)}
+        for key, part in (("", mine), ("_5", pool)):
+            sc = [x for x in part if x["scored"]]
+            row["success" + key] = round(100.0 * sum(x["ok"] for x in sc) / len(sc), 1) if sc else None
+            row["seconds" + key] = med([x["sec"] for x in part if x["sec"]])
+            row["falls" + key] = round(100.0 * sum(x["fell"] for x in part) / len(part), 1)
+        row["scored"] = sum(x["scored"] for x in mine)
+        sessions.append(row)
+    pools = {"success": [x for x in items if x["scored"]], "seconds": [x for x in items if x["sec"]], "falls": items}
+    return {"sessions": sessions, "verdict": {m: compare(v[-n:], v[-2 * n:-n], m) for m, v in pools.items()}}
+
+
 def attempt_row(r: dict) -> dict:
     """One goal attempt for the dashboard: when, how long, what happened in words, pack, where it ended, falls, and the goal's own details (ball: back-ups by cause; basket: funnel stages and the throw)."""
     out = r.get("outcome") or {}
@@ -323,7 +377,7 @@ def goals(journal: list, a: float, b: float) -> list:
             continue
         g = by.setdefault(r.get("goal", "?"), [])
         g.append(attempt_row(r))
-    out = [{"goal": k, "attempts": v, **({"history": history(journal, k, b + 600)} if k in ("ball_punt", "basket", "walls", "discover_objects") else {})} for k, v in by.items()]
+    out = [{"goal": k, "attempts": v, **({"history": history(journal, k, b + 600), "trend": trend(journal, k, b + 600)} if k in ("ball_punt", "basket", "walls", "discover_objects") else {})} for k, v in by.items()]
     ended = {r.get("session"): r for r in journal if r.get("kind") == "session_end"}
     for st in [r for r in journal if r.get("kind") == "session_start" and a - 600 <= ts(r.get("time")) <= b + 600]:
         end = ended.get(st.get("session"))

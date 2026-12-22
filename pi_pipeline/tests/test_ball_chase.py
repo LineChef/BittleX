@@ -774,7 +774,17 @@ def test_the_chase_logs_stop_growing_at_the_size_cap(tmp_path, monkeypatch):
     assert 0 < f.stat().st_size < 1500
 
 
-def test_the_180_search_turns_half_way_round_in_one_move(monkeypatch):
+def test_the_180_search_pivots_in_place_and_looks_again(monkeypatch):
+    monkeypatch.setattr(bc, "SEARCH_ORDER", "claw_turn_180")
+    p = bc.ChasePlanner()
+    p.claw_ok, p.seen_ball, p.search_side = True, False, 1
+    p._search_move()
+    a = p._search_move()
+    assert a.kind == "search_turn" and a.pivot and a.degrees == bc.PIVOT_DEG_PER_CYCLE * bc.PIVOT_MAX_CYCLES
+
+
+def test_the_180_search_turns_half_way_round_in_one_move_with_the_pivot_search_off(monkeypatch):
+    monkeypatch.setattr(bc, "SEARCH_PIVOT", False)
     monkeypatch.setattr(bc, "SEARCH_ORDER", "claw_turn_180")
     p = bc.ChasePlanner()
     p.claw_ok, p.seen_ball, p.search_side = True, False, 1
@@ -1556,6 +1566,7 @@ def test_a_sag_recovery_never_sends_a_stand_up_to_a_body_that_has_fallen(monkeyp
         def _tilt(self, s): return (0.0, 178.0)
         def _stand_up_from(self, pose): sent.append("STAND"); return "ok"
         _already_fell = bc.SerialRobot._already_fell
+        rest_after_watch = bc.SerialRobot.rest_after_watch
     monkeypatch.setattr(bc, "wait_for_pose", lambda *a, **k: "rest")
     r = R()
     assert bc.SerialRobot.rest_then_stand(r) == "fell" and "STAND" not in sent and r.posture == "rest"
@@ -1735,3 +1746,11 @@ def test_every_move_records_the_board_yaw_before_and_after_it(caplog):
     r2, _ = _gyro_robot(28.0, imu=False)
     r2.turn(30.0, 1.0, stop_deg=5.0)
     assert r2.last_heading is None                                                                   # no yaw frames: nothing is invented
+
+
+def test_a_wall_turn_forgets_how_close_the_ball_was_so_the_next_empty_picture_is_not_punched_at():      # 2026-12-22, attempt 277
+    p = bc.ChasePlanner()
+    p.decide(reading(6, 2))
+    assert p.decide(reading(14, -24), bc.WallSeen(6.0, "left", "near", True, 3, 2)).kind in ("wall_turn", "three_point")
+    assert p.last_dist is None
+    assert p.decide(None).kind != "punt"

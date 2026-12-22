@@ -70,10 +70,14 @@ def forward_seconds_v2(inches: float) -> float:
     return _interp([(d, t) for t, d in FWD_POINTS], inches)
 
 
+BACK_SCALE = float(os.environ.get("G2_BASKET_BACK_SCALE", "1.4"))          # (owner approved 2026-12-22) his logged back-ups moved about half of what was asked: the table's seconds times this; 1 reverts
+NUDGE_SCALE = float(os.environ.get("G2_BASKET_NUDGE_SCALE", "0.65"))        # (owner approved 2026-12-22) a short turn pulse swings more than the long arcs the rate was measured on (the target changed side after 115 of 140 nudges); 1 reverts
+
+
 def back_seconds_v2(inches: float) -> float:
     """Commanded seconds for a back-up of about `inches` by the measured table (never under its first row, 0.3 s, never over its last, BACK_MAX_S_V2 = 2.0 s: an ask past 9.6 inches gets 2.0 s)."""
     inches = min(max(inches, 0.0), BACK_MAX_IN)
-    return min(BACK_MAX_S_V2, _interp([(d, t) for t, d in BACK_POINTS_V2], inches))
+    return min(BACK_MAX_S_V2, BACK_SCALE * _interp([(d, t) for t, d in BACK_POINTS_V2], inches))
 
 
 def back_seconds(inches: float) -> float:
@@ -169,10 +173,10 @@ class BasketMover:
 
     def nudge(self, degrees: float) -> str:
         if moves_version() == "v2" and 0 < abs(degrees) < chase.PIVOT_MIN_DEG:
-            return self.arc(degrees, min_s=NUDGE_MIN_S)                      # timed: a gyro-stopped right pulse never stops (the gyro reads about 0.15 of a real right turn)
+            return self.arc(degrees, min_s=NUDGE_MIN_S, scale=NUDGE_SCALE)   # timed: a gyro-stopped right pulse never stops (the gyro reads about 0.15 of a real right turn)
         return self._turn(degrees, pulse=abs(degrees) < chase.PIVOT_MIN_DEG)
 
-    def arc(self, degrees: float, min_s: float = 0.0) -> str:
+    def arc(self, degrees: float, min_s: float = 0.0, scale: float = 1.0) -> str:
         """A wide turn: the firmware's walking arc (`kwkL` / `kwkR`), TIMED, not gyro-stopped (the circling search, owner 2026-11-24). Measured the same day with a ruler (g2turncal, two 90 degree arcs a run): the arc turns about ARC_RATE_DEG_S degrees a second on a radius near 15 inches and about 2.5 inches a second,
         the same to the right and to the left, while the gyro counted 0.13 to 0.16 of a real right turn and 1.8 times a real left turn, so a gyro stop never fired on the right and cut the left short. The arc runs `degrees / ARC_RATE_DEG_S` seconds (the whole-cycle stop may add a little), with the firmware walking-turn skills forced
         (never the pivot). `last_arc_deg` is what was ASKED (the lap is counted from it), `last_arc_s` the commanded seconds, `last_arc_gyro_deg` what the gyro said (logged, not used)."""
@@ -182,7 +186,7 @@ class BasketMover:
         self._begin_heading()
         self.robot.lineup_ball_in = None
         signed = want if degrees > 0 else -want
-        secs = max(want / ARC_RATE_DEG_S, min_s)
+        secs = max(scale * want / ARC_RATE_DEG_S, min_s)
         saved = getattr(self.robot, "turn_tokens", None)
         if saved is not None:
             self.robot.turn_tokens = tuple(opencat.ARCS)                  # (right, left): the firmware arcs, whatever G2_TURN_GAIT says

@@ -47,3 +47,15 @@ def test_two_records_of_one_fall_count_once(tmp_path):
         (tmp_path / f"{stamp}.json").write_text(json.dumps({"summary": {"first_over_20_s": 1.0, **summary}}))
     items = dash.falls(str(tmp_path), dash.ts("2026-01-02 09:00:00"), dash.ts("2026-01-02 11:00:00"))["items"]
     assert [i["what"] for i in items] == ["tipped while running (peak 149\u00b0)", "tipped while running"]
+
+
+def test_the_long_term_trend_compares_the_newest_attempts_with_the_ones_before():
+    def a(day, i, ok, sec, code="made"):
+        return {"kind": "attempt", "goal": "basket", "time": f"2026-01-{day:02d} 09:{i:02d}:00", "scoring_epoch": 1, "seconds": sec, "outcome": {"score": 1.0, "success": ok, "code": code}}
+    rows = [a(1, i, i < 2, 100.0) for i in range(10)] + [a(2, i, i < 8, 60.0, "fell" if i == 9 else "made") for i in range(10)]
+    t = dash.trend(rows, "basket", dash.ts("2026-01-03 00:00:00"), n=10)
+    v = t["verdict"]
+    assert v["success"]["word"] == "better" and (v["success"]["old"], v["success"]["new"]) == (20.0, 80.0)
+    assert v["seconds"]["word"] == "better" and v["falls"]["word"] == "worse" and v["falls"]["good"] is False
+    assert [(s["attempts"], s["success"], s["success_5"]) for s in t["sessions"]] == [(10, 20.0, 20.0), (10, 80.0, 50.0)]
+    assert dash.trend(rows[:12], "basket", dash.ts("2026-01-03 00:00:00"), n=10)["verdict"]["success"]["word"] == "not enough data"

@@ -27,6 +27,7 @@ log = logging.getLogger("g2.punt_watch")
 class WatchConfig(StopLostConfig):
     """The ball's follow: the shared stop-or-lost rule's numbers (behavior/active_look.py) plus the ball's own."""
     lost_turn_deg: float = 40.0        # the turn the caller makes toward the last-seen side (the goal now turns by the last bearing)
+    seconds: float = 10.0              # the ball's follow is capped here (owner approved 2026-12-22: was the shared 20 s; the median wait after a punt was 42 s)
     jump_deg: float = 30.0             # a sighting this far from where the tracking filter expects the ball, soon after the last one, must be seen twice before the claw follows it
     lead_s: float = 0.9                # the claw aims this far ahead of the rolling ball (its bearing speed times this); 0 = off. (owner-approved 2026-11-17, set 2026-11-18: the follow calibration measured 0.8 to 1.0 s from a claw command to the picture it shows; it was 0.5)
     coast_s: float = 1.5               # with no sighting in a picture, the claw keeps following the filter's prediction for this long after the last sighting; 0 = off. (it was 1.0: with a 0.8 to 1.0 s delay a picture or two with no ball is normal)
@@ -89,7 +90,7 @@ def watch_after_punt(robot, camera, make_grabber, find_fn, find_still, wcfg: Wat
     `judge_success(after)` -> True when the punt counts as a hit by the goal's own rule (`after` is {"distance_in", "bearing_deg"} of the ball, or None when it is out of sight): "Got it." is said as soon as
     two stream sightings in a row say so, or when the ball is lost, or at the end, always before "I lost the ball"; `camera` takes the still (`look()`); `find_still(camera) -> BallReading | None` finds the
     ball in a still (the chase's own find and confirm). `on_ready()` is called once the follow starts (the dry run says "roll the ball now"). Never raises. On return the claw is back at the centre and
-    he is standing again when the follow ran to its end; a fall, a sag or the stop file ends it at once and the caller owns what comes after."""
+    he is lying in rest when the follow ran to its end; a fall, a sag or the stop file ends it at once and the caller owns what comes after."""
     wcfg = wcfg or WatchConfig()
     lcfg = lcfg or lf.LiveConfig(seconds=wcfg.seconds, lead_s=wcfg.lead_s, jump_deg=wcfg.jump_deg, coast_s=wcfg.coast_s)
     res = WatchResult()
@@ -126,7 +127,8 @@ def watch_after_punt(robot, camera, make_grabber, find_fn, find_still, wcfg: Wat
         res.ended = "stopped" if al.ended == "stopped" else ("lost" if lost_by_stream else "timeout")
         say(("watch: the stream lost the ball: one last picture before giving up" if lost_by_stream else f"watch: the ball {'has stopped' if res.ended == 'stopped' else 'is still rolling at the limit'}: taking a picture"))
         ball = find_still(camera)                                      # always: the claw is where the ball was last seen, and a ball that stopped in front of it may only have been missed by the stream
-        for i in range(STILL_RETRIES):                                 # (owner, 2026-11-17) a far ball is missed by one picture: look again, claw where it was last seen, before giving up
+        log.info("watch phase: followed for %.1f s (%s)", clock() - t0, al.ended)
+        for i in range(0 if lost_by_stream else STILL_RETRIES):          # a ball the stream lost is not looked for again and again (owner approved 2026-12-22); one the stream held to the end is                                 # (owner, 2026-11-17) a far ball is missed by one picture: look again, claw where it was last seen, before giving up
             if ball is not None or stopped():
                 break
             say(f"watch: no ball in the picture: looking again ({i + 1} of {STILL_RETRIES})")
@@ -155,14 +157,16 @@ def watch_after_punt(robot, camera, make_grabber, find_fn, find_still, wcfg: Wat
                 if announce is not None:
                     announce("Got it.")
         res.got_it = state["got_it"]
-        # Either way (owner, 2026-11-15): claw centred, down into the rest position, the eased stand-up, and only then "target acquired" or the turn toward the last side
-        settle = getattr(robot, "rest_then_stand", None)
+        log.info("watch phase: the still pictures done at %.1f s", clock() - t0)
+        # Either way: claw centred, down into the rest position, and he STAYS lying (owner approved 2026-12-22); the next move stands him up. Only then "target acquired" or "I lost the ball"
+        settle = getattr(robot, "rest_after_watch", None)
         if callable(settle):
             if settle() == "fell":
                 res.ended, res.found, res.reading = "fell", False, None
                 return res
         else:
             robot.claw_pose(0.0, 0.0)
+        log.info("watch phase: lying down done at %.1f s", clock() - t0)
         if res.found:
             say(f"watch: target acquired ({res.source}): {res.reading.distance_in:.0f} in, {res.reading.bearing_deg:+.0f} deg from straight ahead")
             if announce is not None:

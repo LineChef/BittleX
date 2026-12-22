@@ -96,3 +96,20 @@ def test_a_motion_command_that_cannot_be_sent_plays_the_wrong_answer_signal_but_
 def test_the_survey_stand_settle_is_2_seconds():
     from pi_pipeline.behavior.survey import SurveyConfig
     assert SurveyConfig().stand_settle_s == 2.0          # shortened from 3.3 on 2026-10-10: the picture also waits for the IMU to show he has stopped swaying (a 15 s stop was too long)
+
+
+def test_a_black_picture_is_not_kept(tmp_path, monkeypatch):      # 2026-12-22: the first pictures after a camera restart are black
+    import io
+
+    from PIL import Image
+
+    from pi_pipeline.vision.exploration_pictures import ExplorationPictureSaver
+    from pi_pipeline.vision.snapshot import Snapshot
+    buf = io.BytesIO()
+    Image.new("RGB", (240, 240), (0, 0, 0)).save(buf, "JPEG")
+
+    class Src:
+        def snapshot(self, **kw):
+            return Snapshot(jpeg=buf.getvalue(), width=240, height=240, detections=[])
+    saver = ExplorationPictureSaver(Src(), str(tmp_path), prep_every_s=0.0)
+    assert saver("look_left") is None and not list(tmp_path.rglob("*.jpg"))

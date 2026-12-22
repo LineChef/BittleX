@@ -44,6 +44,9 @@ def _read_command() -> str:
         return ""
 
 
+CLAW_LOOK_END_WAIT_S = 30.0          # the end of a session waits this long for a running claw look to finish
+
+
 def apply_roam_limits(driver, roam_s: float) -> None:
     """Make the session's `--roam-s` the only limit on a roam bout. The behavior layer has two caps of its own that would end a bout early and drop G2 into the attentive idle
     (a periodic look-around, then sit and rest, which looks like being stuck): the explorer's leg budget (8 legs) and the mode controller's 90 s cap on one armed bout.
@@ -382,6 +385,7 @@ def _run_session(args, shared: SharedParts | None = None) -> str:
             from .gait.policy_walker import PolicyWalker
             policy_walker = PolicyWalker(consumer(), on_battery=on_battery, on_fall=on_fall, hold_between_legs=True)    # no rest between legs: hold a balanced stand, rest at the end of the session
         saver = None
+        look_stop = threading.Event()                  # set at the end of the session: a running claw look ends after its current move
         places = None
         from .reflection.recap import SessionTally
         tally = SessionTally()                              # counts the session for its recap (reflection level 1): turns away from walls, hits, survey stops, falls
@@ -417,7 +421,7 @@ def _run_session(args, shared: SharedParts | None = None) -> str:
         if saver is not None:
             from .behavior import claw_survey
             look_link = consumer()                                                                   # the look reads the IMU through its own stream: a direct poll on the link would take frames from the guards
-            rt.bindings.claw_look = lambda kind: claw_survey.run_claw_look(look_link, saver, kind, miss_skips=True)          # a look is the claw look when the arm is fitted (behavior/claw_survey.py)
+            rt.bindings.claw_look = lambda kind: claw_survey.run_claw_look(look_link, saver, kind, miss_skips=True, stopped=look_stop.is_set)          # a look is the claw look when the arm is fitted (behavior/claw_survey.py)
         rt.driver.stood_ago = getattr(link, "seconds_since_stand_up", None)                         # survey stops wait 20 s after any stand-up (owner, 2026-12-19)
         rt.driver._choreo.hold = rt.bindings.claw_running           # the stand-up after a claw look waits for the look to finish (a slow camera made it overrun)
         hub = getattr(getattr(rt, "_sensors", None), "__self__", None)
@@ -717,6 +721,9 @@ def _run_session(args, shared: SharedParts | None = None) -> str:
                 rt.post(disarm_explore=True)
                 rt.stop()                                                      # the behaviour loop ends FIRST: a survey stop still playing (sit, bow, stretch) kept sending skills after the rest command and he ended in the bow (2026-11-10)
                 t.join(timeout=4.0)
+                look_stop.set()                                                # a claw look still running ends after its current move, and finishes BEFORE the settle and the rest (it stood him up again after the clean-up, 2026-12-22)
+                if not rt.bindings.wait_claw_look(CLAW_LOOK_END_WAIT_S):
+                    log.warning("the claw look was still running after %.0f s", CLAW_LOOK_END_WAIT_S)
                 time.sleep(1.0)
                 if policy_walker is not None:
                     policy_walker.stop(rest=False)                            # stop walking first, then settle into a balanced stand, and only then lie down:

@@ -36,7 +36,7 @@ Constraints
 - Never wait inside `send`: The link is shared, and a wait starves the walk loop of IMU frames.
 - Refused commands: Calibration, factory pose, the disabled tricks (`khi`, `kscrh`, `kgdb`, `kfiv`, `kjpF`), the scripted self-right moves and the voice-module tokens `Xa` and `XAd` (they silently break its voice commands) are not sent.
 - Nothing behind a behavior skill: Never write a byte to the board while a behavior skill plays, from the link or from a tool that opens the port itself; reading is safe. A `gb` written right behind a skill, an IMU print toggle or a joint read cuts the skill off at or before its first frame.
-- Beeps: A buzzer beep is deferred to a thread while speech plays, so it never blocks the link.
+- Beeps: A buzzer beep is deferred to a thread while speech plays, so it never blocks the link. While a walk or turn gait runs no beep is written (it stops the gait): the speaker plays the same notes instead, in every mode.
 - One reader of the port: A second process opening the port while the voice service holds it garbles reads, so exploration and goal sessions run inside the service or stop it first.
 
 Failure handling

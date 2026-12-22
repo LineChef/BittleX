@@ -308,6 +308,11 @@ class SerialLink:
                 self.pose_balance_epoch += 1      # the stand guard turns it off again once he has been still
             if command[:1] == "b" and len(command) > 1 and command[1] in "-0123456789":      # a BiBoard buzzer beep
                 from ..voice import audio_gate
+                last = (self.last_motion_command or "").strip()
+                if last not in transitions.STOP_SKILLS and transitions.kind(last) == "gait":     # a beep written during a firmware gait stops the walk (2026-12-22 roam): the speaker plays the notes
+                    from ..voice import prompt_tones
+                    prompt_tones.play_notes(command)
+                    return ""
                 if not _deferred and audio_gate.is_busy():          # speech or another beep is sounding: send this beep a moment later from its own thread. NEVER wait here: the link is shared and a wait starved the walk loop of IMU frames (2026-10-10)
                     threading.Thread(target=self._send_deferred_beep, args=(command, settle), name="beep-wait", daemon=True).start()
                     return ""

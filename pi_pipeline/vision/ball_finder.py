@@ -166,9 +166,17 @@ def diagnose(jpeg: bytes) -> dict | None:
     return best
 
 
+SPECK_MAX_AREA = 600          # px: a normal-pass blob under this is checked against the close-pale pass (2026-12-22: a 464 px speck read a ball 2-3 in away as 13.6 in, others as 39 to 49 in)
+SPECK_RATIO = 10              # ... which wins only when it is this many times bigger (4 of 8,206 saved pictures change, all that failure)
+
+
 def find_ball_array(rgb: np.ndarray) -> BallReading | None:
     """The normal pass, then (nothing found) the close-up pass for a big, dim ball right in front of the camera, then the dim pass for a round green blob on the floor."""
     found = _find(rgb, DOM_MIN, G_MIN, MIN_AREA)
+    if found is not None and found.area < SPECK_MAX_AREA:          # a small blob may be a highlight speck on a big, dim ball at the camera
+        low = _find(rgb, CLOSE_DOM_MIN, CLOSE_G_MIN, CLOSE_PALE_MIN_AREA)
+        if low is not None and low.y >= CLOSE_PALE_MIN_Y and low.area >= SPECK_RATIO * found.area:
+            found = dataclasses.replace(low, via="close")
     if found is None:
         found = _find(rgb, CLOSE_DOM_MIN, CLOSE_G_MIN, CLOSE_MIN_AREA)
         if found is not None:

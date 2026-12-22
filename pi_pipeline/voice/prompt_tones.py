@@ -172,6 +172,24 @@ def play_hit(rate: int = 48000, wait: bool = False) -> None:
     _play(render_hit, rate, wait)
 
 
+def render_notes(command: str, rate: int = 48000) -> np.ndarray | None:
+    """A BiBoard buzzer command (`b<note> <divisor> ...`, C3 = 14, a note lasts 1/divisor s) as speaker sound; None when it names no note."""
+    try:
+        nums = [int(x) for x in command[1:].split()]
+    except ValueError:
+        return None
+    parts = [_note(130.81 * 2 ** ((n - 14) / 12), 1.0 / d, rate, decay=8.0) for n, d in zip(nums[::2], nums[1::2]) if d > 0]
+    return _finish(parts) if parts else None
+
+
+def play_notes(command: str, rate: int = 48000, wait: bool = False) -> None:
+    """Play buzzer notes on the speaker: what a chirp uses while G2 walks (the serial link refuses the beep then)."""
+    def chirp(r: int):
+        return render_notes(command, r)
+    if render_notes(command, rate) is not None:
+        _play(chirp, rate, wait)
+
+
 def render_turn_away(rate: int = 48000) -> np.ndarray:
     """A two-note fall (about 0.35 s) when G2 turns away from a wall: so you can tell why he is turning (user, 2026-10-10)."""
     gap = np.zeros(int(rate * 0.03))

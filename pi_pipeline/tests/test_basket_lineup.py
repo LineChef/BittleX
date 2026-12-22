@@ -349,8 +349,9 @@ class _R:
         self.claw_in, self.bearing_deg, self.width_px = claw_in, bearing_deg, width_px
 
 
-def test_after_a_back_up_that_loses_the_tub_he_steps_forward_for_a_closer_look_before_searching():
+def test_after_a_back_up_that_loses_the_tub_he_steps_forward_for_a_closer_look_before_searching(monkeypatch):
     """Owner, 2026-12-01: he saw the tub, backed up, no longer saw it, and started to search at once; first a step toward it, and only a second miss starts the search."""
+    monkeypatch.setattr(bl, "RELOOK_MAX", 2)        # the looks in place are off by default since 2026-12-22
     st = bl.LineupState()
     back = bl.next_action(_R(9.0), st)                                       # too close: backs up
     assert back.kind == "back" and st.backed
@@ -363,7 +364,8 @@ def test_after_a_back_up_that_loses_the_tub_he_steps_forward_for_a_closer_look_b
     assert bl.next_action(None, st).kind in ("scan", "arc")
 
 
-def test_the_closer_look_is_taken_once_for_each_loss_and_at_most_twice_a_line_up():
+def test_the_closer_look_is_taken_once_for_each_loss_and_at_most_twice_a_line_up(monkeypatch):
+    monkeypatch.setattr(bl, "RELOOK_MAX", 2)        # the looks in place are off by default since 2026-12-22
     st = bl.LineupState()
     kinds = []
     for _ in range(3):
@@ -459,8 +461,9 @@ def test_a_far_first_sighting_needs_a_second_picture_that_agrees():
     assert out["first_sights"] == [], out["first_sights"]                                          # a near reading is acted on at once
 
 
-def test_a_tub_that_was_dead_ahead_and_reads_as_not_in_view_after_a_back_up_is_looked_for_in_place_before_he_turns_away():
+def test_a_tub_that_was_dead_ahead_and_reads_as_not_in_view_after_a_back_up_is_looked_for_in_place_before_he_turns_away(monkeypatch):
     """2026-12-04: the tub was centred and in plain view, the finder missed it in one picture after each of three back-ups, and he spun 160 degrees away on three blind scans."""
+    monkeypatch.setattr(bl, "RELOOK_MAX", 2)        # the looks in place are off by default since 2026-12-22
     st = bl.LineupState()
     st.recoveries = bl.RECOVER_MAX                                            # the closer looks are used up
     back = bl.next_action(_R(9.0), st)

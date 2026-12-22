@@ -27,6 +27,19 @@ def slug(text: str) -> str:
     return _SLUG.sub("_", (text or "").lower().replace(" ", "-")).strip("_") or "x"
 
 
+def _black(jpeg: bytes) -> bool:
+    """The picture shows nothing (vision/wall_distance.no_view, the rule the wall looks use). False when it cannot be judged."""
+    try:
+        import io
+
+        from PIL import Image
+
+        from .wall_distance import no_view
+        return no_view(Image.open(io.BytesIO(jpeg)))
+    except Exception:  # noqa: BLE001
+        return False
+
+
 def _decodes(jpeg: bytes) -> bool:
     """True if the JPEG decodes completely (a picture cut off by the camera's small buffer fails here). Without Pillow nothing is checked."""
     try:
@@ -159,8 +172,8 @@ class ExplorationPictureSaver:
                 still = self._wait_still(2.0) if (quick or fast) else self._wait_still()                                                       # the body must have stopped swaying before the shutter (camera shake)
             except Exception:  # noqa: BLE001
                 log.debug("wait for stillness failed", exc_info=True)
-        snap = self._take(prep)
-        if snap is None and self._budget_left() > 3.5:                  # one short second try, inside the budget
+        snap = self._take(prep, timeout_s=self.EXTRA_TIMEOUT_S if fast else None)       # a quick look is not worth a long wait or a second try: a silent camera held him up
+        if snap is None and not fast and self._budget_left() > 3.5:                  # one short second try, inside the budget
             self._camera_slow()
             snap = self._take(False, timeout_s=3.0)
         if prep and snap is not None:
@@ -184,6 +197,9 @@ class ExplorationPictureSaver:
         if not _decodes(snap.jpeg):
             self.truncated = getattr(self, "truncated", 0) + 1
             log.warning("picture not kept: the JPEG is cut off or damaged (%s)", kind)         # 6 of 89 pictures from 10-07..10-09 were cut off
+            return None
+        if _black(snap.jpeg):
+            log.warning("picture not kept: it is black, the camera sees nothing yet (%s)", kind)      # the first pictures after a camera restart (2026-12-22)
             return None
         now = self._clock()
         folder = self.folder_for(kind, now)

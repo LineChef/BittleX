@@ -1064,12 +1064,14 @@ def held_verdict(env) -> tuple[str, str, dict]:
     1. Two jaw pictures (the one just taken and one more): both show a puck in the jaw (`jaw_holds_puck`: the finder's reading or the jaw box full of puck colour, whichever sees it), held (source "jaw_votes"), unless either rests only on the wide rule (a wide reading with no puck colour): then the back-up of step 2 decides (owner approved 2026-12-01).
     2. They disagree, or neither shows one: a short back-up, then the jaw picture again. A puck still in the jaw after the body moved went with him: held ("moved_with_him"). Otherwise a puck on the floor near him is "not_held" ("floor"), a puck cut off by the picture's edge beside the claw is "not_held" ("side"), and nothing anywhere is "unsure" ("silent"; it used to be called held, which passed two misses on 2026-11-27: the caller still goes on as if held, and the ledger says unsure).
     An env without `look` (a mock) gets the one picture."""
+    _keep_hold_tub(env, None)
     r0, f0, h0, soft0 = _jaw_now(env)
+    b1 = None
     detail: dict = {"jaw": [_jaw_row(r0, f0)]}
     votes, soft = [h0], [soft0]
     if hasattr(env, "look"):
         try:
-            env.look()
+            b1, _p1 = env.look()
         except Fell:
             return "fell", "jaw_votes", detail
         r1, f1, h1, soft1 = _jaw_now(env)
@@ -1077,6 +1079,7 @@ def held_verdict(env) -> tuple[str, str, dict]:
         votes.append(h1)
         soft.append(soft1)
     if all(votes) and not (hasattr(env, "look") and any(soft)):
+        _keep_hold_tub(env, b1)
         return "held", "jaw_votes", detail
     if env.mover.back(HELD_CHECK_BACK_IN) == "fell":
         return "fell", "back", detail
@@ -1086,6 +1089,7 @@ def held_verdict(env) -> tuple[str, str, dict]:
         return "fell", "back", detail
     ra, fa, ha, _sa = _jaw_now(env)
     detail["jaw_after_back"] = _jaw_row(ra, fa)
+    _keep_hold_tub(env, _b)                             # used only when the verdict goes on as held (the line-up reads and drops it)
     if ha:
         return "held", "moved_with_him", detail
     if puck is not None and float(puck.claw_in) <= GONE_WITHIN_IN:
@@ -1093,6 +1097,25 @@ def held_verdict(env) -> tuple[str, str, dict]:
     if hasattr(env, "side_puck") and env.side_puck() is not None:
         return "not_held", "side", detail
     return "unsure", "silent", detail
+
+
+HOLD_TUB_MAX_S = 8.0                  # the hold check's tub reading stands for the line-up's first picture this long (no move lies between them)
+
+
+def _keep_hold_tub(env, basket) -> None:
+    try:
+        env.hold_tub = None if basket is None else (basket, time.monotonic())
+    except AttributeError:                            # a bare mock env
+        pass
+
+
+def take_hold_tub(env):
+    """The tub as the hold check's last picture read it, once, when it is still fresh; else None (the line-up takes its own picture)."""
+    got = getattr(env, "hold_tub", None)
+    if got is None:
+        return None
+    env.hold_tub = None
+    return got[0] if time.monotonic() - got[1] <= HOLD_TUB_MAX_S else None
 
 
 def held_check(env) -> str:
@@ -1168,6 +1191,7 @@ def retrieve(env, say=print, on_step=None, first=None, announce=None, tub=None, 
     a round's first pick-up passes `SEARCH_AFTER_PICK` (owner, 2026-12-11). Empty (the default): every pick-up is tried again up to PICK_TRIES as before.
     `circle_on_lost` (owner, 2026-12-13): a puck that is not in view after the back-up and re-look ends it with the outcome LOST_PUCK (no pivot scan in place, no look beside the tub) for the caller to walk to the tub and circle it (`look_and_fetch`); False only for the pick-up drill, which has no tub.
     `unsure_stop`: a hold check that comes back "unsure" ends it at once with the outcome UNSURE_HELD instead of going on as held, for `look_and_fetch` to open the claw, back off with the arm raised and look again (owner, 2026-12-11; `unsure_drop_on`)."""
+    _keep_hold_tub(env, None)
     st = RState()
     lost = False                                   # he was scanning for the puck: when it comes back into view he says so
     tub = None if tub is None else (float(tub[0]), float(tub[1]))     # the tub as last seen (inches, bearing), carried through his turns and walks (`bl.carry`): the line-up after the pick turns toward it (owner approved 2026-12-08)
@@ -1952,7 +1976,7 @@ def lineup_phase(env, rec: dict, say=print, persist=lambda state="running": None
         try:
             hint_d = getattr(env, "tub_distance_hint", None)                        # read before take_tub_hint clears it
             sign, hint = take_tub_hint(env)
-            lu = bl.lineup(watch_for_drop(env) if drops < MAX_DROPS else env.quick_basket, env.mover, say=say, announce=announce, attempt_cap=cap, search_sign=sign, hint_b=hint, hint_d=hint_d)
+            lu = bl.lineup(watch_for_drop(env) if drops < MAX_DROPS else env.quick_basket, env.mover, first=take_hold_tub(env), say=say, announce=announce, attempt_cap=cap, search_sign=sign, hint_b=hint, hint_d=hint_d)
             break
         except PuckDropped as e:
             drops += 1

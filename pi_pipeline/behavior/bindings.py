@@ -67,6 +67,13 @@ class DriverBindings:
         th = self._claw_thread
         return bool(th is not None and th.is_alive())
 
+    def wait_claw_look(self, timeout_s: float) -> bool:
+        """Wait for a claw look that is still running (the end of a session: nothing may stand or lie him down while the look still moves him). True when none is left."""
+        th = self._claw_thread
+        if th is not None and th.is_alive():
+            th.join(timeout=timeout_s)
+        return not self.claw_running()
+
     def dispatch(self, tick_or_effects) -> list[str]:
         effects = (tick_or_effects.effects if isinstance(tick_or_effects, DriverTick)
                    else list(tick_or_effects))

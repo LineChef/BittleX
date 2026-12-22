@@ -281,8 +281,8 @@ class SettleRobot(WatchRobot):
         self.events.append(("claw", round(pan, 1), lift))
         return r
 
-    def rest_then_stand(self):
-        self.events.append("rest_then_stand")
+    def rest_after_watch(self):
+        self.events.append("rest_after_watch")
         return "fell" if self.fall else "ok"
 
 
@@ -297,16 +297,16 @@ def _settle_run(vanish_at=None, still="default", fall=False):
     return res, events
 
 
-def test_a_stopped_ball_rests_and_stands_before_target_acquired():
+def test_a_stopped_ball_leaves_him_lying_before_target_acquired():
     res, events = _settle_run()
-    assert res.found and events[-2:] == ["rest_then_stand", ("say", "target acquired")]
+    assert res.found and events[-2:] == ["rest_after_watch", ("say", "target acquired")]
 
 
-def test_a_lost_ball_rests_and_stands_before_the_caller_turns_toward_the_last_side():
+def test_a_lost_ball_leaves_him_lying_before_the_caller_turns_toward_the_last_side():
     res, events = _settle_run(vanish_at=1.5, still=None)
-    assert res.ended == "lost" and events[-2:] == ["rest_then_stand", ("say", "I lost the ball")]
+    assert res.ended == "lost" and events[-2:] == ["rest_after_watch", ("say", "I lost the ball")]
     res, events = _settle_run(still=None, vanish_at=1.5)
-    assert res.ended == "lost" and events[-2:] == ["rest_then_stand", ("say", "I lost the ball")]
+    assert res.ended == "lost" and events[-2:] == ["rest_after_watch", ("say", "I lost the ball")]
 
 
 def test_a_fall_while_resting_or_standing_ends_the_watch_as_a_fall_with_no_announcement():
@@ -314,8 +314,8 @@ def test_a_fall_while_resting_or_standing_ends_the_watch_as_a_fall_with_no_annou
     assert res.ended == "fell" and not res.found and res.reading is None and not any(isinstance(e, tuple) and e[0] == "say" for e in events)
 
 
-def test_the_watch_holds_until_the_ball_stops_or_leaves_view_with_a_safety_cap_of_twenty_seconds():
-    assert pw.WatchConfig().seconds == 20.0
+def test_the_watch_holds_until_the_ball_stops_or_leaves_view_with_a_safety_cap_of_ten_seconds():
+    assert pw.WatchConfig().seconds == 10.0
 
 
 # ---- 2026-11-16: the stream's own sightings, the aimed claw look, the finder diagnostic
@@ -406,13 +406,13 @@ def test_got_it_is_said_during_the_follow_as_soon_as_the_stream_shows_the_ball_w
     says = [e[1] for e in events if isinstance(e, tuple) and e[0] == "say"]
     assert says == ["Got it.", "target acquired"] and res.got_it                                   # the ball rolled well away from the punch spot: the punt was good, said before everything else
     first_say = next(i for i, e in enumerate(events) if e == ("say", "Got it."))
-    assert first_say < events.index("rest_then_stand")                                            # and before he lies down and stands up
+    assert first_say < events.index("rest_after_watch")                                            # and before he lies down and stands up
 
 
 def test_a_ball_lost_after_a_punt_says_got_it_first_and_then_i_lost_the_ball():
     res, events = _run_with_judge(vanish_at=1.5, still=None)
     says = [e[1] for e in events if isinstance(e, tuple) and e[0] == "say"]
-    assert res.ended == "lost" and says[-2:] == ["Got it.", "I lost the ball"] and events.index(("say", "Got it.")) < events.index("rest_then_stand")
+    assert res.ended == "lost" and says[-2:] == ["Got it.", "I lost the ball"] and events.index(("say", "Got it.")) < events.index("rest_after_watch")
 
 
 def test_no_got_it_when_the_ball_is_still_where_the_claw_hit_it():

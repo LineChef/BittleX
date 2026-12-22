@@ -104,6 +104,7 @@ SEARCH_ORDERS = {
     "claw_turn_180": (("claw",), ("u_turn", "claw")),            # a claw look, then a half turn, a claw look, a half turn ...
 }
 U_TURN_DEG = 180.0             # the half turn of the "u_turn" search move
+SEARCH_PIVOT = os.environ.get("G2_SEARCH_PIVOT", "1").strip().lower() in ("1", "on", "true", "yes")      # (owner approved 2026-12-22) the "u_turn" move turns in place with the pivot, a look after every two cycles; the half turn as a walking arc took 26 s and carried him across the floor. G2_SEARCH_PIVOT=0 reverts
 SEARCH_ORDER = "claw_scan"     # the claw look first: it sees the most for the least moving (user, 2026-10-31)
 # The 3-point turn (user, 2026-11-01): back up while turning one way, then walk forward while turning the OPPOSITE way (as a car does), so he comes round in less room than a spot turn
 # (a search turn near things; the wall turn is the plain global one since 2026-12-10). Search turns use it when SEARCH_ORDER is three_point_turn or claw_three_point, which the goal can try.
@@ -129,10 +130,11 @@ CLAW_DEG_S = _feel.get("CLAW_DEG_S")              # how fast the arm moves for a
 CLAW_STEPS_PER_S = int(_feel.get("CLAW_STEPS_PER_S"))      # position commands a second while the arm moves (also motion_feel.py). 2026-11-08: the raise looks jerky
 CLAW_LOOK_POSE = "kcalib"      # the pose he holds for the claw look (user, 2026-11-01): the BiBoard's "attention" pose, the one the legs are calibrated in; "ksit" is the sit it replaced. He stands up normally afterwards (`kbalance`)
 CLAW_FROM_SIT = True           # the claw look is done from a sit: sit, swing the arm left, picture, swing right, picture, arm back to centre, stand up slowly with the back legs (user, 2026-11-01)
-CLAW_POSE_S = 2.0              # to settle into the attention pose
+CLAW_POSE_S = 1.5              # to settle into the attention pose (owner approved 2026-12-22: was 2.0)
 CLAW_LOOK_STANDING = False     # (user, 2026-11-03: tried standing, reverted the same day: the attention pose prevents most of the servo sag) True = the claw look is taken STANDING: no attention pose (CLAW_LOOK_POSE) and no stand-up afterwards; the arm pans over the standing legs. False = the
                                # old look from the attention pose. Not used with BETWEEN_MOVES "attention" (that flow waits in the attention pose by design).
 SIT_STAND_FIRST_S = 2.5        # the stand-up before the sit of a claw look
+LEVEL_STAND_FIRST_S = 0.5      # ... when he already stands level: the legs are only driven to their angles again (owner approved 2026-12-22)
 STAND_SETTLE_S = 2.0            # the idle stand after the stand-up that `_stand_if_lying` waits out, in every mode that starts from it (owner, 2026-11-21: "I want option 1", every mode, 3 s -> 2 s, to make pickF-then-lob one fluid motion)
 BETWEEN_MOVES = "stand"        # the switch (user, 2026-11-02; the punt setting / goal knob `between_moves`): "stand", the original flow (the default: fluid, and the legs only let go after
                                # 7 to 10 s of standing still), or "attention":
@@ -162,6 +164,7 @@ QUICK_MOVE_S = 3.0             # a move this soon after the last one ended goes 
 STILL_SAY_S = 4.0              # stood still longer than this before a move: said in the log (the still time of every move is in the trace)
 ATTENTION_SETTLE_S = 1.0       # into the attention pose before anything else is sent
 STAND_UP_WATCH_S = 1.0         # the stand-up out of the attention pose, watched for a fall
+EASED_JUST_PLAYED_S = 1.0      # an eased stand-up that ended this recently needs only the short watch (owner approved 2026-12-22: the 3 s watch was sized for the firmware's own stand-up)
 CLAW_SETTLE_S = 0.8            # after the arm move and before the picture: the arm and body settle; the old camera frame is dropped by _SnapshotCamera.look (the module answers with the previous request's picture, 2026-11-01)
 
 # The walk is the learned default gait policy (the attachment's saved gait: ARM1X with the arm) (user, 2026-10-31); only the dialing-in steps close to the ball use Petoi's scripted walk instead (NUDGE_GAIT, user, 2026-11-04). Its pace and the turn rates are measured by
@@ -429,6 +432,9 @@ class ChasePlanner:
                 self.considered.append(f"back up: skipped, {self.back_s:.1f} of {BACK_BUDGET_S:.1f} s of back-up used")
                 continue
             if move == "u_turn":
+                if SEARCH_PIVOT:
+                    deg = PIVOT_DEG_PER_CYCLE * PIVOT_MAX_CYCLES * side
+                    return Action("search_turn", PIVOT_CYCLE_S * PIVOT_MAX_CYCLES, deg, f"searching {'right' if side > 0 else 'left'}: {PIVOT_MAX_CYCLES} in-place pivot cycles, then another look", stop_deg=abs(deg), pivot=True)
                 rate = self._turn_rate(side, False)
                 return Action("search_turn", U_TURN_DEG / rate, U_TURN_DEG * side, f"searching {'right' if side > 0 else 'left'}: a {U_TURN_DEG:.0f} degree turn to look behind him")      # not capped by SEARCH_MOVE_MAX_S: the whole half turn is the move
             if move == "circle" and self.circle_deg >= 360.0 - 1e-9:
@@ -467,6 +473,7 @@ class ChasePlanner:
         kind = wall_rules.reaction(wall, None if ball is None else ball.distance_in)
         if kind is None:
             return None
+        self.last_dist = None                                     # he is about to turn away: where the ball was is no longer "right there" (2026-12-22: the next empty picture was punched at)
         near = wall.nearest_in
         if kind == "parallel":                                    # parallel to a wall (owner, 2026-12-10): pivot 90 deg away, walk about 12 in (the driver's `_wall_parallel` does the same)
             from ..vision.wall_distance import PARALLEL_DEG, PARALLEL_WALK_IN
@@ -486,6 +493,7 @@ class ChasePlanner:
     def hit_action(self, wall: "WallSeen | None", side: int, why: str) -> Action:
         """The hit sequence in the chase, the driver's `_hit_wall`: back up `wall_rules.HIT_BACK_S`, turn `wall_rules.HIT_TURN_RAD` (about 150 deg) toward the open side (`side`: +1 right).
         The loop runs it (`_run_hit`); a bump runs the same one."""
+        self.last_dist = None                                     # a bump turns him around too
         plan = recovery.hit_plan(why, "right" if side > 0 else "left", state=self.wall_state)       # the shared ladder (rule R29): the sizes are the exploration's too
         if not self._can_back(plan.back_s):                   # the back-up budget (no edge detector: BACK_BUDGET_S keeps it small on a desk) still holds: with none left the answer is the plain turn away
             plain = math.degrees(wall_rules.turn_rad(False)) * side
@@ -1712,8 +1720,13 @@ class SerialRobot:
         return self._stand_up_from("rest")
 
     def rest_then_stand(self) -> str:
-        """Claw centred and lowered, laid down in the rest position, then the eased stand-up from rest (owner, 2026-11-15: the end of the active look, before "target acquired" or the turn toward the
-        side the ball was lost on). "ok" or "fell"."""
+        """`rest_after_watch`, then the eased stand-up from rest. "ok" or "fell"."""
+        if self.rest_after_watch() == "fell":
+            return "fell"
+        return self._stand_up_from("rest")
+
+    def rest_after_watch(self) -> str:
+        """Claw centred and lowered, laid down in the rest position (the end of the post-punt watch: he stays lying, owner 2026-12-22). "ok" or "fell"."""
         if self.claw_pose(0.0, 0.0) == "fell":
             return "fell"
         before, volts = _lie_down_pre(self)
@@ -1724,7 +1737,7 @@ class SerialRobot:
         self._sleep(0.5)
         if self._already_fell(self._tilt(FINAL_TILT_S)):         # (2026-11-18: the lie-down from a rolled stand flipped him to 178 deg and the stand-up was sent anyway) a fallen body is laid in rest and never sent a stand
             return "fell"
-        return self._stand_up_from("rest")
+        return "ok"
 
     def stand_up_from_attention(self) -> str:
         """The attention pose to the stand, back legs first (what a goal session does when a move follows a claw look). "ok" or "fell"."""
@@ -1744,7 +1757,10 @@ class SerialRobot:
             return "fell"                                 # the rise tipped him over (the link measured it and latched the fall)
         self._tx("gP")                                    # ... and only then the IMU stream: the board is not printing while it takes the joint commands
         t0, state = self._clock(), "ok"
-        watch = STAND_UP_WATCH_S if pose in ("attention", "sit") else STAND_UP_WATCH_S + 2.0      # the firmware stand-up from rest takes 2 to 3 s
+        ago = getattr(self._lk, "seconds_since_stand_up", None)
+        ago = ago() if callable(ago) else None
+        eased = ago is not None and ago < EASED_JUST_PLAYED_S                  # the link's eased stand-up has just played in full (and watched its own rise for a fall)
+        watch = STAND_UP_WATCH_S if eased or pose in ("attention", "sit") else STAND_UP_WATCH_S + 2.0      # a firmware stand-up from rest takes 2 to 3 s
         while self._clock() - t0 < watch:
             if self._fell():
                 state = "fell"
@@ -1787,6 +1803,7 @@ class SerialRobot:
     def sit_down(self) -> str:
         """The claw look starts from the "attention" pose (user, 2026-11-01; it used to be a sit): stand first, then CLAW_LOOK_POSE, then still. No fall check in it. Already in the
         attention pose: the pose is sent again (it drives every leg joint again) and no stand-up first; just stood up: no second stand-up."""
+        level_stand = False
         if MOVE_TILT_GATE_DEG > 0 and self.posture in ("stand", "unknown"):
             # The move gate before the claw look too (owner-approved 2026-11-16): a fall began with the look's attention-pose entry while he stood rolled 23 deg for over 4 s; that entry is not a leg move
             # the stand-up check sees. Past the fall angle he has already fallen; over the gate he is laid down in rest and stood up from rest first.
@@ -1798,6 +1815,8 @@ class SerialRobot:
                 self.move_gate_stops = getattr(self, "move_gate_stops", 0) + 1
                 if self.recover_sag(tilt) == "fell":
                     return "fell"
+            elif self.posture == "stand" and tilt is not None and max(abs(tilt[0]), abs(tilt[1])) <= STAND_LEVEL_DEG:
+                level_stand = True
         self._pitch, self._roll = [], []
         self._tx("gP")
         if BETWEEN_MOVES == "attention" and self.posture in ("attention", "stand"):          # (the standing flow always stands first, as it did before 2026-11-02)
@@ -1814,7 +1833,7 @@ class SerialRobot:
             self.posture = "stand"
             return "ok"
         self._tx("kbalance")                                # stand first, always (user, 2026-11-01: the look began with him lying in the rest pose and stayed there: after a Pi-sent stand-up the legs can go limp, and
-        self._sleep(SIT_STAND_FIRST_S)                      # a sit asked of limp legs changes nothing). The firmware stand drives every leg joint to its balance angle again.
+        self._sleep(LEVEL_STAND_FIRST_S if level_stand else SIT_STAND_FIRST_S)      # a sit asked of limp legs changes nothing). The firmware stand drives every leg joint to its balance angle again.
         self._tx(CLAW_LOOK_POSE)
         self._claw = (0.0, 0.0)
         self.posture = "attention"
@@ -2449,7 +2468,8 @@ def _chase_loop(robot: Robot, camera: Camera, stop: Callable[[], bool], *, plann
             ball, pending = pending, None
             last_move = None                              # a claw-look reading is from another camera pose: not a before / after pair
         else:
-            timed("settle", sleep, settle_s)                  # let the body stop swaying before the picture (in the attention pose, or standing while he dials in close to the ball)
+            if not _waits_for_still(camera):
+                timed("settle", sleep, settle_s)              # let the body stop swaying before the picture; a camera with the IMU stillness wait does that itself (one wait, not two: owner approved 2026-12-22)
             jpeg = timed("camera", lambda: quick_look(camera))
             scene = _scene_signature(jpeg)
             if not dry_run and hasattr(robot, "note_picture_tilt"):
@@ -2569,6 +2589,8 @@ def _chase_loop(robot: Robot, camera: Camera, stop: Callable[[], bool], *, plann
                 robot.lineup_ball_in = opencat.pivot_distance_in(robot.lineup_ball_in)       # a close pivot (CLOSE_PIVOT): the same pivot the basket uses at any distance
             state = robot.turn(act.degrees, act.seconds, stop_deg=act.stop_deg) if act.stop_deg > 0 else robot.turn(act.degrees, act.seconds)
             last_turn_got = getattr(robot, "last_turn_deg", None)
+            if act.pivot and last_turn_got is not None and getattr(robot, "last_turn_end", None) == "cycles":
+                last_turn_got *= PIVOT_CLOSE_DEG_PER_CYCLE / PIVOT_DEG_PER_CYCLE          # up close each cycle swings the ball's bearing farther than the robot's per-cycle figure
             if act.kind in ("turn", "align"):
                 planner.track.turned((1 if act.degrees > 0 else -1) * (last_turn_got if last_turn_got is not None else (act.stop_deg if act.stop_deg > 0 else abs(act.degrees))))      # the ball is that far round
             else:
@@ -2727,6 +2749,11 @@ class _SnapshotCamera:
 
 QUICK_STILL_S = 2.0                      # the stillness wait before a quick picture between moves lasts at most this long (the basket's quick pictures use it since 2026-11-29: after a pick-up he swayed for the whole 6 s and two pictures took 6.8 s each, standing with the legs sagging); the claw looks keep the waiter's 6 s
 CAMERA_WAIT_S = 30.0
+
+
+def _waits_for_still(camera) -> bool:
+    """The camera holds each picture until the IMU shows G2 has stopped swaying (the chase's wrapper around a `CameraSnapshotter` with a stillness waiter)."""
+    return isinstance(camera, _SnapshotCamera) and getattr(camera._cam, "_wait_still", None) is not None
 
 
 def quick_look(camera):

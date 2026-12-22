@@ -161,6 +161,34 @@ function aimMap(pts, o) {                               // where the target was:
   return s + `</svg>`;
 }
 const mode = (v) => { const c = {}; v.filter(x => x != null).forEach(x => c[x] = (c[x] || 0) + 1); const k = Object.entries(c).sort((p, q) => q[1] - p[1])[0]; return k ? +k[0] : null; };
+function trendLine(S, key, o) {                             // one measure over all sessions: a dot per session, a line pooled over the last 5
+  const P = S.filter(s => s[key] != null);
+  if (P.length < 2) return "";
+  const W = 480, H = 170, L = 34, R = 10, T = 10, B = 24, m = o.max || nice(Math.max(...P.map(s => s[key]), 1));
+  const x = (i) => L + (i + 0.5) * (W - L - R) / P.length, y = (v) => T + (1 - v / m) * (H - T - B), every = Math.ceil(P.length / 7);
+  const day = (t) => new Date(t * 1000).toLocaleDateString([], { month: "short", day: "numeric" });
+  let s = `<svg viewBox="0 0 ${W} ${H}" role="img">`;
+  for (let i = 0; i <= 4; i++) s += `<line x1="${L}" x2="${W - R}" y1="${y(m * i / 4)}" y2="${y(m * i / 4)}" stroke="#303030"/><text x="${L - 5}" y="${y(m * i / 4) + 4}" text-anchor="end">${+(m * i / 4).toFixed(1)}</text>`;
+  s += `<polyline fill="none" stroke="#338ced" stroke-width="2" points="${P.map((p, i) => `${x(i)},${y(p[key + "_5"])}`).join(" ")}"/>`;
+  P.forEach((p, i) => {
+    const tip = esc(`<b>${day(p.t)}, ${fmtT(p.t)}</b><br>this session: ${p[key]}${o.unit} (${p.attempts} attempt${p.attempts > 1 ? "s" : ""})<br>last 5 sessions: ${p[key + "_5"]}${o.unit}`);
+    s += `<g data-tip="${tip}"><rect x="${x(i) - (W - L - R) / P.length / 2}" y="${T}" width="${(W - L - R) / P.length}" height="${H - T - B}" fill="transparent"/><circle cx="${x(i)}" cy="${y(p[key])}" r="3.5" fill="#9c9c9c"/></g>`;
+    if (i % every === 0) s += `<text x="${x(i)}" y="${H - 7}" text-anchor="middle">${day(p.t)}</text>`;
+  });
+  return s + `</svg>`;
+}
+function trendBlock(g) {                                     // is this goal getting better or worse: the verdict in words, then the three lines
+  if (!g.trend || g.trend.sessions.length < 2) return "";
+  const M = [["success", "Success", "%", "Percent of counted attempts that worked (newest scoring rules only)", { max: 100, unit: "%" }],
+             ["seconds", "Time per attempt", " s", "Median seconds, lower is better", { unit: " s" }],
+             ["falls", "Falls", " per 100", "Falls per 100 attempts, lower is better", { max: 100, unit: " per 100 attempts" }]];
+  const chips = M.map(([k, name, u]) => { const v = g.trend.verdict[k], lv = v.good == null ? "none" : v.good ? "good" : v.word.startsWith("leaning") ? "warning" : "critical";
+    const icon = v.good == null ? "–" : v.good ? "▲" : "▼";
+    return `<span class="chip" style="--c:${LV[lv][0]}">${icon} ${name}: ${v.word}${v.new == null ? "" : ` (${v.old}${u} → ${v.new}${u})`}</span>`; }).join(" ");
+  const body = M.map(([k, name, u, sub, o]) => { const c = trendLine(g.trend.sessions, k, o); return c ? chart(name, sub, c, [["#9c9c9c", "one session"], ["#338ced", "last 5 sessions together"]]) : ""; }).join("");
+  const n = g.trend.verdict.seconds.n;
+  return `<h3 style="font-size:15px;margin:14px 0 4px">Long-term trend</h3><p class="sub">The newest ${n[1]} attempts against the ${n[0]} before them. "Leaning" means the change is small enough to be chance.</p><div style="display:flex;flex-wrap:wrap;gap:6px">${chips}</div><div class="gcharts">${body}</div>`;
+}
 function historyChart(g) {
   if (!g.history || g.history.length < 2) return "";
   return chart("Success by session", "Percent of counted attempts that worked, by hardware session; blue is this one", vBars(g.history.map(s => ({
@@ -283,6 +311,7 @@ function render() {
       const codes = {}; g.attempts.forEach(a => codes[a.code] = (codes[a.code] || 0) + 1);
       h += `<div style="font-size:12px;color:var(--ink2);margin-top:4px">${Object.entries(codes).map(([k, v]) => `${k.replace(/_/g, " ")} ${v}`).join(" · ")}</div>`;
       h += goalCharts(g);
+      h += trendBlock(g);
       const notCounted = g.attempts.filter(a => !a.counted).length, nfell = g.attempts.filter(a => a.fell).length;
       h += `<div style="font-size:12px;color:var(--ink2);margin-top:2px">${notCounted} not counted (stopped or no result) · ${nfell} fell</div>`;
       if (g.goal === "ball_punt") {

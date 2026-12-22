@@ -64,3 +64,13 @@ def test_the_ball_target_falls_back_to_the_colour_only_when_it_has_one():
     jpeg = _jpeg(lambda d: d.ellipse((113, 70, 129, 86), fill=(92, 138, 92)))
     assert BallTarget().detections(jpeg) == [] or BallTarget().detections(jpeg)[0][0] == "ball"
     assert BallTarget(color=(157, 211, 142)).detections(jpeg)                           # found by its colour
+
+
+# ---- 2026-12-22: a speck on a big close ball read it as 14 to 49 in away
+
+def test_a_bright_speck_on_a_big_dim_ball_at_the_camera_does_not_make_it_a_far_ball():
+    def draw(d):
+        d.ellipse((60, 110, 180, 230), fill=(60, 96, 60))           # the ball filling the frame, too dim for the normal rule
+        d.ellipse((110, 140, 128, 158), fill=(60, 230, 60))         # a small bright patch on it
+    r = bf.find_ball(_jpeg(draw))
+    assert r is not None and r.via == "close" and r.area > 5000 and r.distance_in < 8
