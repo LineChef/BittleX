@@ -105,7 +105,7 @@ Known limitations
 8. The board's yaw reading does not match real rotation and differs by side, so turns are measured by the camera where it matters.
 9. Brighter rooms are untested: the finders' fits come from pictures averaging 85 to 137 brightness, and a brightening test made the tub reads much worse.
 10. Carpet and rugs (every gait fails on about a quarter inch of pile, and the claw snags on a rug's edge), ledges above 0.3 in (in simulation) and tile heading drift are not solved.
-11. The wall estimator needs recalibrating for the claw camera; a repeated "8 in" reading is distrusted.
+11. The wall reading is not a distance: on the claw camera walls measured at 16 to 40 in read "8 in", and the view tips while he walks or lies down. All five wall settings are pinned (turn at 24 in) so the walls goal cannot learn from it. A new wall line finder (`vision/wall_line.py`) reads the baseboard's height instead and is within 3.3 in (median 1.3) on the 11 measured claw pictures, but it still misses some walls and has some false alarms on roam pictures: built and tested on the Mac, not wired in, nothing steers on it.
 12. Speech can arrive 7 to 17 seconds late in exploration; about four in seven wake-word triggers were nearby talk.
 
 Open decisions
