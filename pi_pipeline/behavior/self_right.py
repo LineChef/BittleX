@@ -684,12 +684,94 @@ def go_on_after_fall(link, *, since: float | None, stop=None) -> bool:
         return False
 
 
+def _base(link):
+    """The serial link itself, under the fan-out consumer and the lock (two callers hold different wrappers of the same board)."""
+    for _ in range(8):
+        d = getattr(link, "__dict__", {})
+        if "_fan" in d:
+            link = d["_fan"]._link
+        elif "_link" in d:
+            link = d["_link"]
+        else:
+            break
+    return link
+
+
+_armed: list = []                # (guard, link, the guard's fall response) of every guard installed in this process (gait/body_guards.install)
+_start_lock = threading.Lock()
+
+
+def arm(guard, link, respond) -> None:
+    """`respond` is the guard's fall response (the mode's own end, then the self-righting), kept so a fall that something else sees first (`fall_seen`) gets the same one."""
+    _armed[:] = [a for a in _armed if not _stopped(a[0])][-4:] + [(guard, link, respond)]
+
+
+def _stopped(guard) -> bool:
+    ev = getattr(guard, "_stop", None)
+    return bool(ev is not None and ev.is_set())
+
+
+def handled(link) -> bool:
+    """This fall already has its recovery: one is running, or one has run since the fall was latched (two tries per fall, never more)."""
+    run = _latest
+    if run is None:
+        return False
+    if not run.done.is_set():
+        return True
+    at = getattr(link, "fall_latched_at", None)
+    return isinstance(at, float) and run.started >= at
+
+
+class Answered:
+    """Which fall one mode has already answered, by its recovery: `note()` after the response, `this_fall(link)` True when the same fall is seen again."""
+
+    def __init__(self):
+        self._run = None
+
+    def note(self) -> None:
+        self._run = _latest
+
+    def this_fall(self, link) -> bool:
+        return self._run is not None and self._run is _latest and handled(link)
+
+
+def fall_seen(link, why: str) -> bool:
+    """A fall that the ball chase or a goal's robot saw itself (a move's IMU check, a tilt read before a move, a leg re-seat that tipped him): the stand guard's own response, then the one self-righting,
+    without waiting for the guard to see it too (2026-12-21 7:43 AM and 2026-12-22: the chase saw or caused a fall, the guard did not, and nothing righted him). The same fall is never answered twice.
+    False when no guard is installed on this board in this process (a drill, a standalone run) or the self-righting is off: the caller then ends as it did before. Never raises."""
+    try:
+        board = _base(link)
+        mine = [a for a in _armed if not _stopped(a[0]) and _base(a[1]) is board]     # an exploration inside the voice service has its own guard beside the service's: each mode ends its own way
+        if not mine or not enabled():
+            return False
+        if not handled(link):
+            glink = mine[-1][1]
+            if getattr(link, "fall_latched_at", None) is None:
+                glink.note_fall(why)                   # every move is refused from here on, as after a fall the guard saw
+            for c in ("gb", "d"):                      # the guard's order: balance off, then whatever is playing stops, before the writes are held
+                glink.send(c, read_reply=False, settle=0.0)
+        for _guard, _glink, respond in mine:
+            try:
+                respond()                              # answers once per fall, however many see it (gait/body_guards.install)
+            except Exception:  # noqa: BLE001
+                log.debug("a mode's fall response raised", exc_info=True)
+        return handled(link)
+    except Exception:  # noqa: BLE001
+        log.exception("starting the self-righting for a fall the robot saw failed")
+        return False
+
+
 def start(link, *, new_consumer, release_consumer) -> threading.Thread | None:
-    """The guard's hook: run `recover` on its own thread with its own copy of the IMU stream. None when switched off or not on a real serial link."""
+    """The guard's hook: run `recover` on its own thread with its own copy of the IMU stream. None when switched off, not on a real serial link, or when this fall already has its recovery."""
     global _latest
-    if not enabled() or not callable(getattr(link, "write_raw", None)) or not callable(getattr(link, "hold_writes", None)) or getattr(link, "writes_held_by", None):
+    if not enabled() or not callable(getattr(link, "write_raw", None)) or not callable(getattr(link, "hold_writes", None)):
         return None
-    run_ = Run(time.monotonic())
+    with _start_lock:                                  # the guard and the robot can see the same fall at the same moment
+        if getattr(link, "writes_held_by", None) or handled(link):
+            return None
+        run_ = Run(time.monotonic())
+        _latest = run_
+        link.hold_writes("self-righting")              # from this moment, not from the thread's first line: the caller's own `krest` right after must not reach a board he lies flipped on
 
     def run():
         imu = None
@@ -700,12 +782,12 @@ def start(link, *, new_consumer, release_consumer) -> threading.Thread | None:
             run_.result = {"result": "error", "tries": [], "error": str(e)[:120]}
         finally:
             try:
+                link.hold_writes(None)
                 if imu is not None:
                     release_consumer(imu)
             except Exception:  # noqa: BLE001
                 pass
             run_.done.set()                            # the session end waiting in wait_until_done goes on
-    _latest = run_
     th = threading.Thread(target=run, name="self-right", daemon=True)
     th.start()
     return th

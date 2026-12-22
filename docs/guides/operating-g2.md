@@ -25,7 +25,7 @@ Stopping G2
 - Voice unavailable: Run `python -m pi_pipeline.app --halt` on the Pi, or `kill -USR1 <pid>` (the pid is in `/tmp/g2_app.pid`). Release with `--release` or `kill -USR2 <pid>`.
 - Moving with nothing in control: Run `python -m pi_pipeline.link.check_serial send d` on the Pi, which sends rest.
 - During an exploration: Say "end exploration mode", or run `bash tools/g2_explore.sh stop`. `halt` freezes the session and `release` clears the freeze.
-- After a fall: The fall guard rests G2, ends the mode and runs the self-righting (two tries). In an exploration or a basket goal, a righted G2 gets the eased stand-up and the session goes on; when both tries fail, the session ends. Every move is refused until the motion data reads him upright for 5 s, a new goal session or exploration starts, or "G2, you're back up" is said.
+- After a fall: The fall guard (or the goal's own fall check, whichever sees it first) rests G2, ends the mode and runs the self-righting (two tries). In an exploration or a basket goal, a righted G2 gets the eased stand-up and the session goes on; when both tries fail, the session ends. Every move is refused until the motion data reads him upright for 5 s, a new goal session or exploration starts, or "G2, you're back up" is said.
 
 Emergency stop is a freeze, not a power-off. The voice loop checks for it before anything else, with no API call.
 

@@ -29,6 +29,7 @@ MEM_GOOD, MEM_WARN = 100, 60                    # available MB on the Pi: above 
 FALL_WARN = 1                                   # falls: 0 good, 1 recovered warning, 2+ or a failed recovery critical
 FB_GOOD, FB_WARN = 0.0, 0.05                    # Mac fallback share: 0 good, up to 5% warning, above critical
 REC_GOOD, REC_WARN = 0.90, 0.75                 # recognition: the lower of precision and recall (owner 2026-12-19, option C: the point estimate colors the chip, thin evidence is labeled beside it)
+BALL_MOVED_IN = 3.0                             # the ball counts as moved from this many inches on (the same line the graph draws)
 GUESS_MIN = 0.5                                 # guess-layer reads below this score are hidden (owner approved 2026-12-19)
 
 
@@ -225,6 +226,51 @@ def backup_cause(why: str) -> str:
     return "other"
 
 
+def time_split(r: dict) -> dict:
+    """Seconds of one ball attempt: moving, standing still to look, watching the ball after the punt, and the rest (stand-ups, lying down, claw moves), from its trace."""
+    tr = [e for e in (r.get("trace") or []) if isinstance(e, dict)]
+    moving = sum(e.get("seconds") or 0 for e in tr if e.get("kind") == "act")
+    still = sum(e.get("seconds") or 0 for e in tr if e.get("kind") == "still")
+    watch, punted = 0.0, None
+    for e in tr:
+        if e.get("act") == "punt":
+            punted = e.get("t")
+        elif e.get("kind") == "after_punt" and punted is not None:
+            watch += max(0.0, (e.get("t") or punted) - punted)
+            punted = None
+    return {"moving": round(moving, 1), "looking": round(still, 1), "watching": round(watch, 1), "other": round(max(0.0, (r.get("seconds") or 0) - moving - still - watch), 1)}
+
+
+def ball_facts(r: dict) -> dict:
+    """What the ball goal's graphs need from one attempt; a value the run did not measure stays None."""
+    n, cfg = r.get("numbers") or {}, r.get("settings") or {}
+    acts = [e.get("act") for e in (r.get("trace") or []) if isinstance(e, dict)]
+    punted = "punt" in acts or n.get("punt_at_in") is not None
+    code = (r.get("outcome") or {}).get("code") or ""
+    return {"at_in": n.get("punt_at_in"), "bearing": n.get("punt_bearing_deg"), "moved_in": n.get("moved_in"), "range_in": cfg.get("punt_max_in"), "align_deg": cfg.get("punt_align_deg"),
+            "found": punted or (n.get("first_seen_s") is not None and code != "never_found"), "punted": punted, "hit": code in ("hit", "hit_unseen", "weak_hit") or (n.get("moved_in") or 0) >= BALL_MOVED_IN, "time": time_split(r)}
+
+
+def basket_facts(rec: dict, cfg: dict) -> dict:
+    """The shot's place against its window, and the line-up's share of the run. A chained round keeps its line-up in the same `start` part."""
+    steps = [s for s in ((rec.get("start") or {}).get("lineup") or {}).get("steps") or [] if isinstance(s, dict)]
+    shot = next((s for s in reversed(steps) if s.get("action") == "shoot"), {})
+    return {"shot_in": shot.get("claw_in"), "shot_deg": shot.get("bearing_deg"), "standoff_in": cfg.get("standoff_in"), "tol_in": cfg.get("dist_tol_in"), "tol_deg": cfg.get("align_tol_deg"),
+            "lineup_s": round(sum((s.get("move_s") or 0) + (s.get("look_s") or 0) for s in steps), 1) if steps else None, "lineup_steps": len(steps)}
+
+
+def history(journal: list, goal: str, upto: float, n: int = 8) -> list:
+    """Successes and counted attempts of the goal's last n hardware sessions (gaps over 6 hours), newest last. Only the newest scoring rules: older scores do not compare."""
+    rows = [r for r in journal if r.get("kind") == "attempt" and r.get("goal") == goal and (r.get("outcome") or {}).get("score") is not None and ts(r.get("time")) <= upto]
+    epoch = max([r.get("scoring_epoch") or 0 for r in rows], default=0)
+    rows = [r for r in rows if (r.get("scoring_epoch") or 0) == epoch]
+    out = []
+    for a, b in clusters([ts(r["time"]) for r in rows])[-n:]:
+        mine = [r for r in rows if a <= ts(r["time"]) <= b]
+        out.append({"t": round(a), "n": len(mine), "ok": sum(bool((r.get("outcome") or {}).get("success")) for r in mine)})
+    return out
+
+
 def attempt_row(r: dict) -> dict:
     """One goal attempt for the dashboard: when, how long, what happened in words, pack, where it ended, falls, and the goal's own details (ball: back-ups by cause; basket: funnel stages and the throw)."""
     out = r.get("outcome") or {}
@@ -233,7 +279,8 @@ def attempt_row(r: dict) -> dict:
     thr = rec.get("throw") or {}
     code = out.get("code") or "?"
     row = {"t": round(ts(r.get("time"))), "code": code, "text": out.get("text") or "", "seconds": r.get("seconds"), "pack": r.get("pack_pct", nums.get("pack_pct")),
-           "ended": r.get("ended") or "?", "counted": out.get("score") is not None, "fell": code == "fell" or r.get("ended") == "fell" or bool(thr.get("fell"))}
+           "ended": r.get("ended") or "?", "counted": out.get("score") is not None, "fell": code == "fell" or r.get("ended") == "fell" or bool(thr.get("fell")),
+           "number": r.get("number"), "success": out.get("success")}
     if r.get("goal") == "walls":
         row.update({"nearest_in": nums.get("nearest_in"), "source": nums.get("source"), "touch_s": nums.get("seconds_to_touch"), "why": nums.get("steer_why")})
     if r.get("goal") == "discover_objects":
@@ -247,14 +294,19 @@ def attempt_row(r: dict) -> dict:
                 c = backup_cause(e.get("why", ""))
                 causes[c] = causes.get(c, 0) + 1
         row["backups"] = causes
+        row["ball"] = ball_facts(r)
     if r.get("goal") == "basket":
         start = rec.get("start") or {}
         row["funnel"] = {"puck in claw": bool(rec.get("holding")) or (start.get("pick") or {}).get("outcome") == "held",
                          "lined up": (start.get("lineup") or {}).get("outcome") == "aligned", "threw": bool(thr), "made": code == "made"}
+        order = list(row["funnel"])
+        last = max((i for i, k in enumerate(order) if row["funnel"][k]), default=-1)
+        row["funnel"] = {k: i <= last for i, k in enumerate(order)}     # a chained round logs its pick-up and line-up elsewhere: reaching a later step means the earlier ones were passed
         if thr:
             row["throw"] = {"verdict": thr.get("verdict"), "pitch_dev": thr.get("pitch_dev"), "roll_dev": thr.get("roll_dev"), "fell": bool(thr.get("fell")),
                             "owner": (rec.get("owner_make") or {}).get("verdict")}
         row["run"] = rec.get("time")
+        row["shot"] = basket_facts(rec, r.get("settings") or {})
     return row
 
 
@@ -265,7 +317,7 @@ def goals(journal: list, a: float, b: float) -> list:
             continue
         g = by.setdefault(r.get("goal", "?"), [])
         g.append(attempt_row(r))
-    out = [{"goal": k, "attempts": v} for k, v in by.items()]
+    out = [{"goal": k, "attempts": v, **({"history": history(journal, k, b + 600)} if k in ("ball_punt", "basket") else {})} for k, v in by.items()]
     ended = {r.get("session"): r for r in journal if r.get("kind") == "session_end"}
     for st in [r for r in journal if r.get("kind") == "session_start" and a - 600 <= ts(r.get("time")) <= b + 600]:
         end = ended.get(st.get("session"))

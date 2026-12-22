@@ -317,6 +317,11 @@ def run_goal_inprocess(shared, goal_id: str) -> dict:
 
 
 # ---------------------------------------------------------------------------------------------------- the CLI side (`g2goal run`)
+RESTART_WAIT_S = 60.0                    # `g2goal run` waits this long for a voice service that is restarting ...
+SERVICE_OFF_S = 3.0                      # ... and takes it as switched off when it has been inactive this long
+AFTER_RESTART_WAIT_S = 50.0              # then the request gets this long to be taken (under STALE_REQUEST_S: a later take would find it stale)
+
+
 def goal_running() -> bool:
     """Is a goal session running inside this service (its running file is there)?"""
     return os.path.exists(running_path())
@@ -345,6 +350,32 @@ def service_active(unit: str = "g2-voice", run=subprocess.run) -> bool:
         return False
 
 
+def wait_for_restart(*, say=print, max_s: float = RESTART_WAIT_S, sleep=time.sleep, clock=time.monotonic, run=subprocess.run, unit: str = "g2-voice") -> bool:
+    """The voice service is not active: is it only restarting (a deploy, a `systemctl restart`)? Waits for it and returns True once it is active again; False when it is off (inactive or failed for
+    SERVICE_OFF_S) or did not come back in `max_s`. 2026-12-22: a goal started in the two seconds of a deploy's restart ran as its own process beside the service, with no fall guard."""
+    t0, off_since, said = clock(), None, False
+    while True:
+        try:
+            state = (run(["systemctl", "is-active", unit], capture_output=True, text=True, timeout=10).stdout or "").strip()
+        except Exception:  # noqa: BLE001
+            return False
+        now = clock()
+        if state == "active":
+            return True
+        if state in ("activating", "deactivating", "reloading"):
+            off_since = None
+        else:                                                          # "inactive" shows for a moment inside a restart too: off only when it lasts
+            off_since = now if off_since is None else off_since
+            if now - off_since >= SERVICE_OFF_S:
+                return False
+        if now - t0 >= max_s:
+            return False
+        if not said and off_since is None:
+            say("the voice service is restarting: waiting for it to take the goal")
+            said = True
+        sleep(0.5)
+
+
 def _parse_end(text: str) -> dict | None:
     for line in text.splitlines():
         i = line.find(END_MARK)
@@ -360,8 +391,12 @@ def _parse_end(text: str) -> dict | None:
 def delegate(goal_id: str, *, start: str = "normal", say=print, start_wait_s: float = 45.0, poll_s: float = 0.5, sleep=time.sleep, clock=time.monotonic, run=subprocess.run) -> dict | None:
     """Ask the running voice service to run the goal and follow its log until it ends. Returns the session summary, or None when the service cannot take it
     (not running, or in-process goals are off: the caller then uses the old stop-and-run way)."""
-    if not enabled() or not service_active(run=run):
+    if not enabled():
         return None
+    if not service_active(run=run):
+        if not wait_for_restart(say=say, sleep=sleep, clock=clock, run=run):
+            return None
+        start_wait_s = max(start_wait_s, AFTER_RESTART_WAIT_S)         # a service that has just started loads its speech models before it takes a goal
     offset = log_size()
     request(goal_id, start)
     seen = ""

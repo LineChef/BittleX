@@ -54,7 +54,9 @@ say "the Pi answers; letting its services settle for 25 s"
 reachable || { say "the Pi stopped answering; not deploying"; exit 1; }
 
 # never deploy while G2 is exploring or walking (user rule 2026-10-10; a deploy mid-run restarted the voice service on top of a running exploration)
-if pissh "$G2_PI" 'systemctl is-active --quiet g2-explore || systemctl is-active --quiet g2-baseline || pgrep -f "[r]un_gait" >/dev/null || [ -n "$(find ~/.local/share/g2/goal_running -mmin -45 2>/dev/null)" ]'; then
+# (a goal started by hand runs as `goals run` with no goal_running file)
+busy() { pissh "$G2_PI" 'systemctl is-active --quiet g2-explore || systemctl is-active --quiet g2-baseline || pgrep -f "[r]un_gait" >/dev/null || pgrep -f "pi_pipeline[.]goals run" >/dev/null || [ -n "$(find ~/.local/share/g2/goal_running -mmin -45 2>/dev/null)" ]'; }
+if busy; then
   say "an exploration, a baseline run or a walk is running on the Pi: NOT deploying (stop it first: bash tools/g2_safe_stop.sh all)"
   exit 1
 fi
@@ -77,6 +79,7 @@ if [ -n "$DIRTY" ]; then
 fi
 pissh "$G2_PI" 'bash -s snapshot' < "$AB" 2>&1 | tee -a "$LOG"
 [ "${PIPESTATUS[0]}" = 0 ] || { say "could not keep the previous version on the Pi: NOT deploying"; exit 1; }
+if busy; then say "a goal or a run started during the deploy: NOT deploying, nothing was changed on the Pi"; exit 5; fi
 say "rsync pi_pipeline/ (commit $HEAD_SHORT)"
 # --checksum and no times: the export's file times are all the commit's, so files are compared by content; the filter drops the
 # "time differs only" lines so the log lists the files that really changed
@@ -126,6 +129,11 @@ fi
 
 if pissh "$G2_PI" 'systemctl is-active --quiet g2-baseline'; then
   say "a baseline run is active: leaving g2-voice alone (it restarts after the run); the new code loads then"
+elif busy; then
+  # checked again right before the restart (2026-12-22: a goal started seconds after the first check, and the restart under it left the goal with no fall guard)
+  say "a goal or a run started during the deploy: g2-voice is NOT restarted; putting the previous version back"
+  pissh "$G2_PI" 'bash -s restore' < "$AB" 2>&1 | tee -a "$LOG"
+  exit 5
 else
   say "restarting g2-voice"
   pissh "$G2_PI" 'sudo -n systemctl restart g2-voice; for i in 1 2 3 4 5 6 7 8 9 10; do systemctl is-active --quiet g2-voice && break; sleep 0.5; done; systemctl is-active g2-voice' 2>&1 | tee -a "$LOG"

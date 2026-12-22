@@ -227,6 +227,7 @@ PIVOT_MIN_DEG = 18.0            # a line-up turn smaller than this stays on the 
 CLOSE_PIVOT = os.environ.get("G2_CLOSE_PIVOT", "1").strip().lower() in ("1", "on", "true", "yes")      # (owner approved 2026-12-08) a close line-up turn of PIVOT_MIN_DEG or more (the ball inside the pivot range, nearer than G2_PIVOT_MIN_IN) is the in-place pivot, as the basket turns, instead of the gyro-stopped arc pulse: within 6 in of the puck the basket's pivot turned 0.75 to 1.01 of the ask (middle half, 22 turns) and never crept toward it; the arc pulse turned 0.17 to 2.83 (95 punt pulses). The back-up for room inside LINEUP_MIN_IN still comes first. G2_CLOSE_PIVOT=0 reverts
 PIVOT_CLOSE_DEG_PER_CYCLE = float(os.environ.get("G2_PIVOT_CLOSE_DEG", "38"))  # how far one pivot cycle turns the bearing of the ball within 6 in (owner approved 2026-12-21: 10 one-cycle line-up pivots at 2 to 5 in on Dec 21 swung the bearing a median 40 deg, 22 to 45, so a 35 to 57 deg ask no longer gets two cycles (about 80 deg); was 23 from the basket's pivots, Nov 25 to Dec 8). G2_PIVOT_CLOSE_DEG=23 reverts
 PIVOT_MAX_CYCLES = 2            # a pivot line-up turn is one or two cycles (about 20 or 40 deg), then a new picture
+RESEAT_BLIND_FALL_DEG = 45.0     # a re-seat that tilted him this far and left no motion data to read afterwards counts as a fall (the angle self_right.ROLLED_DEG calls "not on his belly")
 SAG_RESEAT = os.environ.get("G2_SAG_RESEAT", "1").strip().lower() in ("1", "on", "true", "yes")      # (owner, 2026-11-19) a sag of SAG_RESEAT_MIN_ROLL_DEG or more is first answered by re-seating the legs WITHOUT lying down (link.reseat_eased: the legs bend part way and straighten); five lie-downs from a rolled stand flipped him. 0 = always the lie-down
 SAG_RESEAT_MIN_ROLL_DEG = float(os.environ.get("G2_SAG_RESEAT_MIN_ROLL_DEG", "12.0"))      # (owner, 2026-12-05) was 15.0: a roll of 14.9 went straight to the lie-down on Dec 5 (one held, one flipped him); from this roll up the stand angles go first, then the re-seat. 15.0 brings the old limit back.
 LINEUP_BACKUP = os.environ.get("G2_LINEUP_BACKUP", "1").strip().lower() in ("1", "on", "true", "yes")      # (owner, 2026-11-19) a ball closer than LINEUP_MIN_IN that needs a line-up turn is not turned at: he backs up to about LINEUP_BACK_TO_IN first and lines up from there with the pivot, then walks in (at 2 to 4 in the arcs walked him onto the ball and the bearing swung 25 to 40 deg); 0 = the small arc pulses at any range as before
@@ -749,6 +750,12 @@ def _last_pack_volts() -> float | None:
         return None
 
 
+def _start_righting(robot, why: str) -> None:
+    """A fall this robot saw or caused starts the shared self-righting (behavior/self_right.fall_seen), whether or not the stand guard sees it too."""
+    from . import self_right
+    self_right.fall_seen(getattr(robot, "_lk", None), why)
+
+
 def _plain_rest_next(robot) -> None:
     """The next `krest` is the firmware's, not the eased lie-down: he has fallen (a body lying on its side or back is not lowered from a stand pose). Never raises."""
     try:
@@ -1018,6 +1025,7 @@ class SerialRobot:
                 log.warning("fall: pitch %+.0f deg, roll %+.0f deg (%s), posture %s; tilt before it: pitch %s, roll %s", p, rl, way, self.posture,
                             [round(x) for x in self._pitch[-8:]], [round(x) for x in self._roll[-8:]])      # which way he went (2026-11-02: two falls with no angle on record)
                 self.last_fall = {"pitch": round(p, 1), "roll": round(rl, 1), "way": way, "posture": self.posture}
+                _start_righting(self, f"the robot saw a fall (pitch {p:+.0f} roll {rl:+.0f})")
                 return True
         return False
 
@@ -1397,6 +1405,7 @@ class SerialRobot:
             return False
         log.warning("the body reads pitch %+.0f roll %+.0f deg before a move: he has fallen (not a sag): laid in rest, no stand-up", tilt[0], tilt[1])
         self.last_fall = {"pitch": round(tilt[0], 1), "roll": round(tilt[1], 1), "way": "found fallen before a move", "posture": self.posture}
+        _start_righting(self, f"found fallen before a move (pitch {tilt[0]:+.0f} roll {tilt[1]:+.0f})")
         self.posture = "rest"
         _plain_rest_next(self)
         self._tx("krest")
@@ -1569,7 +1578,13 @@ class SerialRobot:
         if res is None:
             return None
         after = self._tilt(FINAL_TILT_S)
-        over = after is not None and max(abs(after[0]), abs(after[1])) >= math.degrees(self._fall_rad)
+        peak = float(res.get("peak_deg") or 0.0)
+        if after is None and peak >= RESEAT_BLIND_FALL_DEG:
+            self._tx("gP")
+            after = self._tilt(1.0)                       # no motion data after a re-seat that tilted him far: ask once more before judging
+        fall_deg = math.degrees(self._fall_rad)
+        now_tilt = None if after is None else max(abs(after[0]), abs(after[1]))
+        over = peak >= RESEAT_BLIND_FALL_DEG if now_tilt is None else now_tilt >= fall_deg or (peak >= fall_deg and now_tilt > STAND_LEVEL_DEG)     # tipped past the fall angle and not level again, or far over and then nothing to read (Dec 22 8:47: peak 47, no data after; he lay on his side and was stood up)
         ev = {"at": time.strftime("%Y-%m-%d %H:%M:%S"), "before": [round(tilt[0], 1), round(tilt[1], 1)], "after": None if after is None else [round(after[0], 1), round(after[1], 1)], "peak_deg": res.get("peak_deg")}
         level = after is not None and max(abs(after[0]), abs(after[1])) <= STAND_LEVEL_DEG
         try:
@@ -1587,12 +1602,34 @@ class SerialRobot:
                                          "gravity_tilt": res.get("gravity_tilt"), "echo": res.get("echo"), "context": ctx}) + "\n")
         except Exception:  # noqa: BLE001
             log.debug("re-seat log failed", exc_info=True)
-        if self._already_fell(after):
+        if over:
+            self._reseat_fell(res, after, peak)
             return "fell"
         if level:
             self._stood_at, self._stand_tilt = self._clock(), after
             return "ok"
         return None
+
+    def _reseat_fell(self, res: dict, after, peak: float) -> None:
+        """The re-seat tipped him over: a fall record when the link's own (peak 60 and over) was not written, then the self-righting, and rest, never a stand."""
+        if peak < math.degrees(self._fall_rad):
+            try:
+                from ..gait import fall_recorder
+                grav = res.get("gravity_tilt") or []
+                fall_recorder.record_from_standup({"outcome": "fell", "caller": "ball_chase.reseat", "start": "stand", "last_command": "kbalance", "echo": res.get("echo"),
+                                                   "during": {"trace": res.get("trace_full") or res.get("trace") or [], "gravity_tilt": grav, "peak_deg": peak, "peak_gravity_deg": max([g[1] for g in grav if g[1] is not None], default=None)}},
+                                                  wall_end=time.time(), source="reseat_trace")
+            except Exception:  # noqa: BLE001
+                log.debug("re-seat fall record failed", exc_info=True)
+        if self._already_fell(after):
+            return
+        log.warning("the re-seat tipped him over (peak %.0f deg, tilt after: %s): a fall, no stand-up", peak, after)
+        self.last_fall = {"pitch": None if after is None else round(after[0], 1), "roll": None if after is None else round(after[1], 1), "way": "tipped by the leg re-seat", "posture": self.posture}
+        _start_righting(self, f"re-seat tipped him ({peak:.0f} deg)")
+        self.posture = "rest"
+        _plain_rest_next(self)
+        self._tx("krest")
+        _lie_down_trace(self, "the re-seat tipped him over", before=after)
 
     def imu_alive(self, seconds: float = 1.0) -> bool:
         """Whether IMU frames are arriving (the stream switched on for `seconds`). A silent board makes every guard that reads the tilt do nothing, so the fall drill refuses to run on one."""

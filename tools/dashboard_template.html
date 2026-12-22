@@ -49,6 +49,9 @@
   .conf u { position: absolute; top: -3px; bottom: -3px; width: 3px; background: var(--ink); border-radius: 2px; text-decoration: none; }
   .conf span { position: absolute; left: 6px; top: -1px; font-size: 11px; color: var(--ink); text-shadow: 0 0 3px #000; }
   .legend { display: flex; flex-wrap: wrap; gap: 4px 16px; font-size: 12px; color: var(--ink2); margin: 6px 0 2px; }
+  .gcharts { display: grid; grid-template-columns: repeat(auto-fit, minmax(380px, 1fr)); gap: 18px 26px; margin: 14px 0 6px; }
+  .gcharts h3 { font-size: 14px; font-weight: 650; margin: 0; }
+  .gcharts .sub { font-size: 12px; margin: 0 0 6px; }
   .legend i { display: inline-block; width: 10px; height: 10px; border-radius: 2px; margin-right: 5px; vertical-align: -1px; }
   ul.next { list-style: none; margin: 8px 0 0; padding: 0; }
   ul.next li { padding: 10px 0 10px 18px; border-top: 1px solid var(--grid); position: relative; }
@@ -58,7 +61,7 @@
   details { margin-top: 10px; color: var(--ink2); font-size: 12px; }
   table { border-collapse: collapse; width: 100%; margin-top: 6px; }
   td, th { text-align: left; padding: 3px 8px 3px 0; border-bottom: 1px solid var(--grid); }
-  @media (max-width: 560px) { .rec { grid-template-columns: 80px 1fr; } .rec .conf { grid-column: 1 / -1; } .row2 { grid-template-columns: 1fr; } .when { font-size: 24px; } }
+  @media (max-width: 560px) { .rec { grid-template-columns: 80px 1fr; } .rec .conf { grid-column: 1 / -1; } .row2, .gcharts { grid-template-columns: 1fr; } .when { font-size: 24px; } }
 </style>
 </head>
 <body>
@@ -109,6 +112,84 @@ function lineChart(el, series, o) {
     showTip(e, `<b>${p[1]}${o.unit}</b><br>${fmtT(p[0])}`);
   });
   hit.addEventListener("mouseleave", () => { cx.setAttribute("visibility", "hidden"); cd.setAttribute("visibility", "hidden"); hideTip(); });
+}
+// Goal graphs. Every bar and dot carries data-tip (shown on hover); blue = worked, orange = did not, gray = not counted or not measured. The tables under each goal hold the same numbers.
+const esc = (v) => String(v ?? "").replace(/&/g, "&amp;").replace(/"/g, "&quot;").replace(/</g, "&lt;");
+const OKC = { yes: "#338ced", no: "#e76624", na: "#6b6b6b" };
+const okc = (a) => !a.counted ? OKC.na : a.success ? OKC.yes : OKC.no;
+const nm = (a) => a.number == null ? "–" : "#" + a.number;
+const tipOf = (a, extra) => esc(`<b>${nm(a)} · ${fmtT(a.t)}</b><br>${extra ? extra + "<br>" : ""}${esc(a.text || a.code)}`);
+const key = (rows) => `<div class="legend">${rows.map(([c, t]) => `<span><i style="background:${c}"></i>${t}</span>`).join("")}</div>`;
+const chart = (title, sub, body, legend) => `<div><h3>${title}</h3><p class="sub">${sub}</p>${legend ? key(legend) : ""}${body}</div>`;
+const nice = (m) => { const p = 10 ** Math.floor(Math.log10(m || 1)); return [1, 2, 4, 5, 10].map(k => k * p).find(v => v >= m) || m; };
+function hBars(rows) {                                  // [{name, v, of, tip}]
+  const W = 480, rh = 28, L = 128, R = 74, m = Math.max(...rows.map(r => r.of ?? r.v), 1);
+  return `<svg viewBox="0 0 ${W} ${rows.length * rh}" role="img">` + rows.map((r, i) => {
+    const y = i * rh + 6, w = (v) => v / m * (W - L - R);
+    return `<g data-tip="${esc(r.tip || `<b>${esc(r.name)}</b><br>${r.v}${r.of ? " of " + r.of : ""}`)}"><rect x="0" y="${i * rh}" width="${W}" height="${rh}" fill="transparent"/><text x="${L - 8}" y="${y + 12}" text-anchor="end" style="fill:var(--ink)">${esc(r.name)}</text>` +
+      (r.of ? `<rect x="${L}" y="${y}" width="${w(r.of)}" height="16" rx="4" fill="#303030"/>` : "") + (r.v ? `<rect x="${L}" y="${y}" width="${Math.max(3, w(r.v))}" height="16" rx="4" fill="${r.c || OKC.yes}"/>` : "") +
+      `<text x="${L + w(r.of ?? r.v) + 7}" y="${y + 12}" style="fill:var(--ink)">${r.v}${r.of ? ` · ${Math.round(100 * r.v / r.of)}%` : ""}</text></g>`;
+  }).join("") + `</svg>`;
+}
+function vBars(rows, o) {                               // [{x, parts: [[value, color]], tip, none}]; none = a value that was not measured (hollow ring)
+  const W = 480, H = 200, L = 34, R = 6, T = 14, B = 24, m = nice(Math.max(...rows.map(r => r.parts.reduce((s, p) => s + p[0], 0)), o.min || 1));
+  const y = (v) => T + (1 - v / m) * (H - T - B), step = (W - L - R) / Math.max(rows.length, 4), bw = Math.min(26, step * 0.68), every = Math.ceil(rows.length / 10);
+  let s = `<svg viewBox="0 0 ${W} ${H}" role="img">`;
+  for (let i = 0; i <= 4; i++) s += `<line x1="${L}" x2="${W - R}" y1="${y(m * i / 4)}" y2="${y(m * i / 4)}" stroke="#303030"/><text x="${L - 5}" y="${y(m * i / 4) + 4}" text-anchor="end">${+(m * i / 4).toFixed(1)}</text>`;
+  if (o.line != null) s += `<line x1="${L}" x2="${W - R}" y1="${y(o.line)}" y2="${y(o.line)}" stroke="#9c9c9c" stroke-dasharray="5 4"/>`;
+  rows.forEach((r, i) => {
+    const cx = L + step * (i + 0.5); let base = 0;
+    s += `<g data-tip="${r.tip}"><rect x="${cx - step / 2}" y="${T}" width="${step}" height="${H - T - B}" fill="transparent"/>`;
+    if (r.none) s += `<circle cx="${cx}" cy="${y(0) - 9}" r="5" fill="none" stroke="${r.none}" stroke-width="2"/>`;
+    r.parts.forEach(([v, c]) => { if (v > 0) { const h = y(base) - y(base + v); s += `<rect x="${cx - bw / 2}" y="${y(base + v)}" width="${bw}" height="${Math.max(1, h - (base ? 2 : 0))}" rx="${Math.min(3, h / 2)}" fill="${c}"/>`; base += v; } });
+    if (r.top) s += `<text x="${cx}" y="${y(base) - 4}" text-anchor="middle" style="fill:var(--ink)">${r.top}</text>`;
+    if (i % every === 0) s += `<text x="${cx}" y="${H - 7}" text-anchor="middle">${r.x}</text>`;
+    s += `</g>`;
+  });
+  return s + `</svg>`;
+}
+function aimMap(pts, o) {                               // where the target was: sideways degrees across, inches ahead up; the shaded box is the allowed window
+  const W = 480, H = 230, L = 40, R = 10, T = 10, B = 36, xm = Math.max(Math.ceil(Math.max(o.deg || 0, ...pts.map(p => Math.abs(p.deg))) * 1.25 / 5) * 5, 5);
+  const lo = o.lo0 ? 0 : Math.floor(Math.min(o.y0, ...pts.map(p => p.in)) - 1), hi = Math.ceil(Math.max(o.y1, ...pts.map(p => p.in)) + 1);
+  const x = (d) => L + (d + xm) / (2 * xm) * (W - L - R), y = (v) => T + (1 - (v - lo) / (hi - lo)) * (H - T - B);
+  let s = `<svg viewBox="0 0 ${W} ${H}" role="img">`;
+  if (o.deg) s += `<rect x="${x(-o.deg)}" y="${y(o.y1)}" width="${x(o.deg) - x(-o.deg)}" height="${y(o.y0) - y(o.y1)}" fill="rgba(156,156,156,.16)" stroke="#9c9c9c" stroke-dasharray="5 4"/>`;
+  for (let i = 0; i <= 4; i++) { const v = lo + (hi - lo) * i / 4; s += `<line x1="${L}" x2="${W - R}" y1="${y(v)}" y2="${y(v)}" stroke="#303030"/><text x="${L - 5}" y="${y(v) + 4}" text-anchor="end">${+v.toFixed(1)}</text>`; }
+  [-xm, 0, xm].forEach(d => { s += `<text x="${x(d)}" y="${H - 20}" text-anchor="${d < 0 ? "start" : d > 0 ? "end" : "middle"}">${d > 0 ? "+" : ""}${d}°</text>`; });
+  s += `<line x1="${x(0)}" x2="${x(0)}" y1="${T}" y2="${H - B}" stroke="#474747"/><text x="${(L + W - R) / 2}" y="${H - 4}" text-anchor="middle">${o.xlab}</text>`;
+  pts.forEach(p => { s += `<g data-tip="${p.tip}"><circle cx="${x(p.deg)}" cy="${y(p.in)}" r="13" fill="transparent"/><circle cx="${x(p.deg)}" cy="${y(p.in)}" r="6" fill="${p.c}" stroke="#191919" stroke-width="2"/></g>`; });
+  return s + `</svg>`;
+}
+const mode = (v) => { const c = {}; v.filter(x => x != null).forEach(x => c[x] = (c[x] || 0) + 1); const k = Object.entries(c).sort((p, q) => q[1] - p[1])[0]; return k ? +k[0] : null; };
+function historyChart(g) {
+  if (!g.history || g.history.length < 2) return "";
+  return chart("Success by session", "Percent of counted attempts that worked, by hardware session; blue is this one", vBars(g.history.map(s => ({
+    x: new Date(s.t * 1000).toLocaleDateString([], { month: "short", day: "numeric" }), parts: [[100 * s.ok / s.n, s.t >= D.session.start - 600 ? OKC.yes : "#6b6b6b"]], top: `${s.ok}/${s.n}`,
+    tip: esc(`<b>${fmtT(s.t)}, ${new Date(s.t * 1000).toLocaleDateString()}</b><br>${s.ok} of ${s.n} worked (${Math.round(100 * s.ok / s.n)}%)`) })), { min: 100 }));
+}
+function resultsChart(g) {
+  const c = {}; g.attempts.forEach(a => { const k = a.code.replace(/_/g, " "); (c[k] = c[k] || { name: k, v: 0, c: okc(a) }).v++; });
+  return chart("How the attempts ended", `${g.attempts.length} attempt${g.attempts.length > 1 ? "s" : ""}`, hBars(Object.values(c).sort((p, q) => q.v - p.v)), [[OKC.yes, "worked"], [OKC.no, "did not"], [OKC.na, "not counted"]]);
+}
+function goalCharts(g) {
+  const A = g.attempts, n = A.length, count = (f) => A.filter(f).length;
+  let h = "";
+  if (g.goal === "ball_punt") {
+    const P = A.filter(a => a.ball.punted), aim = P.filter(a => a.ball.at_in != null && a.ball.bearing != null), rng = mode(aim.map(a => a.ball.range_in)), deg = mode(aim.map(a => a.ball.align_deg));
+    h += chart("How far each attempt got", "Share of all attempts that reached each step", hBars([["found the ball", a => a.ball.found], ["punted", a => a.ball.punted], ["hit the ball", a => a.ball.punted && a.ball.hit]].map(([name, f]) => ({ name, v: count(f), of: n }))));
+    h += resultsChart(g);
+    if (P.length) h += chart("How far the ball went", "Inches per punt; a hollow ring = the ball went out of sight, so the distance was not measured", vBars(P.map(a => ({ x: nm(a), parts: a.ball.moved_in == null ? [] : [[a.ball.moved_in, okc(a)]], none: a.ball.moved_in == null ? okc(a) : null, top: a.ball.moved_in == null ? "" : Math.round(a.ball.moved_in), tip: tipOf(a, a.ball.moved_in == null ? "distance not measured" : a.ball.moved_in + " in") })), { min: 10 }), [[OKC.yes, "worked"], [OKC.no, "did not"]]);
+    if (aim.length) h += chart("Where the ball was when he punted", `Inches ahead of the claw and degrees off straight ahead${rng ? `; the box is the allowed range (${rng} in${deg ? `, ±${deg}°` : ""})` : ""}`, aimMap(aim.map(a => ({ deg: a.ball.bearing, in: a.ball.at_in, c: okc(a), tip: tipOf(a, `${a.ball.at_in} in, ${a.ball.bearing}°`) })), { deg, y0: 0, y1: rng || 4, lo0: true, xlab: "degrees off straight ahead (− one side, + the other)" }), [[OKC.yes, "worked"], [OKC.no, "did not"]]);
+    const TC = [["moving", "#338ced", "moving"], ["looking", "#e76624", "standing still to look"], ["watching", "#9887ef", "watching the ball after the punt"], ["other", "#6b6b6b", "the rest (stand-ups, lying down, claw)"]];
+    h += chart("Where the time went", "Seconds per attempt", vBars(A.map(a => ({ x: nm(a), parts: TC.map(([k, c]) => [a.ball.time[k], c]), tip: tipOf(a, TC.map(([k, , t]) => `${t}: ${Math.round(a.ball.time[k])} s`).join("<br>")) })), {}), TC.map(([, c, t]) => [c, t]));
+  } else if (g.goal === "basket") {
+    const S = A.filter(a => a.shot.shot_in != null && a.shot.shot_deg != null), so = mode(S.map(a => a.shot.standoff_in)), tol = mode(S.map(a => a.shot.tol_in)), deg = mode(S.map(a => a.shot.tol_deg));
+    h += chart("How far each attempt got", "Share of all attempts that reached each step", hBars(["puck in claw", "lined up", "threw", "made"].map(k => ({ name: k, v: count(a => (a.funnel || {})[k]), of: n }))));
+    h += resultsChart(g);
+    if (S.length) h += chart("Where the tub was when he threw", `Inches from the claw and degrees off straight ahead${so ? `; the box is the line-up window (${so - tol} to ${so + tol} in, ±${deg}°)` : ""}`, aimMap(S.map(a => ({ deg: a.shot.shot_deg, in: a.shot.shot_in, c: okc(a), tip: tipOf(a, `${a.shot.shot_in} in, ${a.shot.shot_deg}°`) })), { deg, y0: (so || 16) - (tol || 1), y1: (so || 16) + (tol || 1), xlab: "degrees off straight ahead (− one side, + the other)" }), [[OKC.yes, "made"], [OKC.no, "missed"], [OKC.na, "not counted"]]);
+    h += chart("Where the time went", "Seconds per attempt", vBars(A.map(a => { const l = Math.min(a.shot.lineup_s || 0, a.seconds || 0); return { x: nm(a), parts: [[l, "#338ced"], [(a.seconds || 0) - l, "#6b6b6b"]], tip: tipOf(a, `line-up ${Math.round(l)} s (${a.shot.lineup_steps} steps)<br>everything else ${Math.round((a.seconds || 0) - l)} s`) }; }), {}), [["#338ced", "lining up on the tub"], ["#6b6b6b", "everything else (search, pick-up, throw)"]]);
+  } else return "";
+  return `<div class="gcharts">${h}${historyChart(g)}</div>`;
 }
 const missing = (what) => `<div class="empty">No ${what} data for this session: the Pi was off when the logs were last pulled. Run <code>bash tools/pi_read.sh logs-pull</code> with the Pi on, then rebuild.</div>`;
 
@@ -177,17 +258,18 @@ function render() {
   h += `</div>`;
 
   if (D.goals.length) {
-    h += `<div class="card"><h2>Goal runs</h2><p class="sub">Each square is one attempt</p>`;
+    h += `<div class="card"><h2>Goal runs</h2><p class="sub">Each square is one attempt: blue worked, orange did not, red fell, gray not counted</p>`;
     D.goals.forEach(g => {
       if (g.interrupted) {
         h += `<div style="margin:8px 0 2px"><b>${g.goal}</b> <span style="color:var(--crit)">· interrupted at ${fmtT(g.t)}, no result saved${g.power_lost ? " (the Pi lost power)" : ""}</span></div><div style="font-size:12px;color:var(--ink2)">${g.last_line ? "Last line of its log: " + g.last_line : "Its log has no last line."}</div>`;
         return;
       }
       const made = g.attempts.filter(a => a.code === "made").length;
-      h += `<div style="margin:8px 0 2px"><b>${g.goal}</b> <span style="color:var(--ink2)">· ${g.attempts.length} attempts${g.goal === "basket" ? `, ${made} made` : ""}</span></div><div style="display:flex;flex-wrap:wrap;gap:3px">` +
-        g.attempts.map(a => `<span title="${fmtT(a.t)} ${a.code}" style="width:22px;height:22px;border-radius:4px;background:${a.code === "made" ? "var(--blue)" : a.code === "fell" ? "var(--crit)" : "var(--orange)"};opacity:.92"></span>`).join("") + `</div>`;
+      h += `<div style="margin:8px 0 2px"><b>${g.goal}</b> <span style="color:var(--ink2)">· ${g.attempts.length} attempt${g.attempts.length > 1 ? "s" : ""}${g.goal === "basket" ? `, ${made} made` : ""}</span></div><div style="display:flex;flex-wrap:wrap;gap:3px">` +
+        g.attempts.map(a => `<span title="${fmtT(a.t)} ${a.code}" style="width:22px;height:22px;border-radius:4px;background:${a.fell ? "var(--crit)" : !a.counted ? "var(--none)" : a.success ? "var(--blue)" : "var(--orange)"};opacity:.92"></span>`).join("") + `</div>`;
       const codes = {}; g.attempts.forEach(a => codes[a.code] = (codes[a.code] || 0) + 1);
       h += `<div style="font-size:12px;color:var(--ink2);margin-top:4px">${Object.entries(codes).map(([k, v]) => `${k.replace(/_/g, " ")} ${v}`).join(" · ")}</div>`;
+      h += goalCharts(g);
       const notCounted = g.attempts.filter(a => !a.counted).length, nfell = g.attempts.filter(a => a.fell).length;
       h += `<div style="font-size:12px;color:var(--ink2);margin-top:2px">${notCounted} not counted (stopped or no result) · ${nfell} fell</div>`;
       if (g.goal === "ball_punt") {
@@ -245,6 +327,7 @@ function render() {
     fc.innerHTML = s + `</svg>`;
     fc.querySelectorAll("circle").forEach(c => { const f = D.falls.items[+c.dataset.i]; c.addEventListener("mousemove", e => showTip(e, `<b>${f.what}</b><br>${fmtT(f.t)}<br>${f.recovered === true ? "recovery righted him" : f.recovered === false ? "recovery failed" : "righting not confirmed in the record"}`)); c.addEventListener("mouseleave", hideTip); });
   }
+  document.querySelectorAll("[data-tip]").forEach(m => { m.addEventListener("mousemove", e => showTip(e, m.dataset.tip)); m.addEventListener("mouseleave", hideTip); });
   document.querySelectorAll(".rec[data-o]").forEach(r => { const o = JSON.parse(r.dataset.o); r.addEventListener("mousemove", e => showTip(e, `<b>${o.object}</b><br>${o.reads_right} read and right · ${o.miss} missed · ${o.false_read} false · ${o.unclear} unclear<br>cautious low end: precision ${pc(o.precision_low)}, recall ${pc(o.recall_low)}` + ["random", "flagged"].map(k => o[k] ? `<br>${k} pictures: ${o[k].n}, precision ${pc(o[k].precision)} (${o[k].precision_n}), recall ${pc(o[k].recall)} (${o[k].recall_n})` : "").join("") + Object.entries(o.bands).map(([k, v]) => `<br>score ${k}: ${v[0]}/${v[1]} right`).join(""))); r.addEventListener("mouseleave", hideTip); });
 }
 render();
