@@ -258,14 +258,17 @@ function render() {
   h += `</div>`;
 
   if (D.goals.length) {
-    h += `<div class="card"><h2>Goal runs</h2><p class="sub">Each square is one attempt: blue worked, orange did not, red fell, gray not counted</p>`;
-    D.goals.forEach(g => {
+    const GN = { basket: "Basket goal", ball_punt: "Ball goal", walls: "Walls", discover_objects: "Identify objects" }, GO = Object.keys(GN), rank = (g) => (GO.indexOf(g.goal) + 1) || 99;
+    const list = [...D.goals].sort((p, q) => rank(p) - rank(q));
+    list.forEach((g, gi) => {
+      if (gi) h += `</div>`;
+      h += `<div class="card"><h2>${GN[g.goal] || g.goal}</h2><p class="sub">Each square is one attempt: blue worked, orange did not, red fell, gray not counted</p>`;
       if (g.interrupted) {
-        h += `<div style="margin:8px 0 2px"><b>${g.goal}</b> <span style="color:var(--crit)">· interrupted at ${fmtT(g.t)}, no result saved${g.power_lost ? " (the Pi lost power)" : ""}</span></div><div style="font-size:12px;color:var(--ink2)">${g.last_line ? "Last line of its log: " + g.last_line : "Its log has no last line."}</div>`;
+        h += `<div style="margin:8px 0 2px"><b>${GN[g.goal] || g.goal}</b> <span style="color:var(--crit)">· interrupted at ${fmtT(g.t)}, no result saved${g.power_lost ? " (the Pi lost power)" : ""}</span></div><div style="font-size:12px;color:var(--ink2)">${g.last_line ? "Last line of its log: " + g.last_line : "Its log has no last line."}</div>`;
         return;
       }
       const made = g.attempts.filter(a => a.code === "made").length;
-      h += `<div style="margin:8px 0 2px"><b>${g.goal}</b> <span style="color:var(--ink2)">· ${g.attempts.length} attempt${g.attempts.length > 1 ? "s" : ""}${g.goal === "basket" ? `, ${made} made` : ""}</span></div><div style="display:flex;flex-wrap:wrap;gap:3px">` +
+      h += `<div style="margin:8px 0 2px"><b>${GN[g.goal] || g.goal}</b> <span style="color:var(--ink2)">· ${g.attempts.length} attempt${g.attempts.length > 1 ? "s" : ""}${g.goal === "basket" ? `, ${made} made` : ""}</span></div><div style="display:flex;flex-wrap:wrap;gap:3px">` +
         g.attempts.map(a => `<span title="${fmtT(a.t)} ${a.code}" style="width:22px;height:22px;border-radius:4px;background:${a.fell ? "var(--crit)" : !a.counted ? "var(--none)" : a.success ? "var(--blue)" : "var(--orange)"};opacity:.92"></span>`).join("") + `</div>`;
       const codes = {}; g.attempts.forEach(a => codes[a.code] = (codes[a.code] || 0) + 1);
       h += `<div style="font-size:12px;color:var(--ink2);margin-top:4px">${Object.entries(codes).map(([k, v]) => `${k.replace(/_/g, " ")} ${v}`).join(" · ")}</div>`;

@@ -30,6 +30,7 @@ FALL_WARN = 1                                   # falls: 0 good, 1 recovered war
 FB_GOOD, FB_WARN = 0.0, 0.05                    # Mac fallback share: 0 good, up to 5% warning, above critical
 REC_GOOD, REC_WARN = 0.90, 0.75                 # recognition: the lower of precision and recall (owner 2026-12-19, option C: the point estimate colors the chip, thin evidence is labeled beside it)
 BALL_MOVED_IN = 3.0                             # the ball counts as moved from this many inches on (the same line the graph draws)
+SAME_FALL_S = 10                                # fall records closer than this are one fall
 GUESS_MIN = 0.5                                 # guess-layer reads below this score are hidden (owner approved 2026-12-19)
 
 
@@ -141,7 +142,12 @@ def falls(folder: str, a: float, b: float) -> dict:
             what += " (peak %d\u00b0)" % round(sm["peak_tilt_deg"])
         # righted_s is set only when the record saw him come back upright
         rec = True if sm.get("righted_s") is not None else None
-        out.append({"t": round(t), "what": what, "kind": "start" if what.startswith("found") else "running", "recovered": rec})
+        row = {"t": round(t), "what": what, "kind": "start" if what.startswith("found") else "running", "recovered": rec}
+        if out and row["t"] - out[-1]["t"] <= SAME_FALL_S and row["kind"] == out[-1]["kind"]:       # one fall, two records: the move's own trace, then the stand guard's a second later (Dec 22)
+            old = out[-1]
+            out[-1] = {**row, "t": old["t"], "what": what if "peak" in what else old["what"], "recovered": rec if rec is not None else old["recovered"]}
+            continue
+        out.append(row)
     return {"items": out}
 
 

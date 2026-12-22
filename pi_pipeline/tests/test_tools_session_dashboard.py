@@ -1,5 +1,6 @@
 """The session dashboard's goal graphs: the numbers behind them come from the attempt's own record, and an unmeasured value stays None."""
 import importlib.util
+import json
 import os
 
 ROOT = os.path.dirname(os.path.dirname(os.path.dirname(os.path.abspath(__file__))))
@@ -39,3 +40,10 @@ def test_history_splits_sessions_and_keeps_one_scoring_epoch():
         return {"kind": "attempt", "goal": "basket", "time": t, "scoring_epoch": epoch, "outcome": {"score": score, "success": ok}}
     rows = [a("2026-01-01 09:00:00", True, epoch=1), a("2026-01-02 09:00:00", True), a("2026-01-02 09:10:00", False), a("2026-01-02 09:20:00", False, score=None), a("2026-01-03 09:00:00", True)]
     assert [(h["ok"], h["n"]) for h in dash.history(rows, "basket", dash.ts("2026-01-04 00:00:00"))] == [(1, 2), (1, 1)]
+
+
+def test_two_records_of_one_fall_count_once(tmp_path):
+    for stamp, summary in (("20260102_100000", {}), ("20260102_100001", {"peak_tilt_deg": 149.0}), ("20260102_100500", {})):
+        (tmp_path / f"{stamp}.json").write_text(json.dumps({"summary": {"first_over_20_s": 1.0, **summary}}))
+    items = dash.falls(str(tmp_path), dash.ts("2026-01-02 09:00:00"), dash.ts("2026-01-02 11:00:00"))["items"]
+    assert [i["what"] for i in items] == ["tipped while running (peak 149\u00b0)", "tipped while running"]
