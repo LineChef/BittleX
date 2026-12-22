@@ -188,6 +188,16 @@ function goalCharts(g) {
     h += resultsChart(g);
     if (S.length) h += chart("Where the tub was when he threw", `Inches from the claw and degrees off straight ahead${so ? `; the box is the line-up window (${so - tol} to ${so + tol} in, ±${deg}°)` : ""}`, aimMap(S.map(a => ({ deg: a.shot.shot_deg, in: a.shot.shot_in, c: okc(a), tip: tipOf(a, `${a.shot.shot_in} in, ${a.shot.shot_deg}°`) })), { deg, y0: (so || 16) - (tol || 1), y1: (so || 16) + (tol || 1), xlab: "degrees off straight ahead (− one side, + the other)" }), [[OKC.yes, "made"], [OKC.no, "missed"], [OKC.na, "not counted"]]);
     h += chart("Where the time went", "Seconds per attempt", vBars(A.map(a => { const l = Math.min(a.shot.lineup_s || 0, a.seconds || 0); return { x: nm(a), parts: [[l, "#338ced"], [(a.seconds || 0) - l, "#6b6b6b"]], tip: tipOf(a, `line-up ${Math.round(l)} s (${a.shot.lineup_steps} steps)<br>everything else ${Math.round((a.seconds || 0) - l)} s`) }; }), {}), [["#338ced", "lining up on the tub"], ["#6b6b6b", "everything else (search, pick-up, throw)"]]);
+  } else if (g.goal === "walls") {
+    const M = 40, E = A.slice(-M), set = mode(A.map(a => a.turn_in));
+    h += resultsChart(g);
+    h += chart("What the camera read when he turned", `Inches as read, one per wall event${n > M ? ` (the last ${M} of ${n})` : ""}. This is not a measured distance: 8 is the lowest reading, and walls 16 to 40 in away have also read 8${set ? `. Turn setting: ${set} in` : ""}. Hollow ring = no reading logged, as with a bump`,
+      vBars(E.map((a, i) => ({ x: i + 1 + n - E.length, parts: a.nearest_in == null ? [] : [[a.nearest_in, okc(a)]], none: a.nearest_in == null ? okc(a) : null, top: a.nearest_in == null || E.length > 20 ? "" : a.nearest_in, tip: tipOf(a, `${esc(a.source || "")}${a.nearest_in == null ? ", distance not logged" : ", " + a.nearest_in + " in"}`) })), { min: 24 }), [[OKC.yes, "turned away"], [OKC.no, "bumped or touched"], [OKC.na, "not counted"]]);
+  } else if (g.goal === "discover_objects") {
+    const sum = (k) => A.reduce((x, a) => x + ((a.disc || {})[k] || 0), 0), pics = sum("pictures");
+    h += chart("What the pictures gave", "All runs together", hBars([{ name: "pictures", v: pics }, { name: "usable", v: sum("usable"), of: pics || null }, { name: "new things", v: sum("new_candidates") }, { name: "known things seen", v: sum("grown_candidates") }, { name: "people", v: sum("people") }]));
+    h += chart("Pictures per run", "How many each run took, and how many could be used", vBars(A.map(a => { const d = a.disc || {}, u = d.usable || 0, p = d.pictures || 0; return { x: nm(a), parts: [[u, OKC.yes], [Math.max(0, p - u), OKC.no]], top: p, tip: tipOf(a, `${u} usable of ${p}`) }; }), { min: 4 }), [[OKC.yes, "usable"], [OKC.no, "not usable"]]);
+    h += resultsChart(g);
   } else return "";
   return `<div class="gcharts">${h}${historyChart(g)}</div>`;
 }

@@ -288,7 +288,7 @@ def attempt_row(r: dict) -> dict:
            "ended": r.get("ended") or "?", "counted": out.get("score") is not None, "fell": code == "fell" or r.get("ended") == "fell" or bool(thr.get("fell")),
            "number": r.get("number"), "success": out.get("success")}
     if r.get("goal") == "walls":
-        row.update({"nearest_in": nums.get("nearest_in"), "source": nums.get("source"), "touch_s": nums.get("seconds_to_touch"), "why": nums.get("steer_why")})
+        row.update({"nearest_in": nums.get("nearest_in"), "source": nums.get("source"), "touch_s": nums.get("seconds_to_touch"), "why": nums.get("steer_why"), "turn_in": (r.get("settings") or {}).get("wall_turn_in")})
     if r.get("goal") == "discover_objects":
         ex = r.get("extra") or {}
         row["disc"] = {k: nums.get(k, ex.get(k)) for k in ("pictures", "usable", "new_candidates", "grown_candidates", "people", "places")}
@@ -323,7 +323,7 @@ def goals(journal: list, a: float, b: float) -> list:
             continue
         g = by.setdefault(r.get("goal", "?"), [])
         g.append(attempt_row(r))
-    out = [{"goal": k, "attempts": v, **({"history": history(journal, k, b + 600)} if k in ("ball_punt", "basket") else {})} for k, v in by.items()]
+    out = [{"goal": k, "attempts": v, **({"history": history(journal, k, b + 600)} if k in ("ball_punt", "basket", "walls", "discover_objects") else {})} for k, v in by.items()]
     ended = {r.get("session"): r for r in journal if r.get("kind") == "session_end"}
     for st in [r for r in journal if r.get("kind") == "session_start" and a - 600 <= ts(r.get("time")) <= b + 600]:
         end = ended.get(st.get("session"))
