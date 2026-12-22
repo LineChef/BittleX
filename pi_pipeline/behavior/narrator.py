@@ -42,7 +42,9 @@ _RULES = (
 _WALL = re.compile(r"^wall (ahead|blocked) \(([\d.]+) in.*?\): turn (left|right)")
 
 
-GOAL_LINES = ("searching for the puck", "searching for the basket", "target acquired", "Got it.", "Missed.", "I lost the ball", "backing up", "punting", "searching")
+SHOT_LINE = "Kobee!"      # said right before a basket throw (owner, 2026-12-22: "Kobe", sounding KOH-bee); spelled so: Piper reads "Kobe" without the "ee"
+
+GOAL_LINES = (SHOT_LINE, "searching for the puck", "searching for the basket", "target acquired", "Got it.", "Missed.", "I lost the ball", "backing up", "punting", "searching")
 """The fixed lines the goals say through `announce` (basket and ball). Pre-made like the narration, so a goal session that released the speech engine for memory (`release_speech`) plays them from the cache at once instead of loading Piper (about 155 MB) with the Pi at 65 MB free (owner, 2026-12-12: "searching for the puck" was not heard)."""
 
 

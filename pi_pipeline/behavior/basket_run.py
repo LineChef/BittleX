@@ -1459,6 +1459,16 @@ def _say_target(announce) -> None:
             pass
 
 
+def _say_shot(announce) -> None:
+    """"Kobe" aloud right before the throw (owner, 2026-12-22). Spoken to its end before the throw starts, so the pre-throw sag check that follows still covers the wait. Never raises."""
+    if announce is not None:
+        try:
+            from .narrator import SHOT_LINE
+            announce(SHOT_LINE)
+        except Exception:  # noqa: BLE001
+            pass
+
+
 def find_tub_ahead(env, say=print, announce=None) -> tuple:
     """The after-throw look did not read the tub: walk forward in short bursts, a quick picture after each, until it is read (owner, 2026-11-25: it is always right in front of him, he may just need to get closer). Returns (reading or None after BLIND_BURSTS, how many bursts it took). Raises Fell if a walk ends in a fall."""
     _say_searching(announce, "searching for the basket")
@@ -1666,6 +1676,7 @@ def _attempt_once(env, rec: dict, holding: bool, say=print, persist=lambda state
             return why, False
         holding = True
     say(f"attempt {n}: {'throw (holding the puck)' if holding else 'pick up and throw'}")
+    _say_shot(announce)
     sent_at = time.time()
     holds_fn = getattr(getattr(env, "link", None), "stand_holds_before", None)
     holds = holds_fn() if callable(holds_fn) else None                            # the stand holds of the stand before the throw (owner approved 2026-12-06, STATUS 23: compared with the throw falls)

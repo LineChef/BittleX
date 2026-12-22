@@ -708,6 +708,15 @@ def test_every_way_an_attempt_can_stop_but_a_fall_ends_with_him_lying_down():
     assert br.run_sequence(E([ok()], fell_in_look=True), say=lambda s: None)["outcome"] == "fell" and lies == [1]  # only the lie-down after the throw: a fall is the guards' to handle, no command is sent to a fallen G2
 
 
+def test_he_says_kobe_right_before_each_throw():
+    order = []
+    env = Env([ok()], puck_after=[(14.0, 0.0)])
+    real = env.throw
+    env.throw = lambda holding: order.append("throw") or real(holding)
+    br.attempt_once(env, {"attempt": 1}, False, say=lambda s: None, announce=order.append)
+    assert order[order.index("throw") - 1] == "Kobee!" and order.count("Kobee!") == 1
+
+
 def test_he_says_target_acquired_when_he_finds_the_puck_and_only_then():
     said = []
     env = Env([ok()], puck_after=[(14.0, 0.0)])                                                               # the puck seen on the floor right after the throw
@@ -739,6 +748,8 @@ def test_he_says_which_thing_he_is_searching_for_when_a_search_begins():
     env = Env([ok()], puck_after=["behind"])                                                                  # not in the tub, not on the floor in view: the circle searches for the puck
     env.w.hidden = (14.0, 20.0)
     br.attempt_once(env, {"attempt": 1}, False, say=lambda s: None, announce=said.append)
+    assert said[0] == "Kobee!"                                                                                # the throw's own word comes first
+    said = said[1:]
     assert said[0] == "searching for the puck" and said[-1] == "target acquired" and said.count("searching for the puck") == 1
     said.clear()
     env = Env([ok()], puck_after=["in"])
