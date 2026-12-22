@@ -980,6 +980,7 @@ def test_the_wall_reading_leaves_out_the_balls_own_columns(monkeypatch):
     from pi_pipeline.vision import wall_distance as wd
     monkeypatch.setattr(wd, "estimate", lambda img, cal: wd.WallEstimate(20.0, [None, None, 20.0, None, 80.0], False, "left", "x"))
     monkeypatch.setattr("pi_pipeline.vision.embedder.to_image", lambda j: j)
+    monkeypatch.setattr(wd, "no_view", lambda img: False)                                      # the picture is a stand-in here
     ball = reading(8, 0)                                                                       # centred, 20 px wide: the middle column group
     seen = walls.wall_seen(b"jpeg", ball, object())
     assert seen.nearest_in == round(80.0 / wd.IN_TO_CM, 1) and seen.turn == "left"               # the 20 cm "wall" was the ball itself
@@ -1204,6 +1205,7 @@ def test_the_wall_reading_carries_the_fields_the_global_rules_read(monkeypatch):
     from pi_pipeline.vision import wall_distance as wd
     monkeypatch.setattr(wd, "estimate", lambda img, cal: wd.WallEstimate(20.0, [60.0, 100.0, 30.0, 55.0, 100.0], False, "right", "x"))
     monkeypatch.setattr("pi_pipeline.vision.embedder.to_image", lambda j: j)
+    monkeypatch.setattr(wd, "no_view", lambda img: False)                                      # the picture is a stand-in here
     mem = {}
     first = walls.wall_seen(b"jpeg", reading(8, 0), object(), mem)                            # the ball in the middle column group: its columns are left out
     assert first.nearest_in == round(55.0 / wd.IN_TO_CM, 1) and first.near_groups == 2 and first.ahead_votes == 1 and first.state == "far" and not first.confirmed

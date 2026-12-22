@@ -140,6 +140,15 @@ def line_finder_on() -> bool:
         return False
 
 
+DARK_P95 = 50.0                   # a picture whose brightest twentieth is darker than this (0..255) shows nothing: the black ones after a camera restart read 27 to 34, real pictures 200 and more
+
+
+def no_view(img) -> bool:
+    """The picture is black (the camera's first ones after it restarted): it says nothing about walls, so every mode drops it instead of reading "clear" (2026-12-22: 3 of a run's first 7 wall looks)."""
+    import numpy as np
+    return bool(np.percentile(np.asarray(img.convert("L"), dtype=float), 95) < DARK_P95)
+
+
 LINE_MIN_IN = 8.0                 # the line finder's readings are not passed on below this: the rules that say "he has hit it" were set with a reader that never went lower
 
 

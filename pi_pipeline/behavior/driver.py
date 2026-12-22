@@ -384,6 +384,7 @@ class BehaviorDriver:
         self._wall_state = wall_rules.WallReactionState("driver", clock=clock)        # the one wall rule set's memory: repeat history and the reaction log pair
         self._clear_pending = False               # a turn-away just ran: the first look after it must show a clear path (`_clear_path_check`)
         self._clear_tries = 0                     # turns in a row the clear-path check made without finding a clear path
+        self._walked_t = float("-inf")            # the newest tick on which the roam walked or turned on its own (a wall look newer than this still describes what is ahead)
         self._wall_vet: dict = {}                 # the stuck-reading count (wall_rules.unbelieved)
         self._t_last_activity = clock()
         # transition tracking, for DIAG events
@@ -557,7 +558,8 @@ class BehaviorDriver:
     LEG_SPEED_IN_S = 3.5         # his walking speed for that sum (about 0.09 m/s)
     HIT_BACK_S = wall_rules.HIT_BACK_S           # how long he backs up (the value lives in behavior/wall_rules.py, the one home)
     HIT_TURN_RAD = wall_rules.HIT_TURN_RAD       # about 150 degrees: turn around toward the open side
-    WALL_STALE_S = 8.0           # a wall look older than this is not acted on
+    WALL_STALE_S = 8.0           # a wall look older than this is not acted on ...
+    WALL_HELD_S = 30.0           # ... unless he has not walked since it was taken (a back-up or picture stop held him): then up to this old (2026-12-22: a wall read at 10 in was 21 s old when he moved off, was dropped, and he walked into it)
     WALL_TURN_RAD = 0.9          # about 50 degrees away from a near wall
     WALL_BLOCKED_RAD = 1.4       # about 80 degrees when the wall fills the floor strip itself
     WALL_TURN_HOLD_S = 4.0       # a turn takes a few seconds: no new reaction until it should be done
@@ -606,7 +608,7 @@ class BehaviorDriver:
         self._wall_state.log_after(w)             # the first look after a reaction: where the wall is now (wall_turns.jsonl)
         if self._wall_unbelieved(w):
             return None                           # the camera's "8 in, again" is not believed (the chase's rule); the IMU contact sequence still handles a real wall
-        if w.t <= self._wall_seen_t or now - w.t > self.WALL_STALE_S:
+        if w.t <= self._wall_seen_t or now - w.t > (self.WALL_HELD_S if self._walked_t < w.t else self.WALL_STALE_S):
             return None
         kind = wall_rules.reaction(w, None)         # the one rule set (no target distance here: the exploration has none)
         if kind is None:
@@ -971,6 +973,8 @@ class BehaviorDriver:
                 decisions.log("explore", "leg_cap", f"leg capped at {cap:.1f} s by {why}", chose={"cap_s": round(cap, 1)}, inputs={"look_age_s": None if w is None or getattr(w, "t", None) is None else round(now - w.t, 1)})
         leg_t0 = self.explorer._leg_start
         d = self.explorer.decide(list(i.frame), now)
+        if d.action is not ExploreAction.HOLD:
+            self._walked_t = now
         if d.action is ExploreAction.HOLD and d.reason == "leg done" and leg_t0 is not None:
             if self._leg_log is None:
                 self._leg_log = leg_plan.LegLog()

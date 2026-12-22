@@ -177,3 +177,32 @@ def test_the_chase_reads_walls_with_the_same_finder(monkeypatch):
     room(base=107, board=32).save(b, "JPEG", quality=95)
     w = wall_seen(b.getvalue(), None, _cal(), {})
     assert w.near_groups == 5 and w.nearest_in < 12
+
+
+def test_a_black_picture_is_no_wall_look_in_any_mode():
+    import inspect
+    import io
+    from PIL import Image
+    from pi_pipeline import explore_session
+    from pi_pipeline.goals.walls import wall_seen
+    from pi_pipeline.vision.wall_distance import no_view
+    black = Image.new("RGB", (240, 240), (24, 23, 22))
+    assert no_view(black) and not no_view(room())
+    b = io.BytesIO()
+    black.save(b, "JPEG")
+    mem = {"votes": [True], "state": "near"}
+    assert wall_seen(b.getvalue(), None, _cal(), mem) is None and mem == {"votes": [True], "state": "near"}      # not "clear"
+    assert "wd.no_view(" in inspect.getsource(explore_session)
+
+
+def test_one_solid_close_line_is_enough_to_turn(monkeypatch):
+    from pi_pipeline.behavior.wall_rules import reaction
+    from pi_pipeline.vision.wall_distance import WallReading
+
+    def w(inches, groups):
+        return WallReading(0.0, "far", inches, "left", False, groups, 1)
+    _line_on(monkeypatch)
+    assert reaction(w(12.7, 3)) == "ahead"
+    assert reaction(w(12.7, 2)) is None and reaction(w(17.0, 3)) is None
+    monkeypatch.setenv("G2_WALL_FINDER", "blocks")
+    assert reaction(w(12.7, 3)) is None

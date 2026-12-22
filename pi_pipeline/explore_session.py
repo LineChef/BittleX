@@ -127,6 +127,10 @@ def _start_interest(survey, saver, vision, rt, settings, args, link=None):
                 nav_snap(snap)
                 return
             img = to_image(snap.jpeg)
+            if wd.no_view(img):                                          # black, after a camera restart: not a look at all (the last real one keeps its age, so the blind-walking cap still counts)
+                log.info("wall look dropped: the picture is black, another one soon")
+                watch.every_s = fast_s
+                return
             est = wall_log.look(snap.jpeg, img)
             if trial is not None and est.read is not None:
                 was = est.old or est

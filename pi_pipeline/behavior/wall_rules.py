@@ -130,6 +130,9 @@ def unbelieved(w, state: dict) -> bool:
     return state.get("stuck", 0) >= STUCK_LOOKS
 
 
+SOLID_IN, SOLID_GROUPS = 16.0, 3     # the wall line finder: one look is enough for a line this close across this many of the five column groups (2026-12-22: a wall read right at 12.7 in waited for a second look, the camera gave none, and he hit it; on the marked pictures this adds no false alarm among the 34 far ones and 1 in 67 others)
+
+
 def reaction(w, target_in: float | None = None) -> str | None:
     """What this wall look asks for, for any mode: "blocked", "parallel" (a wall along one side, two looks in a row: pivot 90 degrees away), "ahead" (turn away) or None. `w` is a `WallReading` or a `ball_chase.WallSeen` (state, nearest_in, near_groups, ahead_votes, confirmed)."""
     if w is None:
@@ -140,11 +143,12 @@ def reaction(w, target_in: float | None = None) -> str | None:
     ahead = w.near_groups >= AHEAD_GROUPS and w.ahead_votes >= 2         # two of the five column groups of one picture read TURN_IN or closer on two of the newest three looks
     agree = w.near_groups >= AHEAD_GROUPS                                # a close reading needs two column groups behind it (2026-11-18: one group read 8 in off a grout line)
     very_near = w.nearest_in is not None and w.nearest_in <= stop_in()
+    solid = line_finder_on() and w.nearest_in is not None and w.nearest_in <= SOLID_IN and w.near_groups >= SOLID_GROUPS
     if blocked:
         return "blocked"
     if getattr(w, "parallel", None) is not None:
         return "parallel"
-    if ahead or (very_near and agree) or (w.state == "near" and w.confirmed and agree):
+    if ahead or solid or (very_near and agree) or (w.state == "near" and w.confirmed and agree):
         return "ahead"
     return None
 

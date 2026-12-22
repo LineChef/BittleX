@@ -371,6 +371,22 @@ def test_walls_goal_reads_parallel_only_on_the_second_look_in_a_row(monkeypatch)
     est = wd.WallEstimate(10 * 2.54, _cm(10, 12, None, None, None), False, "right", "x")
     monkeypatch.setattr(wd, "estimate", lambda img, cal: est)
     monkeypatch.setattr("pi_pipeline.vision.embedder.to_image", lambda j: None)
+    monkeypatch.setattr(wd, "no_view", lambda img: False)                      # no real picture here
     mem: dict = {}
     assert walls.wall_seen(b"j", None, object(), mem).parallel is None
     assert walls.wall_seen(b"j", None, object(), mem).parallel == "left"
+
+
+def test_an_old_near_look_still_turns_him_when_he_has_not_walked_since(monkeypatch):
+    d, c = _explorer(monkeypatch)
+    d._walked_t = c() - 25.0                                                   # a back-up and a picture stop held him since
+    t = d.tick(DriverInputs(frame=[], wall=_wall(c, turn="left", inches=9.9, groups=3, votes=1, confirmed=False, age=21.0)))
+    assert [x for x in payloads(t, EffectKind.TURN) if x < 0]
+
+
+def test_an_old_near_look_is_dropped_once_he_has_walked_or_after_30_s(monkeypatch):
+    for walked, age in ((5.0, 21.0), (40.0, 31.0)):
+        d, c = _explorer(monkeypatch)
+        d._walked_t = c() - walked
+        t = d.tick(DriverInputs(frame=[], wall=_wall(c, turn="left", inches=9.9, groups=3, votes=1, confirmed=False, age=age)))
+        assert not any(p[0] == "wall.steer" for p in payloads(t, EffectKind.DIAG))

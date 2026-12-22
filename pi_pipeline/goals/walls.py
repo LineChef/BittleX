@@ -161,11 +161,14 @@ def wall_seen(jpeg: bytes, ball, cal, memory: dict | None = None):
     import time
     from ..behavior.ball_chase import WallSeen
     from ..vision.embedder import to_image
-    from ..vision.wall_distance import AHEAD_GROUPS, GROUPS, IN_TO_CM, NEAR_IN, TURN_IN, estimate, parallel_side
+    from ..vision.wall_distance import AHEAD_GROUPS, GROUPS, IN_TO_CM, NEAR_IN, TURN_IN, estimate, no_view, parallel_side
     if not jpeg:
         return None
     mem = memory if memory is not None else {}
-    est = estimate(to_image(jpeg), cal)
+    img = to_image(jpeg)
+    if no_view(img):
+        return None                                               # a black picture says nothing (the exploration drops it too)
+    est = estimate(img, cal)
     now = time.monotonic()
     prev_state = mem.get("state")
     if est.blocked:

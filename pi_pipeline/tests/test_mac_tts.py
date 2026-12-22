@@ -127,7 +127,6 @@ def test_piper_speaks_locally_when_the_mac_stops_answering(mac):
 
 def test_a_client_that_is_not_in_the_allow_list_gets_403_and_loopback_is_always_allowed(mac, monkeypatch):
     """Owner, 2026-12-19: the Mac service answers the Pi only (`--allow`), bound to the Wi-Fi address."""
-    import urllib.error
     import urllib.request
     svc = sys.modules["mac_embed_service"]
     assert urllib.request.urlopen(mac.url + "/health", timeout=3).status == 200                 # no allow list (the tests' default): anyone
@@ -140,4 +139,3 @@ def test_a_client_that_is_not_in_the_allow_list_gets_403_and_loopback_is_always_
     assert _H()._client_ok() is False
     _H.client_address = ("192.168.1.50", 1)
     assert _H()._client_ok() is True
-    del urllib.error
