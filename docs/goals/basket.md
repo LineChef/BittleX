@@ -27,6 +27,7 @@ A round, step by step
    - A reading cut off by the picture's edge is a hint only: for up to two in a row he answers with a turn of at most 10 degrees or another picture, never a walk or back-up.
    - An untrusted "too close" reading (far from where the last move should have put the tub, or with nothing to check it against) gets a 3-inch step forward and a new picture instead of a back-up, at most twice in a row: facing a bright room the tub reads 9 to 12 inches when it is 15 to 17.
    - Back-ups under 1.2 s are the plain back-up, longer ones the 30 percent mix (`G2_BACK_LONG_MIX`); both go close to straight. Measured: about 2.7 inches at 0.3 s, 6.1 at 1.0 s, 7.4 at 1.5 s and 9.6 at 2.0 s; at least about 2 inches; at most 2.0 s per step. A back-up's seconds are 1.4 times that table, since logged back-ups moved about half of what was asked (`G2_BASKET_BACK_SCALE=1` reverts).
+   - The line-up's first reading is trusted when it is within 2 in and 15 degrees of the tub carried through his moves.
    - A turn under 18 degrees is a short timed pulse, run at 0.65 of the long arc's seconds per degree and never under 0.4 s (`G2_BASKET_NUDGE_SCALE=1` reverts).
    - A tub lost after a back-up is not looked for again from the same spot: he steps forward or turns toward it.
 9. A follow-up throw goes out as soon as the line-up is aligned; the spoken result of the attempt before and the verdict step wait until the lob is sent.

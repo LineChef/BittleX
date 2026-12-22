@@ -935,8 +935,9 @@ def test_the_walls_goal_learns_from_encounters_and_puts_its_values_into_the_code
 import math  # noqa: E402
 
 
-def test_while_chasing_walls_come_first():
+def test_while_chasing_walls_come_first(monkeypatch):
     """The chase turns away by the one global rule set (behavior/wall_rules.py): the plain global turn, no cap of its own, no 3-point turn."""
+    monkeypatch.setenv("G2_TARGET_BEYOND_WALL", "0")          # the wall handling itself: these balls are straight ahead beyond the wall
     from pi_pipeline.behavior.driver import BehaviorDriver
     p = bc.ChasePlanner()
     a = p.decide(reading(20, 0), bc.WallSeen(40.0, "left"))
@@ -949,6 +950,7 @@ def test_while_chasing_walls_come_first():
 
 
 def test_a_walk_is_cut_short_before_a_wall(monkeypatch):
+    monkeypatch.setenv("G2_TARGET_BEYOND_WALL", "0")          # the wall handling itself: these balls are straight ahead beyond the wall
     bc.LOST_LOOKS = 1
     robot, trace = ClawRobot(), []
     cam = FakeCamera([picture([disc(120, 90, 6)])])                                          # the ball far ahead (about 27 in)
@@ -1154,7 +1156,8 @@ def test_a_start_from_his_best_elsewhere_survives_a_short_first_session():
     assert j.begin_session(BASE)["a"] == 2.0                                # not back to your 3.0
 
 
-def test_walls_that_keep_turning_him_away_from_the_ball_give_the_hit_sequence():
+def test_walls_that_keep_turning_him_away_from_the_ball_give_the_hit_sequence(monkeypatch):
+    monkeypatch.setenv("G2_TARGET_BEYOND_WALL", "0")          # the wall handling itself: these balls are straight ahead beyond the wall
     from pi_pipeline.behavior import wall_rules
     p = bc.ChasePlanner()
     acts = [p.decide(reading(20, 0), ahead(14.0, "left")) for _ in range(wall_rules.REPEAT_N)]
@@ -1736,7 +1739,8 @@ def test_an_align_turn_that_overshoots_backs_up_and_lines_up_again():
     assert again.kind == "align"                                                                # after the back-up he lines up again
 
 
-def test_with_the_ball_within_12_in_a_wall_never_turns_him_away():
+def test_with_the_ball_within_12_in_a_wall_never_turns_him_away(monkeypatch):
+    monkeypatch.setenv("G2_TARGET_BEYOND_WALL", "0")          # the wall handling itself: these balls are straight ahead beyond the wall
     from pi_pipeline.vision.ball_finder import BallReading
     pl = bc.ChasePlanner()
     a = pl.decide(BallReading(100.0, 120.0, 400, 22, 22, 22.0, 12.0, 30.0, False), ahead(10.0, "left"))
@@ -1765,6 +1769,7 @@ def test_the_chase_carries_the_parallel_pivot_out_as_a_turn_and_a_walk():
 
 
 def test_the_chase_carries_the_hit_sequence_out_as_a_back_up_and_a_turn(monkeypatch):
+    monkeypatch.setenv("G2_TARGET_BEYOND_WALL", "0")          # the wall handling itself: these balls are straight ahead beyond the wall
     from pi_pipeline.behavior import wall_rules
     robot = ClawRobot()
     bc.run_chase(robot, FakeCamera([picture([disc(120, 90, 6)])]), lambda: False, max_steps=wall_rules.REPEAT_N, sleep=lambda s: None, say=lambda m: None,

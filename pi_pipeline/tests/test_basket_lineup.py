@@ -912,3 +912,11 @@ def test_a_tub_lost_after_a_side_sighting_gets_one_pivot_toward_it_when_the_swit
     st = bl.LineupState()
     st.last_b = 5.0
     assert "last seen" not in bl.next_action(None, st).why                                   # a tub nearly ahead: no turn
+
+
+def test_a_first_reading_that_matches_the_carried_tub_is_trusted_and_one_that_does_not_is_not(true_scale):
+    """Owner approved 2026-12-22: the first reading within 2 in and 15 deg of the tub carried through his moves needs no capped back-up."""
+    out, m = _run([Read(9.0, 0.0), Read(16.0, 0.0)], max_steps=1, hint_b=0.0, hint_d=10.0)
+    assert m.moves[0][0] == "back" and m.moves[0][1] > bl.DOUBT_BACK_MAX_IN
+    out, m = _run([Read(9.0, 0.0), Read(16.0, 0.0)], max_steps=1, hint_b=0.0, hint_d=16.0)
+    assert m.moves == [("back", bl.DOUBT_BACK_MAX_IN)] or m.moves[0][0] == "forward"

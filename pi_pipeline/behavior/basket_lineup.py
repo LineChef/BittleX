@@ -61,6 +61,7 @@ EDGE_HINT_MAX_DEG = 10.0     # the largest turn answering an edge-cut reading
 EDGE_HINT_MIN_DEG = 3.0      # a bearing inside this is just looked at again
 DOUBT_BACK_MAX_IN = 3.0      # a back-up decided from a reading the line-up cannot trust (doubted against the prediction, whatever the second picture said, or with no prediction to check it against: the first reading, or the first after a picture with no tub) backs up at most this far and looks again; a trusted one still backs up all the way to the target (owner, 2026-12-11: 28 line-up back-ups audited, false "too close" reads facing a bright room, the tub at 11 to 14 in read 8 to 9.6, brought 6.9 to 8.2 in back-ups and 3 lost the tub). G2_LINEUP_DOUBT_BACK=0 reverts
 DOUBT_FORWARD_IN = 3.0       # a back-up decided from an untrusted reading (see DOUBT_BACK_MAX_IN) is replaced by a forward step this long and another look (owner, 2026-12-11: "if there is a doubted reading, lets have him move 3 inches forward instead of backwards and take another reading"; facing the bright room the tub box spills past the lid and reads 9 to 12 in when it is 15 to 17, and backing from that false near read lost the tub twice in run 3). Never taken when it could carry him past the near edge of what the last trusted reading allows (the shot window's near edge, the buffer), nor more than DOUBT_FORWARD_MAX times in a row; then the capped back-up decides. G2_LINEUP_DOUBT_FORWARD=0 reverts
+CARRIED_TRUST_IN, CARRIED_TRUST_DEG = 2.0, 15.0      # a first reading this close to the tub carried through his moves is trusted (owner approved 2026-12-22; it changes the 2026-12-11 doubt rule for that case only)
 DOUBT_FORWARD_MAX = 2        # consecutive forward steps from untrusted readings in one line-up (a trusted reading, or any other move, starts the count over)
 
 
@@ -503,12 +504,14 @@ def lineup(look, mover, max_steps: int = 120, say=print, target_in: float | None
             if not agreed:
                 st.hint_b, st.hint_why, st.hint_carried = float(reading.bearing_deg), "the unconfirmed sighting", False
             reading = again if agreed else None
+        carried_agrees = False
         if est is not None and reading is not None:
+            carried_agrees = pred is None and abs(float(reading.claw_in) - est[0]) <= CARRIED_TRUST_IN and abs(float(reading.bearing_deg) - est[1]) <= CARRIED_TRUST_DEG
             st.log.append({"action": "estimate_check", "value": 0.0, "why": "the carried tub against the first reading of it", "carried": [round(est[0], 1), round(est[1], 1)],
                            "handed": [round(float(hint_d), 1), round(float(hint_b), 1)], "read": [round(float(reading.claw_in), 1), round(float(reading.bearing_deg), 1)],
                            "edge": bool(getattr(reading, "touches_edge", False)), "moves": est_moves, "t_s": round(clock() - t0, 1)})
             est = None
-        st.untrusted = untrusted or ("no prediction to check it against" if pred is None else "")      # no prediction: the first reading, or the first after a picture with no tub (or a look)
+        st.untrusted = untrusted or ("no prediction to check it against" if pred is None and not carried_agrees else "")      # no prediction: the first reading, or the first after a picture with no tub (or a look)
         was_forwards = st.doubt_forwards
         act = next_action(reading, st, target_in, dist_tol, align_tol, close_tol, near_in)
         if st.doubt_forwards == was_forwards:

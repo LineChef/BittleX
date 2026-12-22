@@ -162,3 +162,14 @@ def test_the_chase_hit_sequence_respects_the_back_up_budget():
     p.back_s = bc.BACK_BUDGET_S                                   # none left: the plain global turn away, no back-up
     a = p.hit_action(w, 1, "x")
     assert a.kind == "wall_turn" and abs(a.degrees - __import__("math").degrees(wr.turn_rad(False))) < 1e-6
+
+
+def test_a_target_seen_centred_beyond_the_wall_reading_is_not_turned_away_from():      # owner approved 2026-12-22
+    from types import SimpleNamespace
+
+    from pi_pipeline.behavior import wall_rules as wr
+    w = SimpleNamespace(state="near", nearest_in=8.0, near_groups=5, ahead_votes=2, confirmed=True, parallel=None)
+    assert wr.reaction(w, 21.0, 1.0) is None
+    assert wr.reaction(w, 21.0, 30.0) == "ahead" and wr.reaction(w, 9.0, 0.0) is None and wr.reaction(w) == "ahead"      # off to the side, within reach (the older rule), no target
+    w.state = "blocked"
+    assert wr.reaction(w, 21.0, 1.0) == "blocked"

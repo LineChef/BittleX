@@ -133,7 +133,20 @@ def unbelieved(w, state: dict) -> bool:
 SOLID_IN, SOLID_GROUPS = 16.0, 3     # the wall line finder: one look is enough for a line this close across this many of the five column groups (2026-12-22: a wall read right at 12.7 in waited for a second look, the camera gave none, and he hit it; on the marked pictures this adds no false alarm among the 34 far ones and 1 in 67 others)
 
 
-def reaction(w, target_in: float | None = None) -> str | None:
+BEYOND_BEARING_DEG = 15.0     # a target this near straight ahead ...
+BEYOND_MARGIN_IN = 3.0        # ... and at least this far past the wall reading shows the floor is open up to it
+
+
+def target_beyond(w, target_in: float | None, target_deg: float | None) -> bool:
+    """A target seen centred beyond where this look puts the wall: the reading is not a wall in his way (owner approved 2026-12-22). Never for a blocked look; `G2_TARGET_BEYOND_WALL=0` turns it off."""
+    if w is None or target_in is None or target_deg is None or w.state == "blocked" or w.nearest_in is None:
+        return False
+    if os.environ.get("G2_TARGET_BEYOND_WALL", "1") == "0":
+        return False
+    return abs(target_deg) <= BEYOND_BEARING_DEG and target_in >= w.nearest_in + BEYOND_MARGIN_IN
+
+
+def reaction(w, target_in: float | None = None, target_deg: float | None = None) -> str | None:
     """What this wall look asks for, for any mode: "blocked", "parallel" (a wall along one side, two looks in a row: pivot 90 degrees away), "ahead" (turn away) or None. `w` is a `WallReading` or a `ball_chase.WallSeen` (state, nearest_in, near_groups, ahead_votes, confirmed)."""
     if w is None:
         return None
@@ -148,6 +161,8 @@ def reaction(w, target_in: float | None = None) -> str | None:
         return "blocked"
     if getattr(w, "parallel", None) is not None:
         return "parallel"
+    if target_beyond(w, target_in, target_deg):
+        return None
     if ahead or solid or (very_near and agree) or (w.state == "near" and w.confirmed and agree):
         return "ahead"
     return None

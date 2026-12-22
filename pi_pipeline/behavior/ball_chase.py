@@ -470,7 +470,7 @@ class ChasePlanner:
         if wall is None:
             return None
         self.wall_state.log_after(wall)
-        kind = wall_rules.reaction(wall, None if ball is None else ball.distance_in)
+        kind = wall_rules.reaction(wall, None if ball is None else ball.distance_in, None if ball is None else ball.bearing_deg)
         if kind is None:
             return None
         self.last_dist = None                                     # he is about to turn away: where the ball was is no longer "right there" (2026-12-22: the next empty picture was punched at)
@@ -2524,7 +2524,7 @@ def _chase_loop(robot: Robot, camera: Camera, stop: Callable[[], bool], *, plann
         seen = seen or ball is not None
         planner.considered = []
         act = planner.decide(ball, wall)
-        if wall is not None and wall.nearest_in is not None and act.kind in ("walk", "search_walk"):      # never walk closer than the global WALL_STOP_IN to a wall
+        if wall is not None and wall.nearest_in is not None and act.kind in ("walk", "search_walk") and not wall_rules.target_beyond(wall, None if ball is None else ball.distance_in, None if ball is None else ball.bearing_deg):      # never walk closer than the global WALL_STOP_IN to a wall
             from .chase_pace import WALL_PACE_START_S
             room = max(0.0, wall.nearest_in - wall_rules.stop_in())
             turn = planner.wall_action(wall, ball, f"a wall {wall.nearest_in:.0f} in ahead: turn away instead of walking") if room <= 0.5 else None

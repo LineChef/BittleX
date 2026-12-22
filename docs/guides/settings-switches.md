@@ -75,6 +75,7 @@ Exploration and walls
 - `G2_STAND_HOLD_S`: Default: `4`. While G2 stands still, in every mode and during goal sessions, the stand angles are sent again this often (seconds since the last move or scripted skill). Never during a gait, a turn, a skill or an eased move, and never with the body more than `G2_STAND_HOLD_MAX_TILT_DEG` (default 8) off level. `0` turns it off.
 - `G2_REST_KEEP_POWERED`: Default: `1`. Every session and test ends in the rest pose with the leg servos still powered, so the next stand-up starts with them on. `0` relaxes the servos at the end, as before. Stopping the service (`g2rest`, the exploration unit's stop) always relaxes them.
 - `G2_STAND_POWERED_REST_S`: Default: `4`. How long the powered rest settles before a stand-up from rest with the servos off (a cold start after the service starts, a sleep or a fall). It was 1.5.
+- `G2_TARGET_BEYOND_WALL`: Default: `1`. In the ball chase, a wall reading is ignored while the ball is seen within 15 degrees of straight ahead and at least 3 in beyond it (never for a blocked picture). `0` reverts.
 - `G2_SEARCH_PIVOT`: Default: `1`. The ball search's half-turn move turns in place, two pivot cycles and then a look. `0` turns 180 degrees as a walking arc.
 - `G2_BASKET_BACK_SCALE`: Default: `1.4`. The basket goal's back-up seconds, as a multiple of the measured table (never over 2.0 s). `1` is the table.
 - `G2_BASKET_NUDGE_SCALE`: Default: `0.65`. The basket goal's short turn pulses (under 18 degrees), as a multiple of the long arc's seconds per degree (never under 0.4 s). `1` reverts.
