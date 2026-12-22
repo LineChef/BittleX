@@ -2480,7 +2480,7 @@ def _chase_loop(robot: Robot, camera: Camera, stop: Callable[[], bool], *, plann
             last_move = None
             if wall_check is not None:
                 try:
-                    wall = timed("wall", wall_check, jpeg, ball)
+                    wall = None if wall_rules.looks_from_the_floor(getattr(robot, "_lk", None)) else timed("wall", wall_check, jpeg, ball)      # no wall look while he lies down (the shared rule)
                 except Exception:  # noqa: BLE001
                     wall = None
                 wall, dropped = vet_wall(wall, wall_state)

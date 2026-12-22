@@ -14,7 +14,8 @@ import time
 log = logging.getLogger("g2.log_retention")
 
 RETENTION_DAYS = 7.0
-FILES = ("~/.local/share/g2/command_log.jsonl", "~/.local/share/g2/noise.jsonl", "~/.local/share/g2/memory_log.jsonl", "~/.local/share/g2/power_log.jsonl", "~/.local/share/g2/wall_dryrun.jsonl")
+FILES = ("~/.local/share/g2/command_log.jsonl", "~/.local/share/g2/noise.jsonl", "~/.local/share/g2/memory_log.jsonl", "~/.local/share/g2/power_log.jsonl", "~/.local/share/g2/wall_dryrun.jsonl",
+         "~/.local/share/g2/wall_line.jsonl")
 
 
 def days() -> float:

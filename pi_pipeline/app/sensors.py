@@ -29,6 +29,7 @@ from __future__ import annotations
 import logging
 import math
 import time
+from collections import deque
 from dataclasses import dataclass
 
 from ..gait.imu_parse import ImuFeed
@@ -64,6 +65,7 @@ class SensorHub:
         self._stable = True
         self._unlevel_since: float | None = None
         self._person_seen_at: float | None = None
+        self._tilts: deque = deque(maxlen=64)              # (time, roll, pitch) in degrees of the last frames, for `tilt_trace`
 
     def yaw_deg(self):
         """The newest firmware yaw in degrees (+ = right; relative, it wanders), or None before the first IMU frame."""
@@ -93,6 +95,7 @@ class SensorHub:
                 self._unlevel_since = None
             return
         roll, pitch, _yaw, gx, gy, gz = self._feed.frame
+        self._tilts.append((now, round(math.degrees(roll), 1), round(math.degrees(pitch), 1)))
         self._level = (abs(math.degrees(roll)) < self.cfg.level_deg
                        and abs(math.degrees(pitch)) < self.cfg.level_deg)
         gmag = math.sqrt(gx * gx + gy * gy + gz * gz)
@@ -102,6 +105,11 @@ class SensorHub:
                 self._unlevel_since = now
         else:
             self._unlevel_since = None
+
+    def tilt_trace(self, seconds: float = 3.0) -> list:
+        """[[seconds ago, roll, pitch], ...] over the last `seconds`, oldest first: how the body was tipped while a picture was being taken."""
+        now = self._clock()
+        return [[round(now - t, 2), r, p] for t, r, p in list(self._tilts) if now - t <= seconds]
 
     def is_level(self) -> bool:
         """True while the body is roughly upright (the last IMU frame); True too when there is no IMU data."""

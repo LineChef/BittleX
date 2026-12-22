@@ -40,9 +40,9 @@ case "$sub" in
   goal-running) r 'test -e ~/.local/share/g2/goal_running && echo RUNNING || echo IDLE' ;;
   data) name="${1:-list}"; n="${2:-40}"; [[ "$n" =~ ^[0-9]+$ ]] || { echo "refused: N must be a number" >&2; exit 2; }
         case "$name" in
-          list) r 'cd ~/.local/share/g2 && for f in stand_episodes sag_events liedown_events leg_check motion_events command_log snag_log wall_turns decisions; do if [ -e $f.jsonl ]; then echo "$f.jsonl $(wc -l < $f.jsonl) lines, newest $(stat -c %y $f.jsonl | cut -c1-19)"; else echo "$f.jsonl MISSING"; fi; done' ;;
-          stand_episodes|sag_events|liedown_events|leg_check|motion_events|command_log|snag_log|wall_turns|decisions) r "tail -n $n ~/.local/share/g2/$name.jsonl 2>&1 | cut -c1-1500" ;;
-          *) echo "refused: NAME must be list, stand_episodes, sag_events, liedown_events, leg_check, motion_events, command_log, snag_log, wall_turns or decisions" >&2; exit 2 ;;
+          list) r 'cd ~/.local/share/g2 && for f in stand_episodes sag_events liedown_events leg_check motion_events command_log snag_log wall_turns wall_line decisions; do if [ -e $f.jsonl ]; then echo "$f.jsonl $(wc -l < $f.jsonl) lines, newest $(stat -c %y $f.jsonl | cut -c1-19)"; else echo "$f.jsonl MISSING"; fi; done' ;;
+          stand_episodes|sag_events|liedown_events|leg_check|motion_events|command_log|snag_log|wall_turns|wall_line|decisions) r "tail -n $n ~/.local/share/g2/$name.jsonl 2>&1 | cut -c1-1500" ;;
+          *) echo "refused: NAME must be list, stand_episodes, sag_events, liedown_events, leg_check, motion_events, command_log, snag_log, wall_turns, wall_line or decisions" >&2; exit 2 ;;
         esac ;;
   snag) kind="${1:-segment}"; n="${2:-400}"; [[ "$kind" =~ ^(segment|event|outcome|flag|run|result)$ ]] || { echo "refused: KIND is segment, event, outcome, flag, run or result" >&2; exit 2; }
         [[ "$n" =~ ^[0-9]+$ ]] && [ "$n" -ge 1 ] && [ "$n" -le 5000 ] || { echo "refused: N is a number from 1 to 5000" >&2; exit 2; }

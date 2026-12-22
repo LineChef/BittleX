@@ -8,7 +8,11 @@ The distance comes from the camera's geometry, not from a table: the row of a fl
 "8 in" floor. The limit is the camera: past about 24 in one inch is less than half a pixel, and one degree of body pitch moves the line by about as much as 24 to 36 in does."""
 from __future__ import annotations
 
+import json
+import os
+import time
 from dataclasses import dataclass
+from pathlib import Path
 
 SIZE = 240                       # the picture's side, pixels
 COL = 6                          # columns are averaged in strips this wide
@@ -144,6 +148,16 @@ def row_inches(row: float, shift: float = 0.0) -> float:
     return min(120.0, ROW_K / max(row - shift - ROW_H, ROW_K / 120.0))
 
 
+def group_inches(r: WallRead, groups: int = 5) -> list:
+    """The distance per column group (left to right), None where the line does not run. The rows give the wall's angle; with a baseboard the rows are first set straight by the tip it showed."""
+    out = []
+    for g in range(groups):
+        x = (g + 0.5) / groups
+        on = r.line is not None and r.line.c0 / 40 <= x <= r.line.c1 / 40
+        out.append(round(row_inches(r.line.at(x), r.shift), 1) if on else None)
+    return out
+
+
 def read(img, *, shift: float = 0.0) -> WallRead:
     """The nearest wall in one picture. `shift` is how far the picture is known to be tipped (from the motion sensor), used only when there is no baseboard to measure."""
     lines = [ln for ln in find_lines(img) if ln.score >= MIN_SCORE]
@@ -160,3 +174,34 @@ def read(img, *, shift: float = 0.0) -> WallRead:
         if abs(tip) <= MAX_SHIFT:
             return WallRead(best, round(min(120.0, inches), 1), "board", round(tip, 1), round(row_in, 1))
     return WallRead(best, round(row_in, 1), "row", shift, round(row_in, 1))
+
+
+class Trial:
+    """The log of the finder's first runs (owner, 2026-12-22): one line per exploration wall look with what this finder says, what the older block reader says about the same picture and the body's tilt
+    while it was taken, and the picture itself in a ring. Never raises; ten failures in a row end it for the session."""
+
+    def __init__(self, *, path: str | None = None, pics_dir: str | None = None, ring: int = 150, tilt=list):
+        self.path = Path(os.path.expanduser(path or os.environ.get("G2_WALL_LINE_LOG", "~/.local/share/g2/wall_line.jsonl")))
+        self.pics = Path(os.path.expanduser(pics_dir)) if pics_dir else self.path.parent / "wall_line_pics"
+        self.ring, self.tilt, self.failures = ring, tilt, 0
+
+    def look(self, jpeg: bytes, r: WallRead, *, used_in=None, old_in=None, old_state=None) -> None:
+        if self.failures >= 10:
+            return
+        try:
+            trace = self.tilt()                                              # first: the frames nearest the picture
+            stamp = time.time()
+            name = time.strftime("line_%Y%m%d_%H%M%S", time.localtime(stamp)) + f"_{int(stamp * 1000) % 1000:03d}.jpg"
+            self.pics.mkdir(parents=True, exist_ok=True)
+            (self.pics / name).write_bytes(jpeg)
+            for old in sorted(self.pics.glob("line_*.jpg"))[:-self.ring]:
+                old.unlink(missing_ok=True)
+            ln = r.line
+            row = {"t": time.strftime("%Y-%m-%d %H:%M:%S", time.localtime(stamp)), "pic": name, "inches": r.inches, "how": r.how, "shift_px": r.shift, "row_inches": r.row_inches,
+                   "line": None if ln is None else [round(ln.y0, 1), round(ln.y1, 1), ln.c0, ln.c1], "score": None if ln is None else round(ln.score, 2),
+                   "used_in": used_in, "old_in": old_in, "old_state": old_state, "tilt": trace}
+            with open(self.path, "a") as f:
+                f.write(json.dumps(row) + "\n")
+            self.failures = 0
+        except Exception:  # noqa: BLE001 - a trial never disturbs the walk
+            self.failures += 1

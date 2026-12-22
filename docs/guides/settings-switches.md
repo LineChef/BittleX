@@ -121,6 +121,8 @@ Exploration and walls
 - `G2_INTEREST_EVERY_S`: Default: 3 with steering, else 10. The look interval (overrides the above)
 - `G2_PICTURE_PREP_EVERY_S`: Default: 0. Camera warm-up for every picture (0) or only every N seconds
 - `G2_SURVEY_COOLDOWN_S`, `G2_SURVEY_FIRST_S`: Default: 120, 30. At most one picture stop this often; the first after this long
+- `G2_WALL_FINDER`: Default: `line`. Which reader finds the walls in every mode: `line` (the wall line finder, used with the arm fitted) or `blocks` (the older block reader)
+- `G2_WALL_LINE`: Default: 1. In explorations, logs what the wall line finder and the older block reader each say (`wall_line.jsonl`, with the body's tilt during each look, and a ring of 150 pictures in `wall_line_pics`); 0 turns the log off. `G2_WALL_LINE_LOG` moves the log
 - `G2_WALL_CAL`, `G2_WALL_LOG`, `G2_WALL_PICS`: Default: under `~/.local/share/g2/`. Calibration file, look log, ring of near-wall pictures
 - `~/.local/share/g2/groom.json`: Default: `{"apply": false}` until `g2groom on`. Whether the start-of-session picture grooming applies (moves the extras aside and queues the Pi's trash) or only reports
 - `~/.local/share/g2/ball_color.json`: Default: written by the chase from close samples. The ball's own colour remembered between sessions so the colour pass finds a far pale ball from the first look

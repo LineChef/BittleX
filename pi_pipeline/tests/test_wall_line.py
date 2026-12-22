@@ -66,3 +66,114 @@ def test_pinned_wall_settings_do_not_move_after_many_bumps():
     for n, o in enumerate(outcomes, 11):
         j.update(n, o, j.settings(dict(pins)))
         assert j.settings(dict(pins)) == pins
+
+
+def test_no_wall_look_while_he_lies_down_or_gets_up():
+    from types import SimpleNamespace as NS
+
+    from pi_pipeline.behavior.wall_rules import looks_from_the_floor
+    for cmd in ("", "d", "krest", "kzz"):
+        assert looks_from_the_floor(NS(last_motion_command=cmd))
+    assert looks_from_the_floor(NS(last_motion_command="kbalance", seconds_since_stand_up=lambda: 0.5))       # the picture may have been taken during the rise
+    assert not looks_from_the_floor(NS(last_motion_command="kwkF", seconds_since_stand_up=lambda: 9.0))
+    assert not looks_from_the_floor(NS(last_motion_command="kwkF", seconds_since_stand_up=lambda: None))
+    assert not looks_from_the_floor(None) and not looks_from_the_floor(object())
+
+
+def test_a_skipped_look_clears_the_looks_before_it(tmp_path):
+    from pi_pipeline.vision.wall_distance import WallLog
+    log = WallLog(None, path=str(tmp_path / "w.jsonl"), pics_dir=str(tmp_path / "p"))
+    log._votes, log.last, log._prev_state = [True, True], object(), "near"
+    log.skip("lying")
+    assert log._votes == [] and log.last is None and log._prev_state is None and not (tmp_path / "w.jsonl").exists()
+
+
+def test_the_trial_logs_both_readings_the_tilt_and_a_ring_of_pictures(tmp_path):
+    import json
+    t = wl.Trial(path=str(tmp_path / "l.jsonl"), pics_dir=str(tmp_path / "pics"), ring=2, tilt=lambda: [[0.1, 1.0, -4.0]])
+    for _ in range(4):
+        t.look(b"jpeg", wl.read(room()), used_in=24.0, old_in=8.0, old_state="near")
+    rows = [json.loads(x) for x in (tmp_path / "l.jsonl").read_text().splitlines()]
+    assert len(rows) == 4 and rows[0]["old_in"] == 8.0 and rows[0]["tilt"] == [[0.1, 1.0, -4.0]] and 21 <= rows[0]["inches"] <= 28
+    assert len(list((tmp_path / "pics").glob("*.jpg"))) == 2
+    t.look(b"jpeg", None)                                   # a broken picture never raises
+    assert t.failures == 1
+
+
+def test_the_sensor_hub_keeps_the_last_seconds_of_tilt():
+    from pi_pipeline.app.sensors import SensorHub
+    t = [100.0]
+    hub = SensorHub(clock=lambda: t[0])
+    hub._tilts.extend([(90.0, 1, 2), (98.5, 3, 4), (99.9, 5, 6)])
+    assert hub.tilt_trace(3.0) == [[1.5, 3, 4], [0.1, 5, 6]]
+
+
+def _cal():
+    from pi_pipeline.vision.wall_distance import Calibration
+    return Calibration([(0.3333, 101.6), (0.375, 61.0), (0.4167, 30.5), (0.4583, 20.3)])
+
+
+def _line_on(monkeypatch, on="line"):
+    monkeypatch.setenv("G2_WALL_FINDER", on)
+    monkeypatch.setenv("G2_ATTACHMENT", "arm")
+
+
+def test_the_shared_estimate_uses_the_line_finder_with_the_arm_and_the_switch_reverts(monkeypatch):
+    from pi_pipeline.vision import wall_distance as wd
+    _line_on(monkeypatch)
+    est = wd.estimate(room(base=107, board=32), _cal())
+    assert est.read is not None and est.old is not None and wd.groups_within(est, 24.0) == 5 and wd.state_of(est) == "near"
+    assert wd.groups_within(wd.estimate(room(base=80, board=8), _cal()), 24.0) == 0
+    monkeypatch.setenv("G2_WALL_FINDER", "blocks")
+    assert wd.estimate(room(base=107, board=32), _cal()).read is None
+    monkeypatch.setenv("G2_WALL_FINDER", "line")
+    monkeypatch.setenv("G2_ATTACHMENT", "none")
+    assert not wd.line_finder_on()
+
+
+def test_he_turns_away_from_the_nearer_side_and_never_reads_under_8(monkeypatch):
+    from pi_pipeline.vision import wall_distance as wd
+    _line_on(monkeypatch)
+    est = wd.estimate(room(base=100, slope=0.25, board=24), _cal())             # the wall is nearer on the right
+    assert est.turn == "left"
+    assert min(c for c in est.group_cm if c is not None) >= 20.3
+
+
+def test_close_things_without_a_line_still_count_when_the_whole_view_is_near(monkeypatch):
+    from pi_pipeline.vision import wall_distance as wd
+    _line_on(monkeypatch)
+    near = wd.WallEstimate(20.3, [20.3] * 5, False, "left", "")
+    part = wd.WallEstimate(20.3, [20.3, None, 20.3, 20.3, 20.3], False, "left", "")
+    monkeypatch.setattr(wl, "read", lambda img: wl.WallRead(None, None, ""))
+    assert wd._line_estimate(None, near) is near
+    assert wd._line_estimate(None, part).nearest_cm is None
+
+
+def test_a_failing_line_finder_falls_back_to_the_block_reader(monkeypatch):
+    from pi_pipeline.vision import wall_distance as wd
+    _line_on(monkeypatch)
+
+    def broken(img):
+        raise ValueError("x")
+    monkeypatch.setattr(wl, "read", broken)
+    est = wd.estimate(room(base=107, board=32), _cal())
+    assert est.read is None and est.group_cm
+
+
+def test_a_real_close_wall_is_believed_look_after_look(monkeypatch):
+    from pi_pipeline.behavior.wall_rules import stuck_count
+    state = {}
+    _line_on(monkeypatch)
+    assert [stuck_count(8.0, state) for _ in range(4)] == [0, 0, 0, 0]
+    monkeypatch.setenv("G2_WALL_FINDER", "blocks")
+    assert [stuck_count(8.0, state) for _ in range(3)] == [1, 2, 3]
+
+
+def test_the_chase_reads_walls_with_the_same_finder(monkeypatch):
+    import io
+    from pi_pipeline.goals.walls import wall_seen
+    _line_on(monkeypatch)
+    b = io.BytesIO()
+    room(base=107, board=32).save(b, "JPEG", quality=95)
+    w = wall_seen(b.getvalue(), None, _cal(), {})
+    assert w.near_groups == 5 and w.nearest_in < 12

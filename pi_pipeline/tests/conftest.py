@@ -36,6 +36,8 @@ def _isolate_api_log(tmp_path, monkeypatch):
     monkeypatch.setenv("G2_TURN_LOG", str(tmp_path / "turn_log.jsonl"))          # the chase's turn log, likewise
     monkeypatch.setenv("G2_DECISION_LOG", str(tmp_path / "decision_log.jsonl"))  # and its decision log
     monkeypatch.setenv("G2_DECISIONS_LOG", str(tmp_path / "decisions.jsonl"))    # the one decision log (pi_pipeline/decisions.py)
+    monkeypatch.setenv("G2_WALL_FINDER", "blocks")        # the older tests draw pictures for the block reader; the line finder's own tests turn it on (test_wall_line.py)
+    monkeypatch.setenv("G2_WALL_LINE_LOG", str(tmp_path / "wall_line.jsonl"))    # the log-only trial of the new wall finder (vision/wall_line.py)
     monkeypatch.setenv("G2_WALL_TURNS_LOG", str(tmp_path / "wall_turns.jsonl"))  # the global wall rules' reaction log (behavior/wall_rules.py)
 
 

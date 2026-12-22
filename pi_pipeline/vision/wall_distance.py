@@ -9,6 +9,7 @@ Limits: a wall the colour of the floor, a glossy floor, a very dim room, and a w
 from __future__ import annotations
 
 import json
+import logging
 import os
 import time
 from dataclasses import dataclass, field
@@ -96,6 +97,8 @@ class WallEstimate:
     turn: str | None                    # "left" / "right": toward the more open side; None when nothing is close
     reason: str
     clamped: bool = False               # the nearest base sits at or below the calibration's closest row: the distance is that closest value (a floor), not a measurement
+    read: object = None                 # the line finder's own answer (vision/wall_line.WallRead) when it is the reader in use
+    old: object = None                  # ... and what the block reader says about the same picture, for the logs only
     narrow: list = field(default_factory=list)   # thin dark objects (chair legs) with their distances, from `narrow_objects`; logged only, nothing steers on it
 
 
@@ -112,12 +115,62 @@ def note_turn_side(side: str | None) -> None:
 def estimate(img, calibration: Calibration, *, near_cm: float = 30.0, localizer: ForegroundLocalizer | None = None) -> WallEstimate:
     """The wall estimate of one picture (`_estimate`) plus the narrow dark objects in it (`narrow_objects`, log only): every caller, the exploration's `WallLog` and the chase's `wall_seen`, gets both."""
     est = _estimate(img, calibration, near_cm=near_cm, localizer=localizer)
+    if line_finder_on():
+        try:
+            est = _line_estimate(img, est)
+        except Exception:  # noqa: BLE001 - the block reader still answers
+            logging.getLogger("g2.wall.steer").warning("the wall line finder failed: the block reader is used", exc_info=True)
     try:
         from .narrow_objects import narrow_objects
         est.narrow = [o.as_row() for o in narrow_objects(img, calibration)]
     except Exception:  # noqa: BLE001 - a log-only extra never stops a wall look
         est.narrow = []
     return est
+
+
+def line_finder_on() -> bool:
+    """The wall line finder (vision/wall_line.py) reads the walls in every mode (owner, 2026-12-22: "let the new rules start to steer him"); `G2_WALL_FINDER=blocks` brings back the block reader.
+    Its distances were measured on the claw camera, so it is used only with the arm fitted."""
+    if os.environ.get("G2_WALL_FINDER", "line").strip().lower() != "line":
+        return False
+    try:
+        from ..attachments import current
+        return current() == "arm"
+    except Exception:  # noqa: BLE001
+        return False
+
+
+LINE_MIN_IN = 8.0                 # the line finder's readings are not passed on below this: the rules that say "he has hit it" were set with a reader that never went lower
+
+
+def _line_estimate(img, old: "WallEstimate") -> "WallEstimate":
+    """The estimate from the wall line finder. `old` is the block reader's: its "blocked" (almost nothing in the picture is floor) still counts."""
+    from . import wall_line
+    r = wall_line.read(img)
+    if old.blocked:
+        old.read = r
+        return old
+    if r.line is None and old.nearest_cm is not None and groups_within(old, TURN_IN) == GROUPS:
+        old.read = r                                                          # no straight line, but nothing across the whole picture is floor beyond TURN_IN: something close with a round or hidden base (a tub, a box end)
+        old.clamped = True
+        return old
+    if r.line is None:
+        return WallEstimate(None, [None] * GROUPS, False, None, "clear: no wall line", read=r, old=old)
+    inches = wall_line.group_inches(r, GROUPS)
+    cm = [None if v is None else round(max(LINE_MIN_IN, v) * IN_TO_CM, 1) for v in inches]
+    seen = [v for v in inches if v is not None]
+    near = min(seen)
+    side = None
+    if near <= TURN_IN:                                                       # toward the side whose wall is farther away; open counts as farthest
+        half = GROUPS // 2
+        left, right = ([v if v is not None else 1e9 for v in part] for part in (inches[:half], inches[half + 1:]))
+        if abs(min(left) - min(right)) > 0.5:
+            side = "left" if min(left) > min(right) else "right"
+        elif left.count(1e9) != right.count(1e9):
+            side = "left" if left.count(1e9) > right.count(1e9) else "right"
+        else:
+            side = "right" if _last_turn_side == "left" else "left"
+    return WallEstimate(min(c for c in cm if c is not None), cm, False, side, f"wall line {near:.0f} in ({r.how})" + (f": would turn {side}" if side else ""), near < LINE_MIN_IN, read=r, old=old)
 
 
 def _estimate(img, calibration: Calibration, *, near_cm: float = 30.0, localizer: ForegroundLocalizer | None = None) -> WallEstimate:
@@ -258,6 +311,12 @@ class WallLog:
         self._prev_angled: str | None = None
         self._votes: list = []                                        # per look: True when three or more groups read TURN_IN or closer (the newest three are kept)
         self.last: WallReading | None = None                          # the newest look, read by the behaviour driver
+
+    def skip(self, why: str) -> None:
+        """A look that says nothing (he was lying down): nothing is logged as a wall, and the looks before it no longer count toward "two looks agree"."""
+        self._votes, self.last = [], None
+        self._prev_state = self._prev_parallel = self._prev_angled = None
+        logging.getLogger("g2.wall.steer").info("wall look skipped: %s", why)
 
     def look(self, jpeg: bytes, img) -> WallEstimate:
         if self.cal is None:                                              # not calibrated: keep the raw base rows so a calibration can be checked against them

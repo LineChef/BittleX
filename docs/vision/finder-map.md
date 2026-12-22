@@ -56,7 +56,7 @@ Other finders
 - Ball finder (`vision/ball_finder.py`): the green treat ball by its green-over-red-and-blue margin and round shape; distance from the blob's size.
 - Object finder (`vision/object_finder.py`): a cylinder or a flat-sided object by its own colour and real width.
 - Close puck finder (`vision/puck_close.py`): the puck at the pick-up spot, where the floor finder's size limits no longer fit.
-- Wall distance (`vision/wall_distance.py`): the obstacle's base row against a floor model built from the picture's bottom strip, calibrated with boxes at measured distances. Its replacement, not wired in yet, is `vision/wall_line.py`: the straight line where a wall meets the floor, with the distance from the baseboard's height in the picture, which a tipped camera does not change.
+- Wall distance (`vision/wall_distance.py`): the obstacle's base row against a floor model built from the picture's bottom strip, calibrated with boxes at measured distances. With the arm fitted it now only backs up `vision/wall_line.py`: the straight line where a wall meets the floor, with the distance from the baseboard's height in the picture, which a tipped camera does not change.
 
 Keeping this page true
 ----------------------

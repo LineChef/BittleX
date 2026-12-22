@@ -22,7 +22,7 @@ import os
 import time
 from pathlib import Path
 
-from ..vision.wall_distance import AHEAD_GROUPS, note_turn_side
+from ..vision.wall_distance import AHEAD_GROUPS, line_finder_on, note_turn_side
 
 NEAR_TARGET_IN = 12.0        # a target (ball, puck, tub) this close or closer: a wall reading never turns him away (the walk is still stopped by the mode's own loop)
 REPEAT_N = 3                 # this many turn-aways ...
@@ -88,8 +88,32 @@ def turn_rad(blocked: bool = False) -> float:
     return d.WALL_BLOCKED_RAD if blocked else d.WALL_TURN_RAD
 
 
+LYING_COMMANDS = ("", "d", "krest", "kzz")     # what the link last did with the legs when he lies down ("" = nothing yet: a fresh process, assumed lying); it stays the rest until a rise has ended
+RISEN_S = 2.0                                   # a picture that ends this soon after a rise may have been taken during it
+
+
+def looks_from_the_floor(link) -> bool:
+    """He is lying down or still getting up: the view is tipped, so a wall look says nothing about distance and is skipped, in every mode (owner, 2026-12-22: the first looks of a run, taken
+    lying down, read a far room as a wall at 8 in). No link, or one that does not say: False."""
+    cmd = getattr(link, "last_motion_command", None)
+    if not isinstance(cmd, str):
+        return False
+    if cmd.strip() in LYING_COMMANDS:
+        return True
+    ago = getattr(link, "seconds_since_stand_up", None)
+    try:
+        s = ago() if callable(ago) else None
+        return isinstance(s, (int, float)) and s < RISEN_S
+    except Exception:  # noqa: BLE001
+        return False
+
+
 def stuck_count(nearest_in: float | None, state: dict) -> int:
-    """Count the looks in a row that read the calibration's closest row in state["stuck"]; any other reading resets it."""
+    """Count the looks in a row that read the calibration's closest row in state["stuck"]; any other reading resets it. The wall line finder has no such row (8 in from it is a real close wall), so
+    with it nothing is counted."""
+    if line_finder_on():
+        state["stuck"] = 0
+        return 0
     state["stuck"] = state.get("stuck", 0) + 1 if nearest_in is not None and nearest_in <= MIN_READING_IN else 0
     return state["stuck"]
 

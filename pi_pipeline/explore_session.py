@@ -58,7 +58,7 @@ def apply_roam_limits(driver, roam_s: float) -> None:
 NEAR_LOOK_IN = float(os.environ.get("G2_NEAR_LOOK_IN", "30"))          # a wall this close (inches) starts the fast 3 s looks and blocks surveys and object checks for 20 s (user, 2026-10-10: 30; it was 40)
 
 
-def _start_interest(survey, saver, vision, rt, settings, args):
+def _start_interest(survey, saver, vision, rt, settings, args, link=None):
     """Picture stops only for something worth it: unknown objects and unfinished named ones, never a person (behavior/interest_watch.py). Returns the running watch."""
     from .behavior.mode_controller import Mode
     from .behavior.interest_watch import GalleryFeeder, InterestWatch
@@ -117,8 +117,20 @@ def _start_interest(survey, saver, vision, rt, settings, args):
         slow_s = float(os.environ.get("G2_WALL_LOOK_SLOW_S", "5" if nav_switches.on("WALL_FOLLOW") else "10"))      # 5 s with wall following on: at 10 s he saw walls only at 8 in, too late to follow or align (roam 3)      # the far cadence: a look every 10 s (user, 2026-10-10: not every 3 s when he is far from a wall; 2026-12-17: spaced out from 8 s to 10 s)
         fast_s = float(os.environ.get("G2_WALL_LOOK_FAST_S", "3"))      # 3 s while a wall is within NEAR_LOOK_IN
 
+        from .behavior.wall_rules import looks_from_the_floor
+        from .vision.wall_line import Trial
+        trial = Trial(tilt=lambda: getattr(getattr(getattr(rt, "_sensors", None), "__self__", None), "tilt_trace", list)()) if os.environ.get("G2_WALL_LINE", "1") != "0" else None      # logs the wall line finder beside the older block reader, with the body's tilt
+
         def wall_look(snap):
-            wall_log.look(snap.jpeg, to_image(snap.jpeg))
+            if looks_from_the_floor(link):                              # lying down or getting up: the view is tipped, so no wall look (every mode: behavior/wall_rules.py)
+                wall_log.skip("he is lying down or getting up")
+                nav_snap(snap)
+                return
+            img = to_image(snap.jpeg)
+            est = wall_log.look(snap.jpeg, img)
+            if trial is not None and est.read is not None:
+                was = est.old or est
+                trial.look(snap.jpeg, est.read, used_in=wall_log.last.nearest_in if wall_log.last else None, old_in=None if was.nearest_cm is None else round(was.nearest_cm / wd.IN_TO_CM, 1), old_state=wd.state_of(was))
             last = wall_log.last
             now = time.monotonic()
             if last is not None and last.nearest_in is not None and last.nearest_in <= NEAR_LOOK_IN:
@@ -421,7 +433,7 @@ def _run_session(args, shared: SharedParts | None = None) -> str:
             log.info("survey stops ON: pictures go to %s", saver._root)
             if os.environ.get("G2_INTEREST", "1") != "0":
                 try:
-                    watch = _start_interest(survey, saver, vision, rt, settings, args)
+                    watch = _start_interest(survey, saver, vision, rt, settings, args, link)
                 except Exception:  # noqa: BLE001 -- without it the survey just keeps its timer
                     log.exception("the interest watch could not start; picture stops stay on the timer")
 
