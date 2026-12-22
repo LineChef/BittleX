@@ -152,6 +152,7 @@ class DriverInputs:
     face_quality: float = 1.0              # 0..1, for enrollment quality nudges
     good_frames_this_step: int = 0         # accepted frames since the last CAPTURE_ON
     edge: object = None                    # EdgeReading | None, for CliffGuard
+    turning: bool = False                  # a timed or 3-point turn is running (the walker's own answer): the roam waits for it
     wall: object = None                    # vision.wall_distance.WallReading | None: the latest wall look (steers an exploring G2 away from a near wall)
     known_person_labels: frozenset = frozenset()  # bonded roster -> recognition hop
 
@@ -943,6 +944,8 @@ class BehaviorDriver:
         clear = self._clear_path_check(i, now)
         if clear is not None:
             return clear
+        if i.turning and not self.explorer.listening(now):
+            return []                                # let the turn finish: no new leg, picture stop or heading before it is done (2026-12-22: a picture stop halted the turn after a bump 1 to 2 s in, 0 to 23 of 90 degrees, and he walked on into the same wall). A bump and a new wall look above still act
         self._destination_step(now)
         follow = self._follow_step(i, now)
         if follow is not None:

@@ -51,11 +51,12 @@ class SensorConfig:
 
 class SensorHub:
     def __init__(self, link=None, feed_source=None, cfg: SensorConfig | None = None,
-                 *, clock=time.monotonic, edge_source=None, wall_source=None):
+                 *, clock=time.monotonic, edge_source=None, wall_source=None, turning_source=None):
         self._link = link
         # edge_source() -> EdgeReading | None, the floor-vs-edge classifier's latest read for CliffGuard. No real
         # detector exists yet (it needs training on the mounted camera view), so None means "no edge sensing".
         self._edge_source = edge_source
+        self._turning_source = turning_source     # turning_source() -> bool: a timed turn is running (app/sinks `turning`)
         self._wall_source = wall_source       # wall_source() -> vision.wall_distance.WallReading | None, the latest wall look (steers an exploring G2 away from a near wall)
         self._feed_source = feed_source or (lambda: [])
         self.cfg = cfg or SensorConfig()
@@ -148,6 +149,8 @@ class SensorHub:
             out["edge"] = self._edge_source()
         if self._wall_source is not None:
             out["wall"] = self._wall_source()
+        if self._turning_source is not None:
+            out["turning"] = bool(self._turning_source())
         return out
 
     __call__ = sample

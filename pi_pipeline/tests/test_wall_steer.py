@@ -390,3 +390,21 @@ def test_an_old_near_look_is_dropped_once_he_has_walked_or_after_30_s(monkeypatc
         d._walked_t = c() - walked
         t = d.tick(DriverInputs(frame=[], wall=_wall(c, turn="left", inches=9.9, groups=3, votes=1, confirmed=False, age=age)))
         assert not any(p[0] == "wall.steer" for p in payloads(t, EffectKind.DIAG))
+
+
+def test_the_roam_lets_a_running_turn_finish_but_a_bump_still_acts(monkeypatch):
+    d, c = _explorer(monkeypatch)
+    for _ in range(12):                                                       # legs end and picture stops come due meanwhile: nothing is sent
+        c.adv(0.7)
+        t = d.tick(DriverInputs(frame=[], turning=True))
+        assert not [k for k in (EffectKind.WALK, EffectKind.TURN, EffectKind.STOP, EffectKind.SKILL) if payloads(t, k)]
+    t = d.tick(DriverInputs(frame=[], turning=True, wall=_wall(c, turn="left", groups=3)))
+    assert payloads(t, EffectKind.TURN)                                       # a wall seen meanwhile
+    c.adv(20.0)
+    assert any(payloads(d.tick(DriverInputs(frame=[])), k) for k in (EffectKind.WALK, EffectKind.TURN))      # done: he walks on
+
+
+def test_the_running_turn_reaches_the_driver():
+    from pi_pipeline.app.sensors import SensorHub
+    from pi_pipeline.behavior.runtime import _SENSOR_KEYS
+    assert SensorHub(turning_source=lambda: True).sample()["turning"] is True and "turning" in _SENSOR_KEYS

@@ -124,7 +124,8 @@ def _build_runtime(link, *, hz: float, memory=None, frame_source=None, edge_sour
                             cliff=CliffGuard() if features.vision_safety else None)
     bindings = build_bindings(link, dry_run_power=link is None, policy_walker=policy_walker, camera_snapshot=camera_snapshot)
     hub = SensorHub(imu_link or link, feed_source=frame_source,
-                    cfg=SensorConfig(person_labels=person_labels), edge_source=edge_source, wall_source=wall_source)
+                    cfg=SensorConfig(person_labels=person_labels), edge_source=edge_source, wall_source=wall_source,
+                    turning_source=getattr(bindings.walker, "turning", None))
     if link is not None:
         hub.start_stream()   # nothing else turns the IMU print on in app mode
     try:
