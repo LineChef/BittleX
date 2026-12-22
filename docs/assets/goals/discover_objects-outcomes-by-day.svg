@@ -1,6 +1,6 @@
 <svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 640 320" width="640" height="320" role="img" aria-labelledby="t d">
 <title id="t">Identifying new objects: attempts per test day, by outcome</title>
-<desc id="d">One stacked bar per test day, 8 days, oldest left: the day&#x27;s attempts by outcome. All time: 4 succeeded, 0 missed, 3 fell, 17 stopped.</desc>
+<desc id="d">One stacked bar per test day, 16 days, oldest left: the day&#x27;s attempts by outcome. All time: 27 succeeded, 0 missed, 6 fell, 25 stopped.</desc>
 <style>.bg{fill:#fff}.ax{stroke:#8a8f98;stroke-width:1;fill:none}.gr{stroke:#e3e5e8;stroke-width:1}.tx{fill:#2b2f36;font:12px system-ui,sans-serif}.tt{fill:#2b2f36;font:600 14px system-ui,sans-serif}.sm{fill:#5b616b;font:11px system-ui,sans-serif}.ok{fill:#2e9e5b}.miss{fill:#2f6fdb}.bad{fill:#d64545}.cd{fill:#f5f6f8;stroke:#e3e5e8}.cv{fill:#2b2f36;font:26px Georgia,serif}.cs{fill:#2b2f36;font:16px Georgia,serif}.tl{stroke:#8a8f98;stroke-width:2;fill:none}.dt{fill:#2f6fdb}.b1{fill:#2f6fdb}.b2{fill:#d9822b}.b3{fill:#8a8f98}.ln{stroke:#d9822b;stroke-width:2;fill:none}.pt{fill:#2f6fdb;fill-opacity:.45}.ep{stroke:#8a8f98;stroke-dasharray:4 3}@media (prefers-color-scheme:dark){.bg{fill:#14171c}.ax{stroke:#7b818c}.gr{stroke:#2a2f37}.tx,.tt{fill:#e6e8eb}.sm{fill:#a2a8b2}.b1{fill:#6aa3ff}.b2{fill:#f0a35a}.ok{fill:#4cc38a}.miss{fill:#6aa3ff}.bad{fill:#ff6b6b}.cd{fill:#1d2128;stroke:#2a2f37}.cv,.cs{fill:#e6e8eb}.dt{fill:#6aa3ff}}</style>
 <rect class="bg" x="0" y="0" width="640" height="320"/>
 <text class="tt" x="20" y="26">Identifying new objects: attempts per test day, by outcome</text>
@@ -9,34 +9,50 @@
 <line class="gr" x1="64" y1="211.0" x2="620" y2="211.0"/>
 <text class="sm" x="58" y="215.0" text-anchor="end">2</text>
 <line class="gr" x1="64" y1="158.0" x2="620" y2="158.0"/>
-<text class="sm" x="58" y="162.0" text-anchor="end">4</text>
+<text class="sm" x="58" y="162.0" text-anchor="end">5</text>
 <line class="gr" x1="64" y1="105.0" x2="620" y2="105.0"/>
-<text class="sm" x="58" y="109.0" text-anchor="end">6</text>
+<text class="sm" x="58" y="109.0" text-anchor="end">8</text>
 <line class="gr" x1="64" y1="52.0" x2="620" y2="52.0"/>
-<text class="sm" x="58" y="56.0" text-anchor="end">8</text>
+<text class="sm" x="58" y="56.0" text-anchor="end">10</text>
 <line class="ax" x1="64" y1="264" x2="620" y2="264"/><line class="ax" x1="64" y1="264" x2="64" y2="52"/>
 <text class="sm" x="16" y="158" transform="rotate(-90 16 158)" text-anchor="middle">attempts</text>
 <rect class="ok" x="72" y="34" width="10" height="10"/><text class="sm" x="87" y="43">succeeded</text>
 <rect class="miss" x="168" y="34" width="10" height="10"/><text class="sm" x="183" y="43">missed</text>
 <rect class="bad" x="264" y="34" width="10" height="10"/><text class="sm" x="279" y="43">fell</text>
 <rect class="b3" x="360" y="34" width="10" height="10"/><text class="sm" x="375" y="43">stopped</text>
-<rect class="b3" x="74.4" y="184.5" width="48.6" height="79.5"/>
-<rect class="b3" x="143.9" y="184.5" width="48.6" height="79.5"/>
-<rect class="b3" x="213.4" y="184.5" width="48.6" height="79.5"/>
-<rect class="bad" x="282.9" y="211.0" width="48.6" height="53.0"/>
-<rect class="b3" x="282.9" y="52.0" width="48.6" height="159.0"/>
-<rect class="b3" x="352.4" y="211.0" width="48.6" height="53.0"/>
-<rect class="ok" x="421.9" y="237.5" width="48.6" height="26.5"/>
-<rect class="bad" x="421.9" y="211.0" width="48.6" height="26.5"/>
-<rect class="ok" x="491.4" y="211.0" width="48.6" height="53.0"/>
-<rect class="ok" x="560.9" y="237.5" width="48.6" height="26.5"/>
-<text class="sm" x="98.8" y="278" text-anchor="middle">Nov 6</text>
-<text class="sm" x="168.2" y="278" text-anchor="middle">Nov 7</text>
-<text class="sm" x="237.8" y="278" text-anchor="middle">Nov 10</text>
-<text class="sm" x="307.2" y="278" text-anchor="middle">Nov 12</text>
-<text class="sm" x="376.8" y="278" text-anchor="middle">Nov 13</text>
-<text class="sm" x="446.2" y="278" text-anchor="middle">Nov 14</text>
-<text class="sm" x="515.8" y="278" text-anchor="middle">Nov 18</text>
-<text class="sm" x="585.2" y="278" text-anchor="middle">Dec 1</text>
+<rect class="b3" x="69.2" y="200.4" width="24.3" height="63.6"/>
+<rect class="b3" x="104.0" y="200.4" width="24.3" height="63.6"/>
+<rect class="b3" x="138.7" y="200.4" width="24.3" height="63.6"/>
+<rect class="bad" x="173.5" y="221.6" width="24.3" height="42.4"/>
+<rect class="b3" x="173.5" y="94.4" width="24.3" height="127.2"/>
+<rect class="b3" x="208.2" y="221.6" width="24.3" height="42.4"/>
+<rect class="ok" x="243.0" y="242.8" width="24.3" height="21.2"/>
+<rect class="bad" x="243.0" y="221.6" width="24.3" height="21.2"/>
+<rect class="ok" x="277.7" y="221.6" width="24.3" height="42.4"/>
+<rect class="ok" x="312.5" y="242.8" width="24.3" height="21.2"/>
+<rect class="ok" x="347.2" y="242.8" width="24.3" height="21.2"/>
+<rect class="b3" x="347.2" y="179.2" width="24.3" height="63.6"/>
+<rect class="ok" x="382.0" y="242.8" width="24.3" height="21.2"/>
+<rect class="b3" x="382.0" y="200.4" width="24.3" height="42.4"/>
+<rect class="ok" x="416.7" y="94.4" width="24.3" height="169.6"/>
+<rect class="bad" x="416.7" y="73.2" width="24.3" height="21.2"/>
+<rect class="b3" x="416.7" y="52.0" width="24.3" height="21.2"/>
+<rect class="ok" x="451.5" y="115.6" width="24.3" height="148.4"/>
+<rect class="bad" x="451.5" y="94.4" width="24.3" height="21.2"/>
+<rect class="b3" x="451.5" y="73.2" width="24.3" height="21.2"/>
+<rect class="ok" x="486.2" y="221.6" width="24.3" height="42.4"/>
+<rect class="ok" x="521.0" y="242.8" width="24.3" height="21.2"/>
+<rect class="bad" x="521.0" y="221.6" width="24.3" height="21.2"/>
+<rect class="ok" x="555.7" y="242.8" width="24.3" height="21.2"/>
+<rect class="ok" x="590.5" y="221.6" width="24.3" height="42.4"/>
+<rect class="b3" x="590.5" y="200.4" width="24.3" height="21.2"/>
+<text class="sm" x="81.4" y="278" text-anchor="middle">Nov 6</text>
+<text class="sm" x="150.9" y="278" text-anchor="middle">Nov 10</text>
+<text class="sm" x="220.4" y="278" text-anchor="middle">Nov 13</text>
+<text class="sm" x="289.9" y="278" text-anchor="middle">Nov 18</text>
+<text class="sm" x="359.4" y="278" text-anchor="middle">Dec 15</text>
+<text class="sm" x="428.9" y="278" text-anchor="middle">Dec 17</text>
+<text class="sm" x="498.4" y="278" text-anchor="middle">Dec 19</text>
+<text class="sm" x="567.9" y="278" text-anchor="middle">Dec 21</text>
 <text class="sm" x="342" y="306" text-anchor="middle">test days, oldest to newest</text>
 </svg>

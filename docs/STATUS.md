@@ -79,6 +79,12 @@ Tested on the real robot
 
 ### Not yet run on G2
 
+- Built Dec 22, committed and not on the Pi (its battery ran out): in the basket goal G2 says "Kobe" right before each throw, follow-up shots included.
+
+- Voice on Dec 22 afternoon: the wake word and speech recognition worked, but a cut-off "this is not" was taken as naming an object, held him for about a minute and saved "not" as an object name. Open: ignore filler names, and remove that entry.
+
+- A power loss during a Dec 22 basket run left the "goal running" marker on the Pi, which makes the deploy refuse until it is cleared. Open: clear it when the voice service starts.
+
 - Interrupted goal sessions (built Dec 20, untested on G2): a goal session cut off by a power loss or crash gets an "interrupted" end row when the voice service next starts, and the session dashboard lists it with its last log line. Only sessions that began after the newest end row are closed, so old sessions without end rows are left alone. A power loss also drops unsaved writes: the Dec 20 basket run's attempt and end rows were lost although the system journal held them; every goal journal row is now synced to disk when written, and the Pi's automatic package updates (which took 116 MB mid-run) are off.
 
 - Stall logging for the Pi going silent after a goal end (built Dec 20, untested on G2): a reading every 2 s for 2 minutes after each goal or exploration end, end-step notes, start rows with the silence before them, silent gaps in `g2mem` (see the diagnostics page).
