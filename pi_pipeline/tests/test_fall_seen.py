@@ -152,6 +152,35 @@ def test_a_small_reseat_with_no_motion_data_lies_down_and_stands_as_before(tmp_p
     _reseat(tmp_path, monkeypatch, 30.0, [None], "ok")
 
 
+# ---- after a righted fall the session goes on
+
+def test_the_frames_of_the_fall_are_gone_for_every_reader_once_he_is_righted(rig):
+    """Dec 22 9:15: righted and standing level, the basket goal's robot read the old angles and ended the session."""
+    c = rig.fan.consumer()
+    r = bc.SerialRobot(c, sleep=lambda s: None)
+    rig.board.lines = ["ICM: 0.00 0.00 1.00 0.0 -179.0 -109.0"]
+    rig.fan.consumer().poll_imu()                                               # another reader pumps the fall into every queue; this robot has not looked yet
+    rig.board.note_fall("stand guard")
+    rig.respond()
+    _wait()
+    assert r._fell() is False and rig.flips == 1
+
+
+def test_a_righted_fall_does_not_stop_the_robots_later_moves_but_a_new_one_does():
+    """The ball goal keeps one robot for all its attempts."""
+    from pi_pipeline.link.serial_link import SerialLink
+    lk = SerialLink("/dev/null")
+    r = bc.SerialRobot(lk, sleep=lambda s: None)
+    lk.note_fall("stand guard")
+    assert r._link_fell() is True
+    assert SR.stand_after_righting(lk, lambda: "ok") == "ok"
+    assert r._link_fell() is False
+    lk.note_fall("again")
+    assert r._link_fell() is True
+    lk.clear_fall(by="session")                                                 # cleared for another reason: this robot's falls still count
+    assert r._link_fell() is True
+
+
 # ---- a goal started while the voice service restarts
 
 def _run(states):

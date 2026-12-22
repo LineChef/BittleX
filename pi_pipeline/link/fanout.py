@@ -29,6 +29,14 @@ class ImuFanout:
             self._queues.append(q)
         return _Consumer(self, q)
 
+    def flush(self) -> None:
+        """Drop every frame received so far, for every reader. At the end of a self-righting: a reader that did not poll meanwhile still held the frames of the fall and read them as a new one
+        (2026-12-22 9:15: righted and standing level, the basket goal ended "fell" on the old angles)."""
+        with self._lock:
+            self._link.poll_imu()
+            for q in self._queues:
+                q.clear()
+
     def release(self, consumer: "_Consumer") -> None:
         """Stop feeding a consumer that is done (an in-process exploration session hands its streams back when it ends)."""
         with self._lock:
@@ -45,6 +53,9 @@ class _Consumer:
             out = list(self._q)
             self._q.clear()
         return out
+
+    def flush_all(self) -> None:
+        self._fan.flush()
 
     def close(self) -> None:
         """A reader that is done hands its stream back. Never the link's own close: that closed the shared serial port at the end of every in-service basket goal (2026-12-07: between the two

@@ -426,6 +426,7 @@ class SerialLink:
     _boot_gb_pending = False                      # a start-up was seen while nothing could be written: the `gb` goes out when the eased move ends
     _eased_playing = False                        # an eased K skill is playing: nothing may be written (see _play_eased)
     writes_held_by: str | None = None             # the self-righting flip plays (behavior/self_right.py): send() writes nothing, any byte would stop it
+    righted_falls = 0                             # the fall count when the self-righting last rolled him back and the session went on
     lying_on_side: str | None = None              # the self-righting failed and he lies on this side: rest commands are refused until clear_fall
     boot_count = 0                                # start-ups seen on an open port
 
@@ -471,6 +472,8 @@ class SerialLink:
                 motion_events.write("fall_cleared", by=str(by)[:20], fall=self.fall_latched_why)
             except Exception:  # noqa: BLE001
                 pass
+        if by == "self_right":
+            self.righted_falls = self.fall_count          # every fall up to here was righted: a robot made before them moves again (ball_chase.SerialRobot._link_fell)
         self.fall_latched_at, self.fall_latched_why, self._fall_horn_t = None, "", None
         self.lying_on_side = None
         return was

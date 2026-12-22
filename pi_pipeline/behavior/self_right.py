@@ -783,6 +783,9 @@ def start(link, *, new_consumer, release_consumer) -> threading.Thread | None:
         finally:
             try:
                 link.hold_writes(None)
+                flush = getattr(imu, "flush_all", None)
+                if callable(flush):
+                    flush()                            # the frames of the fall and the flip are gone for every reader before anyone goes on (link/fanout.ImuFanout.flush)
                 if imu is not None:
                     release_consumer(imu)
             except Exception:  # noqa: BLE001

@@ -983,6 +983,10 @@ class SerialRobot:
             base = getattr(self, "_fall_base", None)
             if not isinstance(c, int) or not isinstance(base, int):
                 return False
+            righted = getattr(self._lk, "righted_falls", None)
+            if isinstance(righted, int) and righted > base:            # those falls were righted and the session goes on (owner, 2026-12-18): only a later one ends the moves. The ball goal keeps one robot for all its attempts
+                base = self._fall_base = righted
+                self._link_fall_said, self.last_fall = False, None
             if c > base:
                 if not getattr(self, "_link_fall_said", False):
                     self._link_fall_said = True
