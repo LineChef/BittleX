@@ -8,6 +8,7 @@
 from __future__ import annotations
 
 import array
+import collections
 import contextlib
 import json
 import logging
@@ -18,10 +19,12 @@ import types
 from pathlib import Path
 from typing import Protocol
 
-from . import mic_gain
+from . import command_audio, mic_gain
 from .tts import SPEAKING
 
 log = logging.getLogger("g2.stt")
+
+_RECORD_BLOCKS = 120                    # the most of one window that is kept: 30 s of 4000-sample blocks at 16 kHz
 
 
 class STT(Protocol):
@@ -66,6 +69,30 @@ class VoskSTT:
             self._grammar = json.dumps([*grammar_phrases(), "[unk]"])
 
     def listen(self, timeout_s: float | None = None) -> str:
+        """One command window. Its before-gain levels go into `last_info`, and its raw audio is kept (voice/command_audio.py), however it ends."""
+        window: collections.deque = collections.deque(maxlen=_RECORD_BLOCKS)     # (raw block, dropped as G2's own voice)
+        self.last_info = {}
+        text = None
+        try:
+            text = self._listen(timeout_s, window)
+            return text
+        finally:
+            self._record(window, text)
+
+    def _record(self, window, text: str | None) -> None:
+        try:
+            if not window:
+                return
+            heard_blocks = [raw for raw, dropped in window if not dropped]
+            levels = command_audio.levels(heard_blocks)
+            self.last_info = {**self.last_info, **levels}
+            command_audio.save([raw for raw, _ in window], self._rate, {
+                "heard": text, "partials": self.last_info.get("partials", []), "gain": mic_gain.gain_from_env(),
+                "dropped_blocks": [i for i, (_, dropped) in enumerate(window) if dropped], **levels})
+        except Exception:  # noqa: BLE001 -- the log never stops the voice
+            log.warning("could not record the command window", exc_info=True)
+
+    def _listen(self, timeout_s: float | None, window) -> str:
         src = getattr(self, "_source", None)
         grammar = getattr(self, "_grammar", None)
         if src is not None:
@@ -92,7 +119,6 @@ class VoskSTT:
             q.put(mic_gain.boost(bytes(indata)))
 
         self.last_speech_t = None
-        self.last_info = {}
         peak, blocks, partials, warned = 0, 0, [], False
         last_speaking = -1e9
         said_anything = False
@@ -117,7 +143,10 @@ class VoskSTT:
                     data = None
                 if SPEAKING.is_set():
                     last_speaking = time.monotonic()
-                if data is not None and time.monotonic() - last_speaking < 0.8:
+                own_voice = data is not None and time.monotonic() - last_speaking < 0.8
+                if data is not None:
+                    window.append((getattr(data, "raw", data), own_voice))
+                if own_voice:
                     continue                      # G2's own voice (a spoken alarm) is not the person's command (2026-10-08: "hi battery is low")
                 if data is not None:
                     blocks += 1

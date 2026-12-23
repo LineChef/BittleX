@@ -81,6 +81,8 @@ Tested on the real robot
 
 - Built Dec 22, committed and not on the Pi (its battery ran out): in the basket goal G2 says "Kobe" right before each throw, follow-up shots included.
 
+- Built Dec 23, not on the Pi: each voice command window logs the microphone level before the gain (`raw_peak`, `raw_rms`, `raw_floor` on the "command window" line, `raw_rms` on the wake line), and the Pi keeps the raw audio of the last 20 windows in `~/.local/share/g2/command_audio/` (`G2_COMMAND_AUDIO=0` keeps none). For finding why speech is misheard.
+
 - Voice on Dec 22 afternoon: the wake word and speech recognition worked, but a cut-off "this is not" was taken as naming an object, held him for about a minute and saved "not" as an object name. Open: ignore filler names, and remove that entry.
 
 - A power loss during a Dec 22 basket run left the "goal running" marker on the Pi, which makes the deploy refuse until it is cleared. Open: clear it when the voice service starts.

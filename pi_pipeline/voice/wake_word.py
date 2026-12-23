@@ -455,7 +455,9 @@ class VoskWakeWord:
                     level = float(np.sqrt(np.mean(np.frombuffer(data, dtype=np.int16).astype(np.float32) ** 2)))
                 except Exception:  # noqa: BLE001
                     level = -1.0
-                log.info("wake word heard (%r) text=%r level=%.0f confidence=%s since_own_sound=%.1fs", hit, heard, level,
+                from . import command_audio
+                raw = command_audio.levels([getattr(data, "raw", b"")])
+                log.info("wake word heard (%r) text=%r level=%.0f raw_rms=%s confidence=%s since_own_sound=%.1fs", hit, heard, level, raw.get("raw_rms", "?"),
                          "?" if conf is None else f"{conf:.2f}", time.monotonic() - last_speaking if last_speaking else -1.0)
                 _log_trigger(hit, heard, data, conf, last_speaking, ignored=False)
                 self._handover = True                  # keep listening on this stream; the recogniser picks it up

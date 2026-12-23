@@ -14,6 +14,7 @@ Modules
 - `actuator.py`: `MockActuator` (logs) / `SerialActuator` (BiBoard over serial).
 - `tts.py`: `MacTTS` (`say`) / `PiperTTS` (+ `synth_to_wav`) / `PrintTTS`.
 - `stt.py`: `TextSTT` (stdin) / `VoskSTT` (mic; + `transcribe_wav`).
+- `command_audio.py`: each command window's level before the gain (`raw_peak`, `raw_rms`, `raw_floor` on the "command window" log line) and the raw recordings of the last `G2_COMMAND_AUDIO` windows (default 20, 0 = none) with what was heard, in `~/.local/share/g2/command_audio/`. They hold people's voices and stay on the Pi.
 - `wake_word.py`: `AlwaysAwake` / `VoskWakeWord`. One microphone stream for the life of the process, kept alive by a supervised keeper that reopens it when no audio block arrives for 6 s (`G2_MIC_WATCHDOG`, backlog B27). Two optional gates: `G2_WAKE_MIN_CONF` (lowest word confidence) and `G2_WAKE_MAX_BEFORE` (words before the phrase in the same utterance).
 - `mac_speech.py`: the Mac as a first try for the recogniser behind `VoskWakeWord` and `VoskSTT` (`SwitchingRecognizer`, `RecognizerSource`; off unless `G2_POSE2PAW` and `G2_MAC_SPEECH` are on); falls back to the Pi's own Vosk, loaded only then. Guide: `docs/guides/models.md`.
 - `wake_log.py`: every wake trigger and what followed it (`~/.local/share/g2/wake_triggers.jsonl`); `python -m pi_pipeline.voice.wake_log --days 7` counts the false ones and suggests a `G2_WAKE_MIN_CONF`.
@@ -53,6 +54,8 @@ The mic is only live while G2 is powered on and started in `--mode voice`
 - "dismissed": said after a wake word nobody said: closes the window at once, silently; the wake log counts it as a false trigger (`commands.py`, `wake_log.py`)
 - "forget that" (also "scratch that", "don't remember that", …) — deletes every exchange and fact recorded since the wake word, and is never sent to Claude (`commands.py` + `Memory.forget_session`)
 - Goal suggestions at start-up: After a goal session (the service starts again when it ends), G2 says each new suggestion for a setting only you change and listens once, with no wake word, for "confirm", "cancel" or "review" (silence = review) (`loop.py` `_offer_goal_suggestions`, `goals/suggestions.py`; `G2_GOAL_SUGGEST=0` turns it off)
+
+The raw audio of the last 20 command windows (after a wake word or in a follow-up window, never the wake-word listening itself) is kept on the Pi for diagnosing misheard speech: `command_audio.py`, `G2_COMMAND_AUDIO=0` keeps none.
 
 Speech that never triggers the wake word is never transcribed or stored — the
 Vosk wake grammar only matches the wake phrase.
