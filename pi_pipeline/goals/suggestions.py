@@ -1,38 +1,14 @@
-"""Suggestions for the settings only the user changes (the `ask` knobs), said out loud (user, 2026-10-31).
+"""Suggestions for the settings only the user changes (the `ask` knobs) (user, 2026-10-31). They are not read out at start-up (owner, 2026-12-23): they wait in the report and in `g2goal suggestions`.
 
-A goal session ends by handing the robot back to the voice service. When the voice service starts, G2 tells the user each new suggestion and listens for the answer, no wake word
-needed:
+  `g2goal confirm GOAL KNOB`   the change is made in the user's own settings (for the ball punt: punt_settings.json)
+  `g2goal cancel GOAL KNOB`    dropped; the judge will not suggest the same value again for a while (judge.RETRY_AFTER attempts)
 
-  "confirm"            the change is made in the user's own settings (for the ball punt: punt_settings.json)
-  "cancel"             dropped; the judge will not suggest the same value again for a while (judge.RETRY_AFTER attempts)
-  "review" / nothing   kept for later (the default when there is no answer): it stays in the report and in `g2goal suggestions`, and is not said again
-
-Later: `g2goal confirm GOAL KNOB` / `g2goal cancel GOAL KNOB`. Every answer goes into the goal journal. `G2_GOAL_SUGGEST=0` turns the spoken offer off.
+Every answer goes into the goal journal.
 """
 from __future__ import annotations
 
-import os
-import re
 
 from .journal import Journal, State
-
-LATER_WORDS = {"review", "later", "wait", "maybe"}
-CANCEL_WORDS = {"cancel", "cancelled", "no", "nope", "dont", "don't", "never", "nevermind", "drop", "skip"}
-CONFIRM_WORDS = {"confirm", "confirmed", "yes", "yeah", "yep", "sure", "ok", "okay", "apply", "do"}
-
-
-def parse_answer(text: str | None) -> str:
-    """"confirm" | "cancel" | "later". Unclear words or silence are "later" (the user's default, 2026-10-31). A "review" or "later" anywhere wins, then a "no" or "cancel"
-    ("okay cancel it" cancels), then a "yes" or "confirm"."""
-    words = set(re.sub(r"[^a-z' ]", " ", (text or "").lower()).split())
-    if not words or words & LATER_WORDS or "not now" in (text or "").lower():
-        return "later"
-    if words & CANCEL_WORDS:
-        return "cancel"
-    if words & CONFIRM_WORDS:
-        return "confirm"
-    return "later"
-
 
 def pending(state: State, statuses=("new",)) -> list[tuple[str, str, str, dict]]:
     """[(goal id, conditions key, knob, entry)] with these statuses."""
@@ -102,27 +78,3 @@ def resolve(goal_id: str, cond: str, knob: str, answer: str, *, state: State | N
     state.save()
     (journal or Journal()).write("suggestion", goal=goal_id, conditions=cond, knob=knob, old=e.get("old"), new=e.get("new"), answer=answer)
     return said
-
-
-def offer(speak, listen, *, timeout_s: float = 12.0, state: State | None = None, journal: Journal | None = None) -> int:
-    """Say each new suggestion and act on the answer. `listen(timeout_s)` returns the words heard ("" for silence). Returns how many were offered. Never raises."""
-    if os.environ.get("G2_GOAL_SUGGEST", "1") == "0":
-        return 0
-    try:
-        state = state or State()
-        items = pending(state)
-    except Exception:  # noqa: BLE001
-        return 0
-    n = 0
-    for gid, cond, knob, e in items:
-        try:
-            speak(describe(gid, knob, e))
-            try:
-                heard = listen(timeout_s)
-            except Exception:  # noqa: BLE001
-                heard = ""
-            speak(resolve(gid, cond, knob, parse_answer(heard), state=state, journal=journal))
-            n += 1
-        except Exception:  # noqa: BLE001
-            continue
-    return n

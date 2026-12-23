@@ -121,6 +121,9 @@ def main() -> None:
         # previous process at the next start if it did not end cleanly (`python -m pi_pipeline.diag.crashwatch`)
         from ..diag.crashwatch import CrashWatch, StageTap
         stt_ref: dict = {}
+        if voice:
+            from . import restart_notice
+            restart_notice.begin_startup()                     # only "G2 online." is spoken while he comes online
         crash = CrashWatch("voice", extras=lambda: getattr(stt_ref.get("stt"), "last_info", None)).start()
 
         memory = None
@@ -141,8 +144,11 @@ def main() -> None:
         speak_ref = {"fn": None}                          # filled in once the speaker exists (below): the words after a fall and for a deaf board
 
         def _say(text):
+            from . import restart_notice
             fn = speak_ref["fn"]
-            if fn is not None:
+            if restart_notice.words_held():
+                logging.getLogger("g2.voice").warning("not said while coming online: %s", text)
+            elif fn is not None:
                 fn(text)
 
         def _on_fall():                                   # the response to a fall that every mode shares (gait/body_guards.py): note it, the losing horn, then the words
@@ -417,8 +423,12 @@ def _play_siren() -> None:
 
 
 def _sound_then_say(tts, text: str, sound) -> None:
-    """Play an alert sound (a blocking callable), then say `text` in G2's robot voice."""
+    """Play an alert sound (a blocking callable), then say `text` in G2's robot voice (the sound alone while he is coming online, voice/restart_notice.py)."""
+    from . import restart_notice
     sound()
+    if restart_notice.words_held():
+        logging.getLogger("g2.voice").warning("not said while coming online: %s", text)
+        return
     tts.speak(text)
 
 

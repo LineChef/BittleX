@@ -45,7 +45,8 @@ def _isolate_api_log(tmp_path, monkeypatch):
 def _isolate_voice_module_stamp(tmp_path, monkeypatch):
     """The "voice module set to English a moment ago" marker is per test, never the developer's ~/.local/share/g2."""
     monkeypatch.setenv("G2_VOICE_MODULE_STAMP", str(tmp_path / "voice_module_applied"))
-    monkeypatch.setenv("G2_MUTE_STAMP", str(tmp_path / "voice_module_muted"))
+    from pi_pipeline.voice import restart_notice
+    monkeypatch.setattr(restart_notice, "_quiet_until", 0.0)        # no test inherits another's start-up silence
     monkeypatch.setenv("G2_COMMAND_AUDIO_DIR", str(tmp_path / "command_audio"))   # command recordings (voice/command_audio.py)
 
 

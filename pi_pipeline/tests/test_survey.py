@@ -269,7 +269,6 @@ def test_the_exploration_listener_says_when_the_wake_word_registered_but_no_spee
 
 
 def test_the_voice_loop_says_i_am_online_when_it_is_ready_and_only_when_asked_to(monkeypatch):
-    monkeypatch.setenv("G2_MUTE_VOICE_MODULE", "0")             # the module mute line has its own test (test_module_mute.py)
     import types as _t
     from pi_pipeline.voice.loop import VoiceLoop
     for announce, expect in ((True, ["G2 online."]), (False, [])):

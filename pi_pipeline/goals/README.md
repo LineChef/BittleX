@@ -20,7 +20,7 @@ G2 works toward a goal that is set for him and learns from his attempts, all on 
 - `practice.py`: "G2, practise": each goal's priority x need x can-do-now, the choice and the sentence he says
 - `inprocess.py`: A goal session inside the voice service, borrowing its link, camera and voice
 - `runner.py`: `GoalSession`: budget, battery before every attempt, attempt, score, judge, record; a fall ends it
-- `suggestions.py`: Says the ask-knob suggestions when the voice service starts; confirm / cancel / review (silence = review)
+- `suggestions.py`: The suggestions for settings only you change; confirm or cancel with `g2goal` (nothing is read out)
 - `report.py`: The HTML report and the text history
 - `summary.py`: One self-knowledge note per goal, in place of per-session lessons
 - `curate.py`: Automatic curation of the goal data, so what he learned never goes stale

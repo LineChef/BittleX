@@ -1,6 +1,6 @@
 # Goals: start a session, answer his suggestions, read what he learned
 
-The operator's side of goal sessions: starting and stopping each goal, answering his suggestions, reading and correcting what he learned. How goals work and what each goal does: [Goals](../goals/README.md). Code: `pi_pipeline/goals/`.
+The operator's side of goal sessions: starting and stopping each goal, answering his suggestions with `g2goal`, reading and correcting what he learned. How goals work and what each goal does: [Goals](../goals/README.md). Code: `pi_pipeline/goals/`.
 
 1\. Before a session
 -------------------
@@ -28,11 +28,10 @@ A session runs inside the running voice service: nothing is restarted and the se
 ------------------
 
 Most settings are his to change ("free"). A few belong to the operator: he may only suggest a change ("ask"; today only the lunge speed), and some he never touches ("fixed").
-When the voice service comes back after a session, he says each new suggestion, for example *"I have a suggestion from my practice at punt the ball: a lunge time of 0.1 s instead of 0.12 s, because I punched from 3.1 in but the ball only went 4 in. Say confirm, cancel, or review."* No wake word is needed for the answer.
+Suggestions are not read out (owner, 2026-12-23). They wait in the report and in `g2goal suggestions`. To answer one:
 
-- "confirm" (or "yes"): the change goes into the punt settings file
-- "cancel" (or "no"): dropped; he will not suggest that value again for a while
-- "review", or nothing: kept for later, in the report and in `g2goal suggestions`; he does not say it again. Later: `g2goal confirm ball_punt punch_lunge_s` or `g2goal cancel ...`
+- `g2goal confirm ball_punt punch_lunge_s`: the change goes into the punt settings file
+- `g2goal cancel ball_punt punch_lunge_s`: dropped; he will not suggest that value again for a while
 
 4\. Reading what he learned
 --------------------------
@@ -105,4 +104,4 @@ file. Every override is in the report under "Overrides". `g2goal reset ball_punt
 - `~/.local/share/g2/goal_overrides.json`: pins, limits and undone values
 - `~/.local/share/g2/wall_settings.json`: the operator's own wall settings: where the walls goal starts
 
-Switches: `G2_GOALS`, `G2_GOAL_JOURNAL`, `G2_GOAL_STATE`, `G2_GOAL_OVERRIDES`, `G2_WALL_SETTINGS` and `G2_CHASE_PACE` move the files above; `G2_GOAL_SUGGEST=0` stops the spoken suggestions (they stay in the report).
+Switches: `G2_GOALS`, `G2_GOAL_JOURNAL`, `G2_GOAL_STATE`, `G2_GOAL_OVERRIDES`, `G2_WALL_SETTINGS` and `G2_CHASE_PACE` move the files above.

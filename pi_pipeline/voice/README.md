@@ -53,7 +53,7 @@ The mic is only live while G2 is powered on and started in `--mode voice`
 - "go to sleep": ends the follow-up window immediately; the next turn needs the wake word (`commands.py`)
 - "dismissed": said after a wake word nobody said: closes the window at once, silently; the wake log counts it as a false trigger (`commands.py`, `wake_log.py`)
 - "forget that" (also "scratch that", "don't remember that", …) — deletes every exchange and fact recorded since the wake word, and is never sent to Claude (`commands.py` + `Memory.forget_session`)
-- Goal suggestions at start-up: After a goal session (the service starts again when it ends), G2 says each new suggestion for a setting only you change and listens once, with no wake word, for "confirm", "cancel" or "review" (silence = review) (`loop.py` `_offer_goal_suggestions`, `goals/suggestions.py`; `G2_GOAL_SUGGEST=0` turns it off)
+- Start-up: "G2 online." is the only thing said while he comes online. Fault and battery warnings keep their sounds but not their words for the first 30 s (`restart_notice.py`). Goal suggestions are not read out (`g2goal suggestions`).
 
 The raw audio of the last 20 command windows (after a wake word or in a follow-up window, never the wake-word listening itself) is kept on the Pi for diagnosing misheard speech: `command_audio.py`, `G2_COMMAND_AUDIO=0` keeps none.
 

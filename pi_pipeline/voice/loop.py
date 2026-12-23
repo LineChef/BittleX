@@ -330,12 +330,10 @@ class VoiceLoop:
     def run_forever(self) -> None:
         self._cue.set("idle")
         log.info("G2 voice loop ready")
+        from . import restart_notice
         if self._announce_online:
-            from . import restart_notice
-            restart_notice.announce_online(self._speak)        # "G2 online.": the loop has finished starting and is listening
-            self._offer_goal_suggestions()
-        from . import module_mute
-        module_mute.mute_voice_module(self._speak)             # the board's own voice module stops acting on room sounds until someone says "play sound"
+            restart_notice.announce_online(self._speak)        # "G2 online.": the loop has finished starting and is listening. Nothing else is said (owner, 2026-12-23)
+        restart_notice.end_startup()
         try:
             while True:
                 self._one_turn()
@@ -373,25 +371,6 @@ class VoiceLoop:
                 self._events(arm_goal=goal.id)
         self._set_session()
         self._cue.set("idle")
-
-    def _offer_goal_suggestions(self) -> int:
-        """After a goal session (it ends by handing back to this service): say each new suggestion for a setting only the user changes and act on
-        "confirm" / "cancel" / "review" (silence = review). goals/suggestions.py. Never raises."""
-        try:
-            from ..goals import suggestions
-        except Exception:  # noqa: BLE001
-            return 0
-
-        def listen(timeout_s):
-            self._cue.set("listening")
-            heard = self._stt.listen(timeout_s=timeout_s).strip()
-            self._cue.set("idle")
-            return heard
-        try:
-            return suggestions.offer(self._speak, listen, timeout_s=max(8.0, self._question_window_s or 12.0))
-        except Exception:  # noqa: BLE001
-            log.exception("goal suggestions failed")
-            return 0
 
     def _serial_link(self):
         """The serial link the service moves G2 through (the claw link, else the actuator's), or None (no board). Never raises."""

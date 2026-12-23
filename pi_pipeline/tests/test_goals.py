@@ -678,7 +678,7 @@ def test_the_new_punt_settings_are_checked_like_the_others(tmp_path):
         ps.set_value(me, "when_misaligned", "hop", str(p))
 
 
-# ------------------------------------------------------------------------------------------------- spoken suggestions
+# ------------------------------------------------------------------------------------------------- suggestions
 
 def _state_with_suggestion(tmp_path, knob="punch_lunge_s", new=0.1, old=0.12):
     st = State(str(tmp_path / "state.json"))
@@ -687,43 +687,14 @@ def _state_with_suggestion(tmp_path, knob="punch_lunge_s", new=0.1, old=0.12):
     return st
 
 
-def test_an_answer_is_confirm_cancel_or_review_and_silence_is_review():
-    from pi_pipeline.goals.suggestions import parse_answer
-    assert parse_answer("confirm") == "confirm" and parse_answer("yes please") == "confirm" and parse_answer("G2 confirm") == "confirm"
-    assert parse_answer("cancel") == "cancel" and parse_answer("okay cancel it") == "cancel" and parse_answer("no") == "cancel"
-    assert parse_answer("review") == "later" and parse_answer("review it later") == "later" and parse_answer("") == "later" and parse_answer("hmm what") == "later"
-
-
-def test_a_confirmed_suggestion_goes_into_the_users_settings(tmp_path):
+def test_a_suggestion_waits_for_g2goal_and_a_cancel_is_not_suggested_again(tmp_path):
     from pi_pipeline.goals import suggestions
     st = _state_with_suggestion(tmp_path)
-    said = []
-    n = suggestions.offer(said.append, lambda t: "confirm", state=st, journal=Journal(str(tmp_path / "j.jsonl")))
-    assert n == 1 and "a lunge time of 0.1 s instead of 0.12 s" in said[0] and "confirm, cancel, or review" in said[0] and said[1].startswith("Done")
-    assert json.load(open(tmp_path / "punt_settings.json"))["punch_lunge_s"] == 0.1
-    assert not State(str(tmp_path / "state.json")).data["ball_punt"]["attachment=arm|floor=hardwood"]["suggestions"]
-    assert any(r["kind"] == "suggestion" and r["answer"] == "confirm" for r in Journal(str(tmp_path / "j.jsonl")).read())
-
-
-def test_silence_keeps_it_for_review_and_it_is_not_asked_again_and_cancel_is_not_suggested_again(tmp_path):
-    from pi_pipeline.goals import suggestions
-    st = _state_with_suggestion(tmp_path)
-    said = []
-    suggestions.offer(said.append, lambda t: "", state=st, journal=Journal(str(tmp_path / "j.jsonl")))
-    assert "report" in said[-1] and not (tmp_path / "punt_settings.json").exists()
-    assert suggestions.offer(said.append, lambda t: "confirm", state=State(str(tmp_path / "state.json"))) == 0         # review: not said again
-    assert suggestions.pending(State(str(tmp_path / "state.json")), statuses=("later",))
-    st = _state_with_suggestion(tmp_path)
-    suggestions.offer(lambda m: None, lambda t: "cancel", state=st, journal=Journal(str(tmp_path / "j.jsonl")))
-    row = State(str(tmp_path / "state.json")).data["ball_punt"]["attachment=arm|floor=hardwood"]
+    cond, journal = "attachment=arm|floor=hardwood", Journal(str(tmp_path / "j.jsonl"))
+    assert suggestions.pending(st)
+    suggestions.resolve("ball_punt", cond, "punch_lunge_s", "cancel", state=st, journal=journal)
+    row = State(str(tmp_path / "state.json")).data["ball_punt"][cond]
     assert not row["suggestions"] and "0.1" in row["banned"]["punch_lunge_s"]
-
-
-def test_the_voice_service_says_the_suggestion_when_it_starts(tmp_path):
-    from pi_pipeline.tests.test_voice_loop import _loop
-    _state_with_suggestion(tmp_path)
-    lp, w, stt, conv, tts = _loop(["review"])
-    assert lp._offer_goal_suggestions() == 1 and "suggestion" in tts.said[0] and w.calls == 0          # no wake word needed for the answer
 
 
 # ------------------------------------------------------------------------------------------------- the user's overrides from g2goal

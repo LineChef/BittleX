@@ -171,7 +171,6 @@ Walking and standing
 - `G2_WALK_RAMP_S`: Default: 0. Opt-in speed ramp-in at the start of a policy walk, in seconds (the sim check showed no gain)
 - `G2_FOOT_TRIM`: Default: policy default. `off` disables the foot trim (the saved gait's own trim, such as `fl=-0.3`)
 - `G2_ANNOUNCE_ONLINE`: Default: on. `off` silences "G2 online."
-- `G2_MUTE_VOICE_MODULE`: Default: on. The voice loop says "be quiet" once per Pi boot, when it is ready, so the board's own voice module stops acting on room sounds; `0` leaves the module alone.
 
 Exploration pictures, contact and one-sound-at-a-time
 -----------------------------------------------------
