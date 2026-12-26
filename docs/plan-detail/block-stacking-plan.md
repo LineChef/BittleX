@@ -2,12 +2,13 @@
 
 The end goal: G2 stacks blocks of different colours in a few configurations. The first part, and the subject of this page, is one block placed neatly on another. The blocks are two companion cubes: cube 1 is mainly red with green accents, cube 2 is mainly green with red accents.
 
-Status: the stacking plan is approved (2026-12-26). The recognition plan below is proposed. Nothing is built or tested.
+Status: the stacking plan and the recognition plan are approved (2026-12-26). Each cube is 1 inch on every side. The recognition pictures are first in the next hardware session; the finder is built from them. Nothing is built or tested yet.
 
 ## What the plan rests on
 
 - Finding, walking to, picking up and checking a held object all exist for the basket goal's puck and can be reused.
 - His smallest step moves him 0.5 to 1.5 inches, coarser than a cube forgives. The last alignment is done with the feet planted: the claw's pan and small body leans.
+- A 1 inch cube tips when its middle is about half an inch off the lower one, so a neat stack needs about a quarter inch. The claw opens to about 2.75 inches and can swallow the cube: he has to hold it near the tips, so that the jaws do not touch the lower cube.
 - The claw has no wrist: raising the arm tilts what it holds.
 - A held object fills the bottom centre of the camera picture and may hide the cube below.
 - He sags after about 10 seconds of standing, so every step starts right after the stand-up.
@@ -39,8 +40,8 @@ What can be confused:
 
 Stages:
 
-1. Measure the cubes: the side in inches, the weight, and whether they fit the claw (it opens to about 2.75 inches).
-2. Take the picture set, about 30 pictures, both cubes in most of them so that one stand-up serves two:
+1. Measure the cubes: done, 1 inch on every side. The weight is not measured.
+2. Take the picture set, 31 pictures, both cubes in most of them so that one stand-up serves two. By count: 7 flat (one per distance), 7 turned about 45 degrees, 6 off to the left and right (4, 8 and 12 inches), 2 with the claw raised (6 and 10 inches), 3 in dim light (4, 8 and 12 inches), 2 with a cube held (one each), 4 stacked (both ways round, at 4 and 8 inches):
    - 3, 4, 6, 8, 10, 12 and 16 inches from the claw tip, centred, left and right;
    - flat side to the camera, and turned about 45 degrees; every different face of each cube at least once, since the accents may differ from face to face;
    - the claw down (the walking picture) and the claw raised;
