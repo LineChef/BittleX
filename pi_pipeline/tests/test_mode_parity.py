@@ -27,6 +27,7 @@ def test_every_fall_threshold_is_the_bodys():
     assert inspect.signature(stand_guard.StandGuard.__init__).parameters["fall_deg"].default == body.FALL_DEG
     assert inspect.signature(stand_guard.StandGuard.__init__).parameters["silent_end_s"].default == body.SILENT_END_S
     assert inspect.signature(ball_chase.SerialRobot.__init__).parameters["fall_deg"].default == body.FALL_DEG
+    assert ball_chase.FALL_HOLD_S == body.FALL_HOLD_S and "FALL_HOLD_S" in inspect.getsource(ball_chase.SerialRobot._fell)      # one reading is not a fall (2026-12-26)
     run_gait = (ROOT / "pi_pipeline" / "gait" / "run_gait.py").read_text()
     walk_common = (ROOT / "pi_pipeline" / "gait" / "walk_common.py").read_text()
     assert float(re.search(r"fall_abort_deg=([0-9.]+)", run_gait).group(1)) == body.FALL_DEG                  # the walk loop's own guard (run as a script, so it cannot import body.py)

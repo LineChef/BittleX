@@ -34,7 +34,7 @@ from pathlib import Path
 from typing import Callable, Protocol
 
 from . import gait_cycle
-from ..body import FALL_DEG
+from ..body import FALL_DEG, FALL_HOLD_S
 from ..link import opencat
 from . import ball_color_store
 from . import recovery
@@ -230,6 +230,9 @@ PIVOT_MIN_DEG = 18.0            # a line-up turn smaller than this stays on the 
 CLOSE_PIVOT = os.environ.get("G2_CLOSE_PIVOT", "1").strip().lower() in ("1", "on", "true", "yes")      # (owner approved 2026-12-08) a close line-up turn of PIVOT_MIN_DEG or more (the ball inside the pivot range, nearer than G2_PIVOT_MIN_IN) is the in-place pivot, as the basket turns, instead of the gyro-stopped arc pulse: within 6 in of the puck the basket's pivot turned 0.75 to 1.01 of the ask (middle half, 22 turns) and never crept toward it; the arc pulse turned 0.17 to 2.83 (95 punt pulses). The back-up for room inside LINEUP_MIN_IN still comes first. G2_CLOSE_PIVOT=0 reverts
 PIVOT_CLOSE_DEG_PER_CYCLE = float(os.environ.get("G2_PIVOT_CLOSE_DEG", "38"))  # how far one pivot cycle turns the bearing of the ball within 6 in (owner approved 2026-12-21: 10 one-cycle line-up pivots at 2 to 5 in on Dec 21 swung the bearing a median 40 deg, 22 to 45, so a 35 to 57 deg ask no longer gets two cycles (about 80 deg); was 23 from the basket's pivots, Nov 25 to Dec 8). G2_PIVOT_CLOSE_DEG=23 reverts
 PIVOT_MAX_CYCLES = 2            # a pivot line-up turn is one or two cycles (about 20 or 40 deg), then a new picture
+FALL_FRAMES = 3                # this many IMU frames in a row past the fall angle are a fall whatever the clock says (the board prints one every 0.2 s, so three span FALL_HOLD_S; a batch read at once has no times)
+FALL_CONFIRM_POLL_S = 0.05     # how often `_fell` reads again while it checks a reading past the fall angle
+FALL_SILENT_S = 1.0            # no frame for this long right after such a reading: a fall (the board went quiet as he went over)
 RESEAT_BLIND_FALL_DEG = 45.0     # a re-seat that tilted him this far and left no motion data to read afterwards counts as a fall (the angle self_right.ROLLED_DEG calls "not on his belly")
 SAG_RESEAT = os.environ.get("G2_SAG_RESEAT", "1").strip().lower() in ("1", "on", "true", "yes")      # (owner, 2026-11-19) a sag of SAG_RESEAT_MIN_ROLL_DEG or more is first answered by re-seating the legs WITHOUT lying down (link.reseat_eased: the legs bend part way and straighten); five lie-downs from a rolled stand flipped him. 0 = always the lie-down
 SAG_RESEAT_MIN_ROLL_DEG = float(os.environ.get("G2_SAG_RESEAT_MIN_ROLL_DEG", "12.0"))      # (owner, 2026-12-05) was 15.0: a roll of 14.9 went straight to the lie-down on Dec 5 (one held, one flipped him); from this roll up the stand angles go first, then the re-seat. 15.0 brings the old limit back.
@@ -1014,33 +1017,56 @@ class SerialRobot:
         self.posture = "rest"
 
     def _fell(self) -> bool:
+        """Read the new IMU frames; True when he has fallen. The tilt must last FALL_HOLD_S, as in the stand guard (2026-12-26: one pitch reading of 90 with him standing level sounded the horn and ended a
+        ball goal). A reading past the fall angle is checked here, before the answer: more frames are read until one is under it (a spike, about 0.2 s), it has lasted (about 0.4 s), or the board stays
+        silent for FALL_SILENT_S. Without such a reading this never waits."""
         try:
             from ..gait.imu_parse import parse_imu_line
         except ImportError:
             from gait.imu_parse import parse_imu_line  # type: ignore
-        lines = list(self._lk.poll_imu())
-        now = self._clock()
-        prev, self._last_poll_t = self._last_poll_t, now
-        for i, line in enumerate(lines):
-            r = parse_imu_line(line)
-            if r is None:
-                continue
-            if len(r) > 2:
-                self._yaw = math.degrees(r[2])
-            self._pitch.append(math.degrees(r[1]))
-            self._roll.append(math.degrees(r[0]))
-            lo = now - 0.05 if prev is None else prev                 # a poll hands back a batch: its frames are spread evenly over the time since the last poll
-            self._imu_t.append(lo + (now - lo) * (i + 1) / len(lines))
-            del self._imu_t[:-4000]
-            if max(abs(r[0]), abs(r[1])) > self._fall_rad:
-                p, rl = math.degrees(r[1]), math.degrees(r[0])
-                way = ("nose down" if p > 0 else "nose up") if abs(p) >= abs(rl) else ("onto the left side" if rl < 0 else "onto the right side")
-                log.warning("fall: pitch %+.0f deg, roll %+.0f deg (%s), posture %s; tilt before it: pitch %s, roll %s", p, rl, way, self.posture,
-                            [round(x) for x in self._pitch[-8:]], [round(x) for x in self._roll[-8:]])      # which way he went (2026-11-02: two falls with no angle on record)
-                self.last_fall = {"pitch": round(p, 1), "roll": round(rl, 1), "way": way, "posture": self.posture}
-                _start_righting(self, f"the robot saw a fall (pitch {p:+.0f} roll {rl:+.0f})")
-                return True
-        return False
+        over, t_over, empty, worst, raw = 0, 0.0, 0, (0.0, 0.0), ""            # frames in a row past the fall angle, when the first was read, polls with no frame since, the last (pitch, roll) past it, its raw line
+        while True:
+            lines = list(self._lk.poll_imu())
+            now = self._clock()
+            prev, self._last_poll_t = self._last_poll_t, now
+            got = False
+            for i, line in enumerate(lines):
+                r = parse_imu_line(line)
+                if r is None:
+                    continue
+                got = True
+                if len(r) > 2:
+                    self._yaw = math.degrees(r[2])
+                self._pitch.append(math.degrees(r[1]))
+                self._roll.append(math.degrees(r[0]))
+                lo = now - 0.05 if prev is None else prev                 # a poll hands back a batch: its frames are spread evenly over the time since the last poll
+                self._imu_t.append(lo + (now - lo) * (i + 1) / len(lines))
+                del self._imu_t[:-4000]
+                if max(abs(r[0]), abs(r[1])) <= self._fall_rad:
+                    if over:
+                        log.warning("tilt spike, not a fall: %d reading(s) past the fall angle (pitch %+.0f roll %+.0f deg), then pitch %+.0f roll %+.0f deg; raw %r then %r", over, worst[0], worst[1],
+                                    self._pitch[-1], self._roll[-1], raw, str(line)[:80])      # the raw lines: why the board prints it is not known yet
+                    over = 0
+                    continue
+                t_over = t_over if over else now
+                over, worst, raw = over + 1, (self._pitch[-1], self._roll[-1]), str(line)[:80]
+                if over >= FALL_FRAMES or (over > 1 and now - t_over >= FALL_HOLD_S):
+                    return self._note_fall_seen(*worst)
+            if not over:
+                return False
+            empty = 0 if got else empty + 1
+            if empty * FALL_CONFIRM_POLL_S >= FALL_SILENT_S:
+                return self._note_fall_seen(*worst)                       # the last thing the board said was a big tilt, then nothing: a fall
+            self._sleep(FALL_CONFIRM_POLL_S)
+
+    def _note_fall_seen(self, p: float, rl: float) -> bool:
+        """A tilt past the fall angle that lasted (`_fell`): log it, keep it in `last_fall` and start the shared self-righting. Always True."""
+        way = ("nose down" if p > 0 else "nose up") if abs(p) >= abs(rl) else ("onto the left side" if rl < 0 else "onto the right side")
+        log.warning("fall: pitch %+.0f deg, roll %+.0f deg (%s), posture %s; tilt before it: pitch %s, roll %s", p, rl, way, self.posture,
+                    [round(x) for x in self._pitch[-8:]], [round(x) for x in self._roll[-8:]])      # which way he went (2026-11-02: two falls with no angle on record)
+        self.last_fall = {"pitch": round(p, 1), "roll": round(rl, 1), "way": way, "posture": self.posture}
+        _start_righting(self, f"the robot saw a fall (pitch {p:+.0f} roll {rl:+.0f})")
+        return True
 
     def swing_deg(self) -> float:
         """How far the body tilted during the last skill (the larger of the pitch and roll ranges): 0 when it never moved."""

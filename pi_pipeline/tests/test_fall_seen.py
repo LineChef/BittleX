@@ -77,6 +77,71 @@ def test_a_fall_in_a_move_starts_the_self_righting_without_the_guard(rig):
     assert rig.board.sent == ["gb", "d"] and rig.board.writes_held_by is None          # whatever played was stopped first; the hold is released
 
 
+LEVEL, OVER = "ICM: 0.00 0.00 10.00 0.0 1.0 1.0", "ICM: 0.00 0.00 10.00 0.0 90.0 -2.0"
+
+
+class _Stream:
+    """A board whose polls hand back the given batches in turn, then nothing; sleeping moves the clock."""
+    def __init__(self, batches):
+        self.batches, self.t, self.polls = list(batches), 0.0, 0
+
+    def send(self, c, **kw):
+        return ""
+
+    def poll_imu(self):
+        self.polls += 1
+        return self.batches.pop(0) if self.batches else []
+
+    def sleep(self, s):
+        self.t += s
+
+
+def _robot(batches, monkeypatch):
+    seen = []
+    monkeypatch.setattr(SR, "fall_seen", lambda link, why: seen.append(why))
+    b = _Stream(batches)
+    return bc.SerialRobot(b, sleep=b.sleep, clock=lambda: b.t), b, seen
+
+
+def test_one_reading_past_the_fall_angle_is_a_spike_not_a_fall(monkeypatch, caplog):
+    """Dec 26 1:38 PM: pitch 1, 1, 2, 90 with him standing level sounded the horn and ended the ball goal."""
+    r, b, seen = _robot([[LEVEL, LEVEL, OVER], [], [], [], [LEVEL]], monkeypatch)
+    with caplog.at_level("WARNING"):
+        assert r._fell() is False
+    assert seen == [] and r.last_fall is None and b.t < 0.3
+    assert "tilt spike" in caplog.text and OVER in caplog.text                  # the raw line is kept
+
+
+def test_a_spike_inside_one_batch_costs_no_wait(monkeypatch):
+    r, b, seen = _robot([[LEVEL, OVER, LEVEL]], monkeypatch)
+    assert r._fell() is False and seen == [] and b.polls == 1 and b.t == 0.0
+
+
+def test_a_level_reading_never_waits(monkeypatch):
+    for batch in ([], [LEVEL]):
+        r, b, seen = _robot([batch], monkeypatch)
+        assert r._fell() is False and b.polls == 1 and b.t == 0.0
+
+
+def test_a_tilt_that_lasts_is_a_fall_at_the_boards_rate(monkeypatch):
+    gap = [[]] * 3                                                              # a frame every 0.2 s
+    r, b, seen = _robot([[OVER], *gap, [OVER], *gap, [OVER]], monkeypatch)
+    assert r._fell() is True and len(seen) == 1 and r.last_fall["way"] == "nose down"
+    assert 0.3 <= b.t <= 0.45
+
+
+def test_two_frames_far_enough_apart_or_three_in_one_batch_are_a_fall(monkeypatch):
+    r, b, seen = _robot([[OVER], *[[]] * 6, [OVER]], monkeypatch)
+    assert r._fell() is True and len(seen) == 1
+    r, b, seen = _robot([[OVER, OVER, OVER]], monkeypatch)
+    assert r._fell() is True and len(seen) == 1 and b.t == 0.0
+
+
+def test_a_board_that_goes_silent_right_after_a_big_tilt_is_a_fall(monkeypatch):
+    r, b, seen = _robot([[OVER]], monkeypatch)
+    assert r._fell() is True and len(seen) == 1 and 0.9 <= b.t <= 1.1
+
+
 def test_the_guard_seeing_the_same_fall_afterwards_answers_nothing_twice(rig):
     assert SR.fall_seen(rig.fan.consumer(), "seen") is True
     rig.board.note_fall("stand guard")
