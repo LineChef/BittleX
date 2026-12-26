@@ -167,7 +167,7 @@ def diagnose(jpeg: bytes) -> dict | None:
 
 
 SPECK_MAX_AREA = 600          # px: a normal-pass blob under this is checked against the close-pale pass (2026-12-22: a 464 px speck read a ball 2-3 in away as 13.6 in, others as 39 to 49 in)
-SPECK_RATIO = 10              # ... which wins only when it is this many times bigger (4 of 8,206 saved pictures change, all that failure)
+SPECK_RATIO = 10              # ... which wins only when it is this many times bigger (4 of 8,206 saved pictures change, all that failure); with the speck inside the big blob its centre may be as high as the horizon (2026-12-26: a ball 6 in away read as 55; 2 of 9,522 pictures change, both real balls)
 
 
 def find_ball_array(rgb: np.ndarray) -> BallReading | None:
@@ -175,7 +175,8 @@ def find_ball_array(rgb: np.ndarray) -> BallReading | None:
     found = _find(rgb, DOM_MIN, G_MIN, MIN_AREA)
     if found is not None and found.area < SPECK_MAX_AREA:          # a small blob may be a highlight speck on a big, dim ball at the camera
         low = _find(rgb, CLOSE_DOM_MIN, CLOSE_G_MIN, CLOSE_PALE_MIN_AREA)
-        if low is not None and low.y >= CLOSE_PALE_MIN_Y and low.area >= SPECK_RATIO * found.area:
+        inside = low is not None and abs(found.x - low.x) <= low.width / 2 and abs(found.y - low.y) <= low.height / 2
+        if low is not None and low.y >= (DIM_MIN_Y if inside else CLOSE_PALE_MIN_Y) and low.area >= SPECK_RATIO * found.area:      # a speck INSIDE the big blob is the shine on the ball: the horizon row is enough
             found = dataclasses.replace(low, via="close")
     if found is None:
         found = _find(rgb, CLOSE_DOM_MIN, CLOSE_G_MIN, CLOSE_MIN_AREA)

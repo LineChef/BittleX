@@ -74,3 +74,26 @@ def test_a_bright_speck_on_a_big_dim_ball_at_the_camera_does_not_make_it_a_far_b
         d.ellipse((110, 140, 128, 158), fill=(60, 230, 60))         # a small bright patch on it
     r = bf.find_ball(_jpeg(draw))
     assert r is not None and r.via == "close" and r.area > 5000 and r.distance_in < 8
+
+
+def _shine(cy, spot):
+    def draw(d):
+        d.ellipse((77, cy - 26, 129, cy + 26), fill=(96, 122, 94))                      # a ball about 6 in away, too dim for the normal rule
+        d.ellipse((spot[0] - 3, spot[1] - 3, spot[0] + 3, spot[1] + 3), fill=(100, 190, 100))
+    return bf.find_ball(_jpeg(draw))
+
+
+def test_the_shine_on_a_ball_at_the_horizon_does_not_make_it_a_far_ball():
+    """2026-12-26: the ball 6 in away, its centre at row 87 (above the speck check's row 90), read as 55 in and he walked at it for 3 s."""
+    r = _shine(86, (110, 90))
+    assert r is not None and r.via == "close" and r.distance_in < 8
+
+
+def test_a_small_ball_outside_a_big_green_thing_at_the_horizon_is_still_the_small_ball():
+    r = _shine(86, (190, 120))
+    assert r is not None and r.via == "normal" and r.x > 170
+
+
+def test_a_green_thing_above_the_horizon_is_never_the_ball_a_speck_belongs_to():
+    r = _shine(50, (105, 50))
+    assert r is None or r.via == "normal"
