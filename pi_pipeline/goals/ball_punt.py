@@ -91,10 +91,10 @@ def moved_in(before: tuple, after: dict) -> float:
 
 
 def punt_succeeded(before: tuple, after: dict | None) -> bool:
-    """The scorer's hit rule as one function (2026-11-16: "Got it." is said as soon as this is true, not only when the attempt ends): the ball out of sight, or farther away than FARTHER_IN, or moved at
-    least HIT_IN. `before` is (distance, bearing) at the punch, `after` the ball's {"distance_in", "bearing_deg"} or None."""
+    """The scorer's hit rule as one function (2026-11-16: "Got it." is said as soon as this is true, not only when the attempt ends): the ball farther away than FARTHER_IN, or moved at
+    least HIT_IN. Out of sight is not a hit (owner, 2026-12-26): nobody saw it move. `before` is (distance, bearing) at the punch, `after` the ball's {"distance_in", "bearing_deg"} or None."""
     if after is None:
-        return True
+        return False
     return float(after["distance_in"]) - before[0] >= FARTHER_IN or moved_in(before, after) >= HIT_IN
 
 
@@ -462,7 +462,7 @@ class BallPunt:
                 return Outcome("punt_unseen_camera", None, False, f"I punched {where} but the camera gave no picture afterwards: not counted", nums)
             if after is None:
                 nums["moved_in"] = None
-                return Outcome("hit_unseen", round(0.6 - 0.15 * tfrac, 3), True, f"I punched {where} and the ball went out of sight ({_fmt_s(result.seconds)})", nums)
+                return Outcome("punt_unseen", None, False, f"I punched {where} and the ball went out of sight, so I cannot say if I hit it ({_fmt_s(result.seconds)})", nums)      # (owner, 2026-12-26) unknown, not a hit: no picture shows the ball moved. Older attempts are "hit_unseen", counted as hits
             mv = moved_in(before, after)
             nums["moved_in"] = round(mv, 1)
             farther = float(after["distance_in"]) - before[0]

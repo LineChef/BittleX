@@ -428,7 +428,7 @@ def test_the_watch_works_without_a_judge_and_says_no_got_it():
 
 def test_the_punt_rule_matches_the_scorer_and_the_runner_does_not_repeat_got_it():
     from pi_pipeline.goals import ball_punt as bp
-    assert bp.punt_succeeded((2.5, 0.0), None)                                                    # out of sight: hit_unseen
+    assert not bp.punt_succeeded((2.5, 0.0), None)                                                # out of sight: unknown (owner, 2026-12-26)
     assert bp.punt_succeeded((2.5, 0.0), {"distance_in": 9.0, "bearing_deg": 2.0})               # farther: a hit
     assert not bp.punt_succeeded((2.5, 0.0), {"distance_in": 3.2, "bearing_deg": 1.0})           # barely moved: not yet
     import inspect

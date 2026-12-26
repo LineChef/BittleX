@@ -10,12 +10,27 @@ bearing instead of the camera's, so a line-up inside 3 in turns on the last stea
 from __future__ import annotations
 
 import dataclasses
+import logging
 import math
 import time
 
+log = logging.getLogger("g2.ball_track")
+
 BLIND_IN = 4.0          # nearer than this the camera bearing is not used (owner, 2026-11-18: was 3.0, which sat inside the punt range of 3.5 to 3.75 in; the claw was on the ball and the camera read it 20 to 30 deg off at 3 to 4 in)
+SIDE_EDGE_DEG = 30.0    # a ball cut off by the LEFT or RIGHT side of the picture reads at least this far to that side...
+SIDE_DISAGREE_DEG = 25.0    # ...and when the track says it is this far from there, the track is wrong (owner approved 2026-12-26: attempts 279 and 293 punched straight ahead with the ball at the side of the picture)
+FRAME_PX = 240
 MAX_AGE_S = 20.0        # a track older than this is not used (the ball may have moved)
 MAX_DRIFT_IN = 8.0      # walked or backed up this far since the last good picture: the estimate is too uncertain to use
+
+
+def at_side(ball) -> bool:
+    """The ball is cut off by the left or right side of the picture. The bottom does not count: a ball at the claw reaches it whatever its direction."""
+    try:
+        half = float(ball.width) / 2.0
+        return bool(ball.touches_edge) and (ball.x - half <= 2.0 or ball.x + half >= FRAME_PX - 2.0)
+    except (AttributeError, TypeError, ValueError):
+        return False
 
 
 class BallTrack:
@@ -44,15 +59,22 @@ class BallTrack:
         self.used_estimate = False
         edge = bool(getattr(ball, "touches_edge", False))
         if ball.distance_in >= self.blind_in and not edge:
-            b = math.radians(ball.bearing_deg)
-            self.x, self.y = ball.distance_in * math.sin(b), ball.distance_in * math.cos(b)
-            self._t, self._moved_in = self._clock(), 0.0
+            self._place(ball)
             return ball
         est = self.bearing()
         if est is None:
             return ball                              # nothing better to go on: the camera's reading
+        if at_side(ball) and abs(ball.bearing_deg) >= SIDE_EDGE_DEG and abs(ball.bearing_deg - est) >= SIDE_DISAGREE_DEG:
+            log.info("the ball is at the side of the picture (%+.0f deg) but the track says %+.0f deg: the camera's side is used", ball.bearing_deg, est)
+            self._place(ball)                            # the track starts again from here, or the turn toward the ball would be undone by the old place
+            return ball
         self.used_estimate = True
         return dataclasses.replace(ball, bearing_deg=est)
+
+    def _place(self, ball) -> None:
+        b = math.radians(ball.bearing_deg)
+        self.x, self.y = ball.distance_in * math.sin(b), ball.distance_in * math.cos(b)
+        self._t, self._moved_in = self._clock(), 0.0
 
     def turned(self, deg: float) -> None:
         """He turned `deg` degrees (+ = right): the ball is that much farther to his left."""

@@ -262,7 +262,15 @@ def test_a_punt_that_leaves_the_ball_is_a_miss_and_one_at_the_claw_says_so():
     tr = [{"kind": "act", "act": "punt", "at": (None, None)}, {"kind": "after_punt", "ball": {"distance_in": 3.0, "bearing_deg": 0.0}}]
     assert ball_punt.BallPunt().score(_res("punted", tr), S).code == "missed_vanished"
     tr = [{"kind": "act", "act": "punt", "at": (3.0, 0.0)}, {"kind": "after_punt", "ball": None}]
-    assert ball_punt.BallPunt().score(_res("punted", tr), S).code == "hit_unseen"
+    assert ball_punt.BallPunt().score(_res("punted", tr), S).code == "punt_unseen"
+
+
+def test_a_punt_with_the_ball_out_of_sight_afterwards_is_unknown_not_a_hit():
+    """Owner, 2026-12-26: attempts 293, 294 and 296 counted as hits with no picture of the ball moving."""
+    tr = [{"kind": "act", "act": "punt", "at": (3.0, 0.0)}, {"kind": "after_punt", "ball": None}]
+    o = ball_punt.BallPunt().score(_res("punted", tr), S)
+    assert o.score is None and not o.counted and not o.success and o.stages is None
+    assert ball_punt.BallPunt().score(_res("fell", tr), S).code == "fell"                         # a fall after it is a fall, not that punt
 
 
 def test_a_ball_farther_away_after_the_punt_or_gone_is_a_punt():
@@ -817,11 +825,11 @@ def test_a_wrong_verdict_takes_the_attempt_out_and_right_puts_it_back(tmp_path, 
     from pi_pipeline.goals.__main__ import main
     from pi_pipeline.goals.observe import plain_punt
     cond = {"attachment": "arm", "floor": "hardwood", "hw": "hw-x"}
-    tr = [{"kind": "act", "act": "punt", "at": (3.0, 0.0)}, {"kind": "after_punt", "ball": None}]
+    tr = [{"kind": "act", "act": "punt", "at": (3.0, 0.0)}, {"kind": "after_punt", "ball": {"distance_in": 9.0, "bearing_deg": 0.0}}]
     settings = dict(ball_punt.BallPunt().base_settings())
     plain_punt(tr, "punted", 20.0, settings, state=State(str(tmp_path / "state.json")), journal=Journal(str(tmp_path / "journal.jsonl")), conditions=cond)
     key = "attachment=arm|floor=hardwood|hw=hw-x"
-    assert State(str(tmp_path / "state.json")).data["ball_punt"][key]["values"]["punt_max_in"]["4.0"]["hits"] == 1     # "went out of sight" counted as a hit
+    assert State(str(tmp_path / "state.json")).data["ball_punt"][key]["values"]["punt_max_in"]["4.0"]["hits"] == 1     # a hit: the ball was seen farther away
     main(["verdict", "ball_punt", "1", "wrong", "--note", "it was under the claw"])
     assert "taken out" in capsys.readouterr().out
     rec = State(str(tmp_path / "state.json")).data["ball_punt"][key]
@@ -1109,7 +1117,7 @@ def test_attempt_numbers_are_never_reused_after_a_verdict(tmp_path, capsys):
     from pi_pipeline.goals.__main__ import main
     from pi_pipeline.goals.observe import plain_punt
     cond = {"attachment": "arm", "floor": "hardwood", "hw": "hw-x"}
-    tr = [{"kind": "act", "act": "punt", "at": (3.0, 0.0)}, {"kind": "after_punt", "ball": None}]
+    tr = [{"kind": "act", "act": "punt", "at": (3.0, 0.0)}, {"kind": "after_punt", "ball": {"distance_in": 9.0, "bearing_deg": 0.0}}]
     settings = dict(ball_punt.BallPunt().base_settings())
     for _ in range(2):
         plain_punt(tr, "punted", 20.0, settings, state=State(str(tmp_path / "state.json")), journal=Journal(str(tmp_path / "journal.jsonl")), conditions=cond)
@@ -1315,7 +1323,7 @@ def _curation_setup(tmp_path, monkeypatch, when="2026-10-31 20:00:00"):
     for k, v in (("G2_GOAL_JOURNAL", "journal.jsonl"), ("G2_GOAL_STATE", "state.json"), ("G2_TURN_LOG", "turns.jsonl")):
         monkeypatch.setenv(k, str(tmp_path / v))
     cond = {"attachment": "arm", "floor": "hardwood", "hw": "hw-x"}
-    tr = [{"kind": "act", "act": "punt", "at": (3.0, 0.0)}, {"kind": "after_punt", "ball": None}]
+    tr = [{"kind": "act", "act": "punt", "at": (3.0, 0.0)}, {"kind": "after_punt", "ball": {"distance_in": 9.0, "bearing_deg": 0.0}}]
     settings = dict(ball_punt.BallPunt().base_settings())
     stamp = _t.mktime(_t.strptime(when, "%Y-%m-%d %H:%M:%S"))
     plain_punt(tr, "punted", 20.0, settings, state=State(str(tmp_path / "state.json")), journal=Journal(str(tmp_path / "journal.jsonl"), clock=lambda: stamp), conditions=cond)

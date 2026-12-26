@@ -14,10 +14,10 @@ An attempt
 2. He walks toward it in short steps, checking the camera between them. The close steps use Petoi's scripted walk because it stops precisely; turns to line up use the firmware's left and right turn skills.
 3. Near the ball he lines the claw up with small turns until the ball sits on the claw's line, and keeps a distance from any wall (a wall hit ends the attempt as "ball by the wall" and does not count against the punt).
 4. He punches. The arm's lunge is the same movement every time; its length and where he punches from are settings.
-5. About a second later he takes one picture straight ahead and judges it: the ball gone from in front of the claw, or at least 2 inches farther away, is a punt. Still at the claw is a miss.
+5. About a second later he takes one picture straight ahead and judges it: the ball at least 2 inches farther away, or clearly moved, is a punt; a ball no longer in sight is unknown. Still at the claw is a miss.
 6. The "active look" can follow a rolling ball with the claw for a few seconds after the punch, so a punt that left the picture is still seen.
 
-He says short cues as he goes ("searching", "target acquired", "punting") and "Got it." or "Missed." at the end.
+He says short cues as he goes ("searching", "target acquired", "punting") and "Got it." or "Missed." at the end. When the ball is out of sight after the punt he says neither: nobody saw it move, so the attempt is unknown (`punt_unseen`) and is not scored or learned from.
 
 Every picture of a session is kept on the Pi in `~/g2_runs/basket_run/pictures/<run>/` (files `a<attempt>_punt<n>.jpg`, one line each in `pictures.jsonl`), the folder the basket goal also uses.
 

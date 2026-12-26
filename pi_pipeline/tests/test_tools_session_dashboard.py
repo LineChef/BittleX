@@ -25,6 +25,11 @@ def test_ball_out_of_sight_is_a_hit_with_no_distance():
     assert b["hit"] and b["punted"] and b["moved_in"] is None
 
 
+def test_a_punt_nobody_saw_land_is_punted_but_not_a_hit():
+    b = dash.attempt_row(ball("punt_unseen", punt_at_in=3.0))["ball"]
+    assert b["punted"] and not b["hit"]
+
+
 def test_ball_never_found_is_not_found():
     b = dash.attempt_row(ball("never_found", first_seen_s=0.0))["ball"]
     assert not b["found"] and not b["punted"]

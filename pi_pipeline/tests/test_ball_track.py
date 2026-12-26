@@ -99,3 +99,34 @@ def test_a_picture_at_3_to_4_in_is_answered_by_the_track_not_the_camera_bearing(
     t.walked(4.0)
     seen = t.see(BallReading(100.0, 120.0, 400, 22, 22, 22.0, 3.5, 28.0, False))    # 3.5 in, the camera says +28
     assert t.used_estimate and abs(seen.bearing_deg + 3.6) < 0.5
+
+
+def side_reading(dist, bearing, x, width=149):
+    return bf.BallReading(x, 150.0, 9000, width, 120, float(width), dist, bearing, True)
+
+
+def test_a_ball_cut_off_by_the_side_of_the_picture_overrules_a_track_that_says_straight_ahead():
+    """2026-12-26 attempt 293: the camera read +38 with the ball at the right edge, the track said 0, and he punched beside it."""
+    t = BallTrack()
+    t.see(reading(6.0, 0.0))
+    ball = side_reading(2.2, 37.7, 166.0)
+    assert t.see(ball) is ball and not t.used_estimate
+    t.turned(38.0)
+    assert t.bearing() == pytest.approx(0.0, abs=1.0)                                    # the track goes on from the camera's place: the turn is not undone
+
+
+def test_the_track_still_answers_when_the_sides_agree_or_the_ball_only_reaches_the_bottom():
+    for ball, tracked in ((side_reading(2.2, 37.7, 166.0), 20.0),                        # they agree well enough
+                          (side_reading(2.2, 38.0, 130.0, 100), 0.0),                    # at the bottom of the picture, not the side
+                          (side_reading(2.2, 20.0, 166.0), -8.0)):                       # at the side but not far round: the close-up swing
+        t = BallTrack()
+        t.see(reading(6.0, tracked))
+        assert t.see(ball).bearing_deg == pytest.approx(tracked, abs=0.2) and t.used_estimate
+
+
+def test_the_planner_lines_up_instead_of_punching_beside_a_ball_at_the_side(monkeypatch):
+    monkeypatch.setattr(bc, "ALIGN_CONFIRM_IN", 0.0)                                     # the shipped value: no second picture first
+    p = bc.ChasePlanner()
+    p.decide(reading(6.0, 0.0))
+    act = p.decide(side_reading(2.2, 37.7, 166.0))
+    assert act.kind == "align" and act.degrees > 0
