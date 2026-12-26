@@ -1,55 +1,45 @@
-/* The Goals tab's "success since the start" (inserted into tools/g2_review.py's page at start-up, before the Goals tab code). goalSeries() is plain arithmetic on the attempts of one goal (also run in node by the
-   tests); goalChart() draws it: the success rate over every counted attempt since the goal began, the rate over the last few attempts, and where the setting, floor or hardware changed. */
+/* The line over every counted attempt of a goal (inserted into tools/g2_review.py's page at start-up, before the goal views). goalSeries() is plain arithmetic on the attempts of one goal (also run in node
+   by the tests); goalChart() draws it: the share good out of the previous 50 attempts, a tick per attempt, and where the floor, the hardware or the attachment changed, in words. */
 (function(){
-const WIN=10;                                                                   // attempts in the rolling rate
-
-function condKey(c){c=c||{};return [c.attachment,c.floor,c.hw].filter(Boolean).join(" | ")}
+const BLOCK=50;
+const MONTHS=["Jan","Feb","Mar","Apr","May","Jun","Jul","Aug","Sep","Oct","Nov","Dec"];
+const day=d=>d?MONTHS[+d.slice(5,7)-1]+" "+(+d.slice(8,10)):"";
+const PARTS={attachment:v=>v==="none"?"no attachment":v.replace(/_/g," ")+" on",floor:v=>v+" floor",hw:v=>{const m=String(v).match(/\d{4}-\d\d-\d\d/);return"hardware set of "+(m?day(m[0]):v)}};
+const conditionWords=c=>Object.keys(PARTS).filter(k=>c&&c[k]).map(k=>PARTS[k](c[k])).join(", ");
+const changed=(was,now)=>Object.keys(PARTS).filter(k=>(was||{})[k]!==(now||{})[k]&&(now||{})[k]).map(k=>PARTS[k](now[k])).join(", ");
 
 // attempts: the goal's attempts in any order (counted ones only are used), oldest first after sorting by raw_time.
-function goalSeries(attempts,win){
- win=win||WIN;
+function goalSeries(attempts){
  const a=(attempts||[]).filter(x=>x.counted).slice().sort((p,q)=>String(p.raw_time||"").localeCompare(String(q.raw_time||"")));
- const pts=[];let wins=0;
- a.forEach((x,i)=>{
-  if(x.success)wins++;
-  const n=i+1,from=Math.max(0,n-win);let rs=0;for(let k=from;k<n;k++)if(a[k].success)rs++;
-  pts.push({n,number:x.number,time:x.time,success:!!x.success,cum:wins/n,roll:rs/(n-from),key:condKey(x.conditions)})});
- const n=a.length,rate=arr=>arr.filter(x=>x.success).length/arr.length;
- let trend=null;                                                                // the last w attempts against the w before them (w = win, or half of what there is when there are fewer)
- if(n>=6){const w=Math.max(1,Math.min(win,Math.floor(n/2))),last=a.slice(n-w),prev=a.slice(n-2*w,n-w);trend={w,last:rate(last),prev:rate(prev),delta:rate(last)-rate(prev)}}
- const changes=[];for(let i=1;i<pts.length;i++)if(pts[i].key!==pts[i-1].key)changes.push({at:i,from:pts[i-1].key||"?",to:pts[i].key||"?"});
- const firstHalf=n>=4?rate(a.slice(0,Math.floor(n/2))):null,secondHalf=n>=4?rate(a.slice(Math.floor(n/2))):null;
- return {points:pts,n,wins,overall:n?wins/n:null,roll:n?pts[n-1].roll:null,win,trend,changes,firstHalf,secondHalf}}
+ let sum=0;const changes=[];
+ const points=a.map((x,i)=>{
+  sum+=x.success?1:0;if(i>=BLOCK)sum-=a[i-BLOCK].success?1:0;
+  if(i){const words=changed(a[i-1].conditions,x.conditions);if(words)changes.push({at:i,day:day(x.raw_time),words})}
+  return {success:!!x.success,share:sum/Math.min(BLOCK,i+1),raw_time:x.raw_time}});
+ return {points,n:a.length,changes}}
 
-const pct=x=>Math.round(100*x)+"%";
-function trendText(s){
- if(!s.trend)return s.n?"needs at least 6 counted attempts":"no counted attempts yet";
- const d=Math.round(100*s.trend.delta),arrow=d>0?"▲":d<0?"▼":"▬";
- return arrow+" "+(d>0?"+":"")+d+" points"}
+// W: how wide the chart is drawn, in its own units; as wide as its box up to 520, so that the words are never smaller than 12px
+function goalChart(series,W=520){
+ const H=224,L=38,R=46,T=12,B=46,p=series.points,N=series.n;
+ const NS="http://www.w3.org/2000/svg";
+ const mk=(tag,at,text)=>{const e=document.createElementNS(NS,tag);for(const k in at)e.setAttribute(k,at[k]);if(text!==undefined)e.textContent=text;return e};
+ const x=i=>L+(i/Math.max(1,N-1))*(W-L-R),y=q=>T+(1-q)*(H-T-B),end=p[N-1].share,wide=Math.max(1,(W-L-R)/N);
+ const svg=mk("svg",{viewBox:"0 0 "+W+" "+H,width:"100%",role:"img","aria-label":"All "+N+" counted attempts, "+day(p[0].raw_time)+" to "+day(p[N-1].raw_time)+": share good of the previous 50, ending at "+Math.round(end*100)+" percent"});
+ const put=(tag,at,text)=>svg.appendChild(mk(tag,at,text));
+ for(const q of [0,.25,.5,.75,1]){put("line",{x1:L,x2:W-R,y1:y(q),y2:y(q),stroke:"var(--line)"});put("text",{x:L-6,y:y(q)+4,"text-anchor":"end"},q*100+"%")}
+ p.forEach((pt,i)=>put("rect",{x:x(i)-wide/2,y:pt.success?H-36:H-29,width:wide,height:7,fill:pt.success?"var(--good)":"var(--bad)"}));
+ for(const [i,anchor] of[[0,"start"],[Math.floor(N/2),"middle"],[N-1,"end"]])if(W>=400||anchor!=="middle")put("text",{x:x(i),y:H-6,"text-anchor":anchor},day(p[i].raw_time));
+ let labeled=-1e9;svg.unlabeled=0;                                                               // words on the chart only where they do not run into each other; all of them are listed under it
+ for(const c of series.changes){const at=x(c.at);
+  put("line",{x1:at,x2:at,y1:T,y2:H-B-18,stroke:"var(--warn)","stroke-dasharray":"4 4"}).appendChild(mk("title",{},c.day+": "+c.words));
+  if(at-labeled>=170&&at<W-R-120){put("text",{x:at+5,y:H-B-5},c.words);labeled=at}else svg.unlabeled++}
+ const line=(from,to)=>p.slice(from,to).map((pt,k)=>x(from+k)+","+y(pt.share)).join(" ");
+ put("polyline",{points:line(0,BLOCK),fill:"none",stroke:"var(--accent)","stroke-width":1.5,"stroke-dasharray":"3 3"});
+ if(N>=BLOCK)put("polyline",{points:line(BLOCK-1,N),fill:"none",stroke:"var(--accent)","stroke-width":2.5,"stroke-linejoin":"round"});
+ put("circle",{cx:x(N-1),cy:y(end),r:4.5,fill:"var(--accent)"});
+ put("text",{x:x(N-1)+8,y:y(end)+4,class:"v"},Math.round(end*100)+"%");
+ return svg}
 
-// the chart: returns [svg, caption element]; the page's el() and the page's colour variables are used
-function goalChart(s){
- const NS="http://www.w3.org/2000/svg",W=560,H=110,L=34,B=16,pw=W-L-8,n=s.n;
- const svg=document.createElementNS(NS,"svg");svg.setAttribute("viewBox","0 0 "+W+" "+(H+B+12));svg.setAttribute("width",W);svg.style.cssText="display:block;max-width:100%;margin:6px 0 2px";
- const mk=(tag,at,txt)=>{const e=document.createElementNS(NS,tag);for(const k in at)e.setAttribute(k,at[k]);if(txt!==undefined)e.textContent=txt;svg.append(e);return e};
- const X=i=>L+(n<=1?pw/2:pw*i/(n-1)),Y=r=>4+(H-8)*(1-r);
- for(const g of [0,.5,1]){mk("line",{x1:L,x2:W-8,y1:Y(g),y2:Y(g),stroke:"var(--line)","stroke-width":1});mk("text",{x:L-4,y:Y(g)+3,"text-anchor":"end","font-size":9,fill:"var(--muted)"},Math.round(g*100)+"%")}
- for(const c of s.changes){const e=mk("line",{x1:X(c.at)-.5*(n>1?pw/(n-1):0),x2:X(c.at)-.5*(n>1?pw/(n-1):0),y1:4,y2:H-4,stroke:"var(--muted)","stroke-dasharray":"3 3","stroke-width":1});const t=document.createElementNS(NS,"title");t.textContent="changed from "+c.from+" to "+c.to;e.append(t)}
- const path=(key,color,w,dash)=>{if(n<2)return;const d=s.points.map((p,i)=>(i?"L":"M")+X(i).toFixed(1)+" "+Y(p[key]).toFixed(1)).join(" ");const e=mk("path",{d,fill:"none",stroke:color,"stroke-width":w});if(dash)e.setAttribute("stroke-dasharray",dash)};
- path("roll","var(--ok)",1.5,"4 2");path("cum","var(--accent)",2.5);
- s.points.forEach((p,i)=>{                                                    // a dot per attempt on the cumulative line, with what it was
-  const c=mk("circle",{cx:X(i),cy:Y(p.cum),r:n>80?1.5:2.6,fill:"var(--accent)"});const t=document.createElementNS(NS,"title");
-  t.textContent="Attempt "+(p.number||p.n)+" ("+p.time+"): "+(p.success?"good":"not good")+". Since the start: "+pct(p.cum)+" of "+p.n+". Last "+Math.min(s.win,p.n)+": "+pct(p.roll);c.append(t);
-  mk("rect",{x:X(i)-Math.max(.6,Math.min(3,pw/Math.max(1,n)/2-.2)),y:H+2,width:Math.max(1.2,Math.min(6,pw/Math.max(1,n)-.4)),height:7,fill:p.success?"var(--ok)":"var(--x)"})});   // the outcome of every attempt in a strip below
- if(n){mk("text",{x:L,y:H+B+9,"font-size":9,fill:"var(--muted)","text-anchor":"start"},s.points[0].time);mk("text",{x:W-8,y:H+B+9,"font-size":9,fill:"var(--muted)","text-anchor":"end"},s.points[n-1].time)}
- const cap=document.createElement("div");cap.className="meta";
- const sw=(color,dash,text)=>{const i=document.createElement("span");i.style.cssText="display:inline-block;width:18px;height:0;border-top:3px "+(dash?"dashed":"solid")+" "+color+";vertical-align:middle;margin:0 4px 0 10px";cap.append(i,document.createTextNode(text))};
- cap.append(document.createTextNode("Every counted attempt since the goal started, oldest to newest (hover a dot for the attempt)."));
- sw("var(--accent)",false,"success since the start");sw("var(--ok)",true,"last "+s.win+" attempts");
- if(s.changes.length)cap.append(document.createTextNode(" · dotted lines: the setting, floor or hardware changed"));
- cap.append(document.createTextNode(" · the strip under the chart is each attempt (green good, red not good)"));
- return [svg,cap]}
-
-if(typeof window!=="undefined"){window.goalSeries=goalSeries;window.goalChart=goalChart;window.goalTrendText=trendText}
-if(typeof module!=="undefined")module.exports={goalSeries,trendText};
+if(typeof window!=="undefined"){window.goalSeries=goalSeries;window.goalChart=goalChart;window.conditionWords=conditionWords}
+if(typeof module!=="undefined")module.exports={goalSeries,conditionWords};
 })();

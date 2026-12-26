@@ -25,8 +25,8 @@ case "${1:-run}" in
     fi
     if [ -n "${G2_PI:-}" ] && ssh -o ConnectTimeout=6 -o BatchMode=yes "$G2_PI" true 2>/dev/null; then
       mkdir -p "$HOME/g2_data/raw_auto" "$HOME/g2_data/detections"
-      rsync -a "$G2_PI:g2_runs/auto/" "$HOME/g2_data/raw_auto/" >> "$LOG" 2>&1 || say "sync of the run logs failed"
-      rsync -a "$G2_PI:g2_runs/detections/" "$HOME/g2_data/detections/" >> "$LOG" 2>&1 || true
+      rsync -a --no-links "$G2_PI:g2_runs/auto/" "$HOME/g2_data/raw_auto/" >> "$LOG" 2>&1 || say "sync of the run logs failed"
+      rsync -a --no-links "$G2_PI:g2_runs/detections/" "$HOME/g2_data/detections/" >> "$LOG" 2>&1 || true
     else
       say "the Pi does not answer: using the logs already on the Mac"
     fi

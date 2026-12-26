@@ -8,8 +8,8 @@ The flow
 1. On the Pi: An exploration session takes survey pictures (240 × 240) at stops, and the voice commands "look" and "name this" take more. Each picture has a JSON sidecar (file, kind, pose, name, time, size, detections, exposure, and how it was named). They are kept in `~/.local/share/g2/explore_pictures/`.
 2. Pull to the Mac: `g2pics pull` copies them to `~/Desktop/G2Memory/g2_pictures/explore/`. Wall pictures and the instant contact pictures from a wall hit are kept in separate places and are diagnostics, never training data.
 3. Curate: `g2groom` at the start of a session (or `g2bg`, the optional 30-minute loop) runs `tools/g2_curate_auto.sh`, which re-curates everything pulled into `training_data/exploration/auto/` and replaces the previous result only when the new one is complete. Curation scores lighting, contrast and sharpness, sets aside bad and near-duplicate pictures, and **leaves out any picture with a person in it**. `g2picscurate` does the same by hand into a dated folder.
-4. Review and name: `g2pics` opens the review page ([`README.md`](README.md)): hidden-by-default filtering of bad quality and duplicates, a Name button, an X on each picture (a Trash with Undo).
-5. Promote: Promoting a labelled picture copies it to `training_data/exploration/promoted/<name>/` and queues it for the robot. The Pi's object gallery learns it under that name automatically: at once when no exploration is running, otherwise at the start of the next session (`vision/promoted_loader.py`). A picture whose look-alike already has a different name is reported as a conflict instead of loaded. Un-promoting does not remove anything from the gallery.
+4. Review and name: `g2pics` opens the review page ([`README.md`](README.md)): the Label new pictures screen for naming and confirming, and Recognition for what is already labeled (deletes go to a Trash with Undo).
+5. Confirm: Confirming a labelled picture on the review page promotes it, which copies it to `training_data/exploration/promoted/<name>/` and queues it for the robot. The Pi's object gallery learns it under that name automatically: at once when no exploration is running, otherwise at the start of the next session (`vision/promoted_loader.py`). A picture whose look-alike already has a different name is reported as a conflict instead of loaded. Un-promoting does not remove anything from the gallery.
 
 Folders
 -------
@@ -21,26 +21,26 @@ Folders
   - It applies when `~/.local/share/g2/groom.json` holds `{"apply": true}` (`g2groom on`); the extras are moved to `G2Memory/_pruned/` and deleted after 14 days, and the same removal goes to the Pi's own trash, which the Pi empties after 14 days too.
 - `training_data/exploration/promoted/<name>/`: Holds: The labelled pictures you promoted: the training data the gallery learns from; Rebuilt?: **No**; this is the one to protect
 - `training_data/exploration/<date_time>/`: Holds: A manual curation from `g2picscurate`; the first one holds a few pictures `auto/` no longer has; Rebuilt?: Not automatically
-- `~/Desktop/G2Memory/g2_pictures/explore/`: Holds: The pulled originals, with the review page's state (`promoted.json`, `unpromoted.json`, `people.json`); Rebuilt?: Pull again from the Pi
+- `~/Desktop/G2Memory/g2_pictures/explore/`: Holds: The pulled originals, with the review page's state (`promoted.json`, `unpromoted.json`, `people.json`, `labeling.json`); Rebuilt?: Pull again from the Pi
 
 Everything under `training_data/` is local. Back up `promoted/` if the pictures matter; it is small.
 
 Wall pictures
 -------------
 
-Three kinds of wall picture exist, each in its own place, and they do different jobs. Walls are background to the object pipeline, so a wall is never an object class in the review page's Pictures tab.
+Three kinds of wall picture exist, each in its own place, and they do different jobs. Walls are background to the object pipeline, so a wall is never an object class among the objects on the review page.
 
 - Calibration sets: `~/g2_wall_calibration/<set>/` on the Pi, copied to `~/Desktop/G2Memory/g2_pictures/wall_calibration/<set>/` by the sync. These are the only pictures that build the wall calibration. They are taken by hand with `g2calpic SET INCHES`, with the camera at a ruler-measured distance from a flat wall, and nothing else writes there. Each set has a hash manifest, its files are read-only, the picture tools refuse to delete, trash or restore them, the groom never touches them, and `tools/g2_cal_verify.py` pins each set on the Mac the first time it is seen and reports any change, missing file or added file afterwards.
   - A calibration picture records its object and its pose (`--object tub-blue --pose claw-down`; the tool refuses without them, before anything moves), and a retake names the pictures it replaces (`--replaces shot_011,shot_013`): they move to the set's trash when the new one is saved and the new label records them.
   - `python3 tools/g2_cal_audit.py audit` reads every calibration picture with the current finders and lists the ones to decide: a reading more than 1.5 inches from its label, a label taken on different days, a picture with no object or pose tag. `refit` recomputes the claw-down tub distance fit from the pictures listed in `pi_pipeline/vision/fit_sources.json` (every fitted constant lists the pictures that built it) with any left out, and prints each picture's residual. `move` takes pictures out of a calibration set into a recognition set with the reason and date, rewrites the manifests and pins, and logs it in `cal_moves.jsonl`; nothing is deleted.
   - A picture that is a shape or a limit case rather than a distance point (a puck on its rim, a tub too near to read) belongs in a recognition set (`puck_shapes`, `tub_limits`), not in the distance sets.
 - Ordinary shots: `~/g2_wall_pics` on the Pi and the loose `shot_*` files in `g2_pictures/wall/` on the Mac, taken by hand with `g2look`. The 43 from before the claw camera are kept as history; they are not a usable yardstick for the claw camera.
-- Roam pictures: `wall/ring/` on the Mac, from the Pi's `~/.local/share/g2/wall_pics`. The wall estimator saves one for every near or blocked look and one clear look every five minutes during any exploration, roam or goal, and the Pi keeps only the newest 20 (the Mac keeps them all). They are for checking the detector, not for calibrating it: they have no measured distance, and they are mostly the detector's own near claims. Label them in the Walls tab (`nothing` for no wall within about a foot) and score a detector on them with `python -m pi_pipeline.vision.wall_replay DIR --score`.
+- Roam pictures: `wall/ring/` on the Mac, from the Pi's `~/.local/share/g2/wall_pics`. The wall estimator saves one for every near or blocked look and one clear look every five minutes during any exploration, roam or goal, and the Pi keeps only the newest 20 (the Mac keeps them all). They are for checking the detector, not for calibrating it: they have no measured distance, and they are mostly the detector's own near claims. Label them on the review page under "Label wall pictures" (`nothing` for no wall within about a foot) and score a detector on them with `python -m pi_pipeline.vision.wall_replay DIR --score`.
 
 Keeping labels clean
 --------------------
 
-A name lives in four places: the picture's sidecar, its `named/<name>/` folder in the pulled pictures, the promotion record, and, once learned, the Pi's gallery. So fix a wrong or misspelled name in the **review page** (select the picture, use Name with the corrected word), never by renaming a folder by hand. A hand-renamed folder would be rebuilt with the old name at the next curation. A name the gallery has already learned stays there after the picture is un-promoted.
+A name lives in four places: the picture's sidecar, its `named/<name>/` folder in the pulled pictures, the promotion record, and, once learned, the Pi's gallery. So fix a wrong or misspelled name in the **review page** (open the object on Recognition, select the picture and use Name or Correct name), never by renaming a folder by hand. A hand-renamed folder would be rebuilt with the old name at the next curation. A name the gallery has already learned stays there after the picture is un-promoted.
 
 Voice naming can mishear (a name like "been fine" or "not what I said I said" came from a mis-transcribed word): check the names on the page after a naming session. Review rules in force: only labelled pictures are promoted, a picture with a person in it is never promoted, and nothing about what is in the house is shared or uploaded.
 
@@ -59,7 +59,7 @@ What it never touches:
 
 - Recognition sets: `~/Desktop/G2Memory/g2_pictures/recognition_sets/<set>/` on the Mac only (the cylinder and the old pale orange cup's pictures for the finders are the first, `cylinder_basket`; the clear tub with red tape on its rim is the second, `tub`: its distance series, bearing checks and the puck cases at 16 and 8 inches, the pictures the tub finder was fitted on): a copy of the pictures with their labels, hash-checked against a pinned manifest and made read-only like the wall calibration sets (`python3 tools/g2_cal_verify.py --root ~/Desktop/G2Memory/g2_pictures/recognition_sets`; the sync and the session preflight run it).
   - The Pi keeps its own originals. The clean-up refuses any folder with "recog" in its name.
-- The Calibration tab of the review page (`g2pics`): every picture set that exists to calibrate or recognise something (cylinder, basket, tub, ball, wall and claw sets), read-only. The hand-taken `session_*` pictures are never groomed.
+- The calibration sets on the Recognition view of the review page (`g2pics`): every picture set that exists to calibrate or recognise something (cylinder, basket, tub, ball, wall and claw sets), read-only. The hand-taken `session_*` pictures are never groomed.
 - Calibration and recognition pictures: the wall shots and the wall ring, the lift, step and claw calibration, `wall_new1`, the localizer check, and anything beside a labels file. The groom works from an allowlist of folders, so a new folder is never groomed until it is added on purpose.
 - People pictures (the vision library, the person captures) and hand-named or promoted pictures.
 
@@ -70,7 +70,7 @@ Other cleanup tools, each a dry run by default:
 - `python tools/find_unreadable.py`: pictures that cannot be decoded even when a few missing end bytes are tolerated (the camera often cuts a picture short by a few bytes, and those are fine). `--delete` removes them and queues the Pi's trash.
 - `python tools/gallery_report.py`: near-duplicates and size against a budget for the local galleries, with contact sheets in `~/Desktop/G2Memory/_dedup_reports/`; `--apply` moves the extras aside.
 - `python tools/curate_class.py FOLDER`: keeps one class under a cap.
-- The Pictures tab of the review page shows the gallery's size against its budget.
+- The Recognition view of the review page warns when the gallery is near its size budget.
 
 A sync from the Pi does not undo the grooming: the pull copies without deleting, and a groomed picture is no longer in the Pi's pictures folder (it is in the Pi's trash), so it is not copied back. The behaviour folders on the Mac (`bout`, `watch`, `stream` and the others) are one-time copies that the sync never refreshes, and the wall pictures it does refresh are calibration pictures that the grooming never touches. The order matters when the Pi was off during a groom: the queued removals are sent at the start of the next sync, before it pulls.
 

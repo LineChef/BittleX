@@ -148,14 +148,14 @@ do_task() {
     walklogs) G2_PI="$G2_PI" bash "$ROOT/tools/g2_cal_auto.sh" run ;;
     walls)
       mkdir -p "$MEM/g2_pictures/wall/ring"
-      rsync -a "$G2_PI:g2_wall_pics/" "$MEM/g2_pictures/wall/" 2>/dev/null
-      rsync -a "$G2_PI:.local/share/g2/wall_pics/" "$MEM/g2_pictures/wall/ring/" 2>/dev/null
+      rsync -a --no-links --include=/labels.json --include='/shot_*' --exclude='/*.*' "$G2_PI:g2_wall_pics/" "$MEM/g2_pictures/wall/" 2>/dev/null
+      rsync -a --no-links "$G2_PI:.local/share/g2/wall_pics/" "$MEM/g2_pictures/wall/ring/" 2>/dev/null
       # the Pi keeps its wall look log 7 days: copy it aside and add only its new lines, so the Mac copy keeps the history (2026-12-09: a copy over it had left none)
-      rsync -a "$G2_PI:.local/share/g2/wall_dryrun.jsonl" "$MEM/g2_pictures/wall/.wall_dryrun.pi.jsonl" 2>/dev/null \
+      rsync -a --no-links "$G2_PI:.local/share/g2/wall_dryrun.jsonl" "$MEM/g2_pictures/wall/.wall_dryrun.pi.jsonl" 2>/dev/null \
         && python3 "$ROOT/tools/g2_log_append.py" "$MEM/g2_pictures/wall/.wall_dryrun.pi.jsonl" "$MEM/g2_pictures/wall/wall_dryrun.jsonl" > /dev/null
       rm -f "$MEM/g2_pictures/wall/.wall_dryrun.pi.jsonl"
       mkdir -p "$MEM/g2_pictures/wall_calibration"            # the calibration sets: their own folder, copied without --delete, pinned and locked read-only (tools/g2_cal_verify.py)
-      rsync -a "$G2_PI:g2_wall_calibration/" "$MEM/g2_pictures/wall_calibration/" 2>/dev/null
+      rsync -a --no-links "$G2_PI:g2_wall_calibration/" "$MEM/g2_pictures/wall_calibration/" 2>/dev/null
       python3 "$ROOT/tools/g2_cal_verify.py" --quiet || say "WALL CALIBRATION SET DIFFERS from its pinned copy: run python3 tools/g2_cal_verify.py"
       python3 "$ROOT/tools/g2_cal_verify.py" --quiet --root "$MEM/g2_pictures/recognition_sets" || say "A RECOGNITION SET DIFFERS from its pinned copy: run python3 tools/g2_cal_verify.py --root ~/Desktop/G2Memory/g2_pictures/recognition_sets"
       true ;;
@@ -165,9 +165,9 @@ do_task() {
     logs)
       mkdir -p "$MEM/logs/diag"
       for f in command_log.jsonl noise.jsonl api_calls.jsonl power_log.jsonl; do
-        rsync -a "$G2_PI:.local/share/g2/$f" "$MEM/logs/$f" 2>/dev/null
+        rsync -a --no-links "$G2_PI:.local/share/g2/$f" "$MEM/logs/$f" 2>/dev/null
       done
-      out="$(rsync -a "$G2_PI:g2_logs/" "$MEM/logs/diag/" 2>&1)"; rc=$?
+      out="$(rsync -a --no-links "$G2_PI:g2_logs/" "$MEM/logs/diag/" 2>&1)"; rc=$?
       # 2026-11-17: 43 old diagnostic session folders on the Pi are owned by root (made by sudo runs before 2026-11-12) and are 700, so the login user cannot read them: rsync exits 23. That alone is
       # not a failure of the copy: everything readable was copied, so it is reported as a note and the unreadable folders are skipped. Any other rsync message is still a failure.
       if [ "$rc" -eq 23 ] && ! printf '%s\n' "$out" | grep -vE 'Permission denied \(13\)|^rsync error: some files/attrs were not transferred|^$' | grep -q .; then
@@ -214,7 +214,7 @@ case "${1:-status}" in
       if [ $rc = 0 ]; then stamp "$name" ok "$(printf '%s' "$out" | tail -1)"; say "$name: ok"; ndone=$((ndone + 1))
       else stamp "$name" failed "$(printf '%s' "$out" | tail -1)"; say "$name: FAILED ($(printf '%s' "$out" | tail -1 | cut -c1-120))"; nfail=$((nfail + 1)); fi
     done
-    if [ "$nfail" = 0 ]; then last ok "copied $ndone item(s) from the Pi"; else last partial "$nfail of $((ndone + nfail)) copies failed (the red items on the line above say which)"; fi ;;
+    if [ "$nfail" = 0 ]; then last ok "copied $ndone item$([ "$ndone" = 1 ] || echo s) from the Pi"; else last partial "$nfail of $((ndone + nfail)) copies failed (the red items on the line above say which)"; fi ;;
   status)
     for spec in $TASKS; do
       name="${spec%%:*}"; rest="${spec#*:}"; every="${rest%%:*}"; stale_h="${rest#*:}"

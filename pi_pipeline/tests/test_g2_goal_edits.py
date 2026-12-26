@@ -2,6 +2,9 @@
 import dataclasses
 import importlib.util
 import json
+import threading
+import urllib.request
+from http.server import ThreadingHTTPServer
 from pathlib import Path
 
 import pytest
@@ -35,7 +38,7 @@ def test_argv_for_builds_the_g2goal_command():
     assert E.argv_for({"op": "verdict", "goal": "g", "number": 22, "verdict": "wrong", "note": "ball moved"}) == ["verdict", "g", "22", "wrong", "--note", "ball moved"]
     assert E.argv_for({"op": "reset", "goal": "g"}) == ["reset", "g", "--yes"]
     assert E.argv_for({"op": "priority", "order": ["walls", "ball_punt"]}) == ["priority", "walls", "ball_punt"]
-    assert E.argv_for({"op": "lesson_edit", "id": 5, "text": "Punt: x"}) == ["lesson", "edit", "5", "Punt: x"]
+    assert E.argv_for({"op": "lesson_edit", "lesson": 5, "text": "Punt: x"}) == ["lesson", "edit", "5", "Punt: x"]
     s = E.argv_for({"op": "set", "goal": "g", "attempts": 8, "min_pack_pct": 40, "controls": {"punt_max_in": "ask"}, "start_words": ["ball goal"]})
     assert s == ["set", "g", "--attempts", "8", "--min-pack", "40", "--control", "punt_max_in=ask", "--start-words", "ball goal"]
 
@@ -227,3 +230,43 @@ def test_picture_edits_run_on_the_copy_and_queue(tmp_path, monkeypatch):
     assert m.pictures("list") == [] and len(m.q.pending(str(tmp_path))) == 1
     m.pictures("restore", rel)                                                                   # undo while the trash is still waiting: cancelled
     assert len(m.pictures("list")) == 1 and m.q.pending(str(tmp_path)) == []
+
+
+def test_a_lesson_number_survives_the_queue_from_the_pages_request_to_g2goal(tmp_path, monkeypatch):
+    """The queue gives each edit its own "id", so the lesson number has its own field."""
+    monkeypatch.setenv("G2_GOALS_DIR", str(tmp_path))
+    spec = importlib.util.spec_from_file_location("g2_review_lessons", TOOLS / "g2_review.py")
+    R = importlib.util.module_from_spec(spec)
+    spec.loader.exec_module(R)
+    srv = ThreadingHTTPServer(("127.0.0.1", 0), R.make_handler(R.App(R.MirrorRemote("u@h", runner=lambda args: "")), "tok", 0))
+    threading.Thread(target=srv.serve_forever, daemon=True).start()
+
+    def post(op):
+        req = urllib.request.Request(f"http://127.0.0.1:{srv.server_address[1]}/api/goals/edit", data=json.dumps(op).encode(), headers={"X-G2-Token": "tok"})
+        return json.load(urllib.request.urlopen(req))
+    post({"op": "lesson_edit", "lesson": 12, "text": "Punt the ball: back up first"})
+    post({"op": "lesson_edit", "lesson": 13, "text": "Punt the ball: look twice"})          # another lesson: both wait
+    post({"op": "lesson_edit", "lesson": 12, "text": "Punt the ball: back up twice"})       # the same lesson: the newer one wins
+    out = post({"op": "lesson_delete", "lesson": 14})
+    srv.shutdown()
+    srv.server_close()
+    assert [(r["op"], r["lesson"]) for r in out["pending"]] == [("lesson_edit", 13), ("lesson_edit", 12), ("lesson_delete", 14)]
+    pi = FakePi()
+    assert E.apply(str(tmp_path), "u@h", pi)["applied"] == 3
+    assert [c.split("pi_pipeline.goals ")[1] for c in pi.calls[1:]] == ["lesson edit 13 'Punt the ball: look twice'", "lesson edit 12 'Punt the ball: back up twice'", "lesson delete 14"]
+
+
+def test_a_queued_lesson_edit_that_lost_its_number_is_shown_and_never_sent(tmp_path):
+    """Entries queued before the number had its own field hold the queue's id in "id", which can be all digits."""
+    d = str(tmp_path)
+    old = [{"op": "lesson_delete", "id": "12345678", "added": "2026-12-01 10:00:00"}, {"op": "lesson_edit", "id": "0a1b2c3d", "text": "Punt the ball: x", "added": "2026-12-01 10:00:00"}]
+    (tmp_path / "pending_edits.json").write_text(json.dumps(old))
+    E.add({"op": "pin", "goal": "g", "knob": "k", "value": 1}, d)
+    shown = E.with_text(E.pending(d))
+    assert [r.get("unusable", False) for r in shown] == [True, True, False] and all("cancel it" in r["text"] for r in shown[:2])
+    pi = FakePi()
+    res = E.apply(d, "u@h", pi)
+    assert res["applied"] == 1 and res["failed"] == 0 and "2 cannot be sent" in res["message"]
+    assert not any("lesson" in c for c in pi.calls)
+    assert [r["id"] for r in E.pending(d)] == ["12345678", "0a1b2c3d"] and [h["edit"]["op"] for h in E.history(d)] == ["pin"]
+    assert E.cancel("12345678", d) and E.cancel("0a1b2c3d", d) and E.pending(d) == []

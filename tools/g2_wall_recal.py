@@ -102,6 +102,7 @@ def main() -> int:
     cur_path = _current_cal_path(a.current)
     cur = wd.Calibration.load(cur_path) if cur_path else None
     roam_labels = json.loads((Path(a.roam) / "roam_labels.json").read_text()) if (Path(a.roam) / "roam_labels.json").exists() else {}
+    roam_labels = {k: v for k, v in roam_labels.items() if v.get("confirmed", True) is not False}      # labels given on the review page and not confirmed yet are not used
     shots_c = wr.replay(str(folder), cand)
     roam_c = wr.replay_roam(a.roam, roam_labels, cand)
     after = wr.score(shots_c, roam_c)

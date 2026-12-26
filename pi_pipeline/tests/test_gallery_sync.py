@@ -3,6 +3,8 @@ import json
 import sys
 from pathlib import Path
 
+import pytest
+
 sys.path.insert(0, str(Path(__file__).resolve().parents[2] / "tools"))
 import g2_gallery_sync as GS  # noqa: E402
 
@@ -10,6 +12,9 @@ import g2_gallery_sync as GS  # noqa: E402
 def _setup(tmp_path, promoted):
     p = tmp_path / "promoted.json"
     p.write_text(json.dumps({r: "x" for r in promoted}))
+    for r in promoted:                                  # the step sends only pictures that are on this Mac
+        (tmp_path / r).parent.mkdir(parents=True, exist_ok=True)
+        (tmp_path / r).write_bytes(b"jpg")
     return p, tmp_path / "offered.json"
 
 
@@ -53,3 +58,26 @@ def test_a_dry_run_changes_nothing(tmp_path):
     o.write_text(json.dumps([]))
     msg = GS.run("pi", dry=True, fetch=lambda pi: {}, load=lambda pi, r: 1 / 0, offered_path=o, promoted_path=p)
     assert "would be loaded" in msg and json.loads(o.read_text()) == []
+
+
+def test_a_picture_with_a_person_in_it_or_missing_is_never_sent(tmp_path):
+    rels = [f"named/mug/{x}.jpg" for x in ("marked", "seen", "gone", "unreadable", "fine")]
+    p, o = _setup(tmp_path, rels)
+    o.write_text(json.dumps([]))
+    (tmp_path / "people.json").write_text(json.dumps([rels[0]]))
+    (tmp_path / rels[1]).with_suffix(".json").write_text(json.dumps({"detections": [{"label": "person", "score": 0.9}]}))
+    (tmp_path / rels[2]).unlink()
+    (tmp_path / rels[3]).with_suffix(".json").write_text("[]")
+    calls = []
+    out = {"loaded": [{"path": rels[4], "decision": "new"}], "conflicts": [], "missing": []}
+    GS.run("pi", fetch=lambda pi: {}, load=lambda pi, r: calls.append(r) or out, offered_path=o, promoted_path=p)
+    assert calls == [[rels[4]]] and json.loads(o.read_text()) == [rels[4]]           # the others are offered again if that changes
+
+
+@pytest.mark.parametrize("name", ["people.json", "offered.json"])
+def test_a_damaged_list_stops_the_step_with_nothing_sent(tmp_path, name):
+    p, o = _setup(tmp_path, ["named/mug/a.jpg"])
+    o.write_text("[]")
+    (tmp_path / name).write_text("{")
+    with pytest.raises(ValueError, match="damaged"):
+        GS.run("pi", fetch=lambda pi: {}, load=lambda pi, r: 1 / 0, offered_path=o, promoted_path=p)

@@ -11,9 +11,12 @@ SPEC.loader.exec_module(Q)
 MOD = "pi_pipeline.memory.review"
 
 
+LISTED = json.dumps([{"id": n, "fact": f"fact {n}"} for n in (19, 20, 21)])              # what G2 answers when the send looks for the record
+
+
 def _queue(tmp_path):
     for n in (19, 20, 21):
-        Q.add(MOD, ["delete", "facts", str(n)], f"Delete fact #{n}", str(tmp_path))
+        Q.add(MOD, ["delete", "facts", str(n)], f"Delete fact #{n}", str(tmp_path), what={"fact": f"fact {n}"})
 
 
 def test_a_delete_of_a_record_the_pi_already_lost_leaves_the_queue_and_others_still_send(tmp_path):
@@ -22,6 +25,8 @@ def test_a_delete_of_a_record_the_pi_already_lost_leaves_the_queue_and_others_st
     def run(host, cmd, timeout=120):
         if cmd == "true":
             return 0, ""
+        if " list " in cmd:
+            return 0, LISTED
         if cmd.endswith("facts 20"):
             return 1, json.dumps({"error": "no facts record 20"})
         return 0, json.dumps({"trash_id": 5})
@@ -36,7 +41,9 @@ def test_another_error_stays_queued_with_its_reason(tmp_path):
     def run(host, cmd, timeout=120):
         if cmd == "true":
             return 0, ""
-        return (1, json.dumps({"error": "database is locked"})) if cmd.endswith("facts 20") else (0, "{}")
+        if " list " in cmd:
+            return 0, LISTED
+        return (1, json.dumps({"error": "database is locked"})) if cmd.endswith("facts 20") else (0, json.dumps({"trash_id": 5}))
     res = Q.apply(str(tmp_path), "pi", run)
     left = Q.pending(str(tmp_path))
     assert res["left"] == 1 and len(left) == 1 and "locked" in left[0]["error"]

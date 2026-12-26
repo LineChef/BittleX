@@ -1,4 +1,4 @@
-"""Edits made in the Goals tab, queued on this Mac and applied to the Pi later (user, 2026-11-04: option B, "queue the edits").
+"""Edits made in the Goals area, queued on this Mac and applied to the Pi later (user, 2026-11-04: option B, "queue the edits").
 
 The goal data on the Pi is the real copy; the Mac holds a pulled copy. An edit made in the tab never touches the Pi at once: it is written to a queue here, shown in the tab as
 "will apply on the next sync", and applied by running the Pi's own `g2goal` command for it (so every check the command does still runs). Nothing is applied while a goal session is
@@ -21,12 +21,28 @@ import subprocess
 import sys
 import time
 import uuid
+from pathlib import Path
+
+sys.path.insert(0, str(Path(__file__).resolve().parent))
+import g2_filelock  # noqa: E402
 
 DEFAULT_DIR = "~/Desktop/G2Memory/goals"
 SLUG = re.compile(r"^[A-Za-z0-9_]{1,64}$")
 SCOPE = re.compile(r"^[A-Za-z0-9_=|:.\-]{1,200}$")
 CONTROLS = ("free", "ask", "fixed")
 MAX_TEXT = 600
+LESSON_OPS = ("lesson_edit", "lesson_delete")
+LOST = "the lesson number was lost when this was queued, so it cannot be sent: cancel it and make the change again"
+
+
+class Refusal(ValueError):
+    """An edit this page will not take, in words meant to be shown on it."""
+    page_words = True
+
+
+def unusable(op: dict) -> bool:
+    """A queued lesson edit or delete with no lesson number (queued before the number had its own field: the queue's id overwrote it). It is never sent; only cancelled."""
+    return op.get("op") in LESSON_OPS and type(op.get("lesson")) is not int
 
 
 def folder(d: str | None = None) -> str:
@@ -35,28 +51,30 @@ def folder(d: str | None = None) -> str:
 
 def _slug(v, what: str) -> str:
     if not isinstance(v, str) or not SLUG.match(v):
-        raise ValueError(f"{what} must be letters, digits and underscores")
+        raise Refusal(f"{what} must be letters, digits and underscores")
     return v
 
 
 def _text(v, what: str) -> str:
     if not isinstance(v, str) or not v.strip() or "\x00" in v or len(v) > MAX_TEXT:
-        raise ValueError(f"{what} must be 1 to {MAX_TEXT} characters")
+        raise Refusal(f"{what} must be 1 to {MAX_TEXT} characters")
     return v.strip()
 
 
 def _num(v, what: str, lo=None, hi=None, whole=False) -> float | int:
     if isinstance(v, bool):
-        raise ValueError(f"{what} must be a number")
+        raise Refusal(f"{what} must be a number")
     try:
         x = float(v)
-    except (TypeError, ValueError):
-        raise ValueError(f"{what} must be a number") from None
-    if x != x or (lo is not None and x < lo) or (hi is not None and x > hi):
-        raise ValueError(f"{what} must be between {lo} and {hi}")
+    except (TypeError, ValueError, OverflowError):
+        raise Refusal(f"{what} must be a number") from None
+    if x != x or x in (float("inf"), float("-inf")):
+        raise Refusal(f"{what} must be a number")
+    if (lo is not None and x < lo) or (hi is not None and x > hi):
+        raise Refusal(f"{what} must be from {lo} to {hi}")
     if whole:
         if x != int(x):
-            raise ValueError(f"{what} must be a whole number")
+            raise Refusal(f"{what} must be a whole number")
         return int(x)
     return x
 
@@ -66,7 +84,7 @@ def _value(v) -> str:
         return "true" if v else "false"
     if isinstance(v, (int, float)) or (isinstance(v, str) and v.strip() and "\x00" not in v and len(v) <= 100):
         return str(v).strip()
-    raise ValueError("the value is missing or too long")
+    raise Refusal("the value is missing or too long")
 
 
 def _scope_args(op: dict) -> list[str]:
@@ -74,7 +92,7 @@ def _scope_args(op: dict) -> list[str]:
     if not s or s == "all":
         return []
     if not isinstance(s, str) or not SCOPE.match(s):
-        raise ValueError("bad scope (for example attachment=arm|floor=tile)")
+        raise Refusal("bad scope (for example attachment=arm|floor=tile)")
     return ["--scope", s]
 
 
@@ -87,21 +105,22 @@ def argv_for(op: dict) -> list[str]:
             a += ["--approach", _slug(op["approach"], "approach")]
         if op.get("title") is not None:
             a += ["--title", _text(op["title"], "title")]
-        for key, flag, lo, hi, whole in (("attempts", "--attempts", 1, 100, True), ("minutes", "--minutes", 0.5, 240, False), ("min_pack_pct", "--min-pack", 0, 100, True),
-                                         ("target_successes", "--target", 0, 100, True), ("rest_between_s", "--rest", 0, 600, False)):
+        for key, flag, what, lo, hi, whole in (("attempts", "--attempts", "attempts per session", 1, 100, True), ("minutes", "--minutes", "minutes per session", 0.5, 240, False),
+                                               ("min_pack_pct", "--min-pack", "pack needed", 0, 100, True), ("target_successes", "--target", "end early after", 0, 100, True),
+                                               ("rest_between_s", "--rest", "rest between attempts", 0, 600, False)):
             if op.get(key) is not None:
-                a += [flag, str(_num(op[key], key, lo, hi, whole))]
+                a += [flag, str(_num(op[key], what, lo, hi, whole))]
         for knob, c in (op.get("controls") or {}).items():
             if c not in CONTROLS:
-                raise ValueError(f"{knob}: control must be free, ask or fixed")
+                raise Refusal(f"{knob}: control must be free, ask or fixed")
             a += ["--control", f"{_slug(knob, 'setting')}={c}"]
         words = op.get("start_words")
         if words:
             if not isinstance(words, list):
-                raise ValueError("start words must be a list")
+                raise Refusal("start words must be a list")
             a += ["--start-words", *[_text(w, "start phrase") for w in words]]
         if len(a) == 2:
-            raise ValueError("nothing to change")
+            raise Refusal("nothing to change")
         return a
     if kind in ("pin", "unpin", "limit", "unlimit", "undo", "unban", "forget"):
         a = [kind, _slug(op.get("goal"), "goal"), _slug(op.get("knob"), "setting")]
@@ -114,7 +133,7 @@ def argv_for(op: dict) -> list[str]:
     if kind == "verdict":
         v = op.get("verdict")
         if v not in ("right", "wrong"):
-            raise ValueError("verdict must be right or wrong")
+            raise Refusal("verdict must be right or wrong")
         a = ["verdict", _slug(op.get("goal"), "goal"), str(_num(op.get("number"), "attempt number", 1, 100000, True)), v]
         if op.get("note"):
             a += ["--note", _text(op["note"], "note")]
@@ -124,21 +143,77 @@ def argv_for(op: dict) -> list[str]:
     if kind == "priority":
         order = op.get("order")
         if not isinstance(order, list) or not order:
-            raise ValueError("the order must be a list of goals")
+            raise Refusal("the order must be a list of goals")
         return ["priority", *[_slug(x, "goal") for x in order]]
     if kind == "reset":
         return ["reset", _slug(op.get("goal"), "goal"), "--yes"]
     if kind == "lesson_add":
         return ["lesson", "add", _text(op.get("text"), "lesson")]
     if kind == "lesson_edit":
-        return ["lesson", "edit", str(_num(op.get("id"), "lesson id", 1, 10**9, True)), _text(op.get("text"), "lesson")]
+        return ["lesson", "edit", str(_num(op.get("lesson"), "lesson number", 1, 10**9, True)), _text(op.get("text"), "lesson")]
     if kind == "lesson_delete":
-        return ["lesson", "delete", str(_num(op.get("id"), "lesson id", 1, 10**9, True))]
-    raise ValueError(f"unknown edit {kind!r}")
+        return ["lesson", "delete", str(_num(op.get("lesson"), "lesson number", 1, 10**9, True))]
+    raise Refusal(f"unknown edit {kind!r}")
+
+
+def check_setting(op: dict, definitions: dict) -> dict:
+    """A pin or a limit against the setting's own definition (kind, lowest, highest, choices), before it is queued. -> the edit with its values as the setting takes them.
+    `definitions` is {goal id: {"knobs": [...]}} (g2_goals_view.definitions). Other edits pass as they are."""
+    kind = op.get("op")
+    if kind not in ("pin", "limit"):
+        return op
+    knobs = (definitions.get(str(op.get("goal"))) or {}).get("knobs") or []
+    k = next((x for x in knobs if x.get("name") == op.get("knob")), None)
+    if k is None:
+        raise Refusal("the definition of this setting could not be read, so the value cannot be checked. Nothing was queued")
+    name, unit = re.sub(r"^(a|an|the) | (of|at)$", "", k.get("label") or str(k["name"]).replace("_", " ")), (k.get("unit") or "").split(" ")[0]
+    lo, hi = k.get("lo"), k.get("hi")
+    span = (f"{lo:g} to {hi:g}" if lo is not None and hi is not None else "") + ("°" if unit == "deg" else f" {unit}" if unit else "")
+
+    def number(v, what: str):
+        try:
+            x = None if isinstance(v, bool) else float(v)
+        except (TypeError, ValueError, OverflowError):
+            x = None
+        if x is None or x != x or x in (float("inf"), float("-inf")):
+            raise Refusal(f"{what} must be a number")
+        if (lo is not None and x < lo - 1e-9) or (hi is not None and x > hi + 1e-9):
+            raise Refusal(f"{what} must be from {span}")
+        if k["kind"] == "int":
+            if x != int(x):
+                raise Refusal(f"{what} must be a whole number")
+            return int(x)
+        return int(x) if x == int(x) else x              # 4, not 4.0
+
+    if kind == "limit":
+        if k["kind"] not in ("float", "int"):
+            raise Refusal(f"{name} cannot be limited. Pin it instead")
+        low, high = number(op.get("lo"), f"the lowest {name}"), number(op.get("hi"), f"the highest {name}")
+        if low > high:
+            raise Refusal(f"the lowest {name} must not be above the highest")
+        return {**op, "lo": low, "hi": high}
+    v = op.get("value")
+    if k["kind"] in ("float", "int"):
+        return {**op, "value": number(v, name)}
+    if k["kind"] == "bool":
+        if str(v).lower() not in ("true", "false"):
+            raise Refusal(f"{name} must be on or off")
+        return {**op, "value": str(v).lower() == "true"}
+    options = [str(o) for o in k.get("options") or []]
+    if str(v) not in options:
+        raise Refusal(f"{name} must be one of: " + ", ".join(o.replace("_", " ") for o in options))
+    return {**op, "value": str(v)}
 
 
 def describe(op: dict) -> str:
-    """One plain sentence for the tab."""
+    """One plain sentence for the tab. A damaged entry is still described, so that it can be seen and cancelled."""
+    try:
+        return _describe(op)
+    except Exception:  # noqa: BLE001 -- any wrong type in a hand-edited or damaged row
+        return "a damaged edit that cannot be read or sent (cancel it)"
+
+
+def _describe(op: dict) -> str:
     k, g = op.get("op"), op.get("goal")
     sc = "" if not op.get("scope") or op.get("scope") == "all" else f" ({op['scope']})"
     if k == "set":
@@ -165,10 +240,12 @@ def describe(op: dict) -> str:
         return f"{g}: forget everything it learned (the journal is kept)"
     if k == "lesson_add":
         return f"add lesson: {op.get('text')}"
+    if unusable(op):
+        return ("rewrite a lesson: " + str(op.get("text")) if k == "lesson_edit" else "delete a lesson") + f" ({LOST})"
     if k == "lesson_edit":
-        return f"rewrite lesson #{op.get('id')}: {op.get('text')}"
+        return f"rewrite lesson #{op.get('lesson')}: {op.get('text')}"
     if k == "lesson_delete":
-        return f"delete lesson #{op.get('id')}"
+        return f"delete lesson #{op.get('lesson')}"
     return str(op)
 
 
@@ -185,8 +262,8 @@ def _key(op: dict):
         return ("priority",)
     if k in ("confirm", "cancel"):
         return ("suggestion", g, op.get("knob"))
-    if k in ("lesson_edit", "lesson_delete"):
-        return ("lesson", op.get("id"))
+    if k in LESSON_OPS and not unusable(op):
+        return ("lesson", op.get("lesson"))
     return None
 
 
@@ -194,27 +271,66 @@ def _path(d: str | None, name: str) -> str:
     return os.path.join(folder(d), name)
 
 
-def pending(d: str | None = None) -> list[dict]:
+def _finite(text: str):
+    raise ValueError(f"{text} is not a number this page reads")          # Infinity and NaN, which Python would otherwise accept
+
+
+def _raw(d: str | None) -> list:
     try:
-        rows = json.load(open(_path(d, "pending_edits.json")))
+        with open(_path(d, "pending_edits.json")) as f:
+            rows = json.load(f, parse_constant=_finite)
         return rows if isinstance(rows, list) else []
-    except (OSError, ValueError):
+    except (OSError, ValueError, RecursionError):
         return []
+
+
+def locked(d: str | None = None):
+    """Hold this around a read, change and save of the queue."""
+    return g2_filelock.locked(_path(d, "pending_edits.queue.lock"))
+
+
+def pending(d: str | None = None) -> list[dict]:
+    return [r for r in _raw(d) if isinstance(r, dict)]
 
 
 def _save(rows: list[dict], d: str | None) -> None:
     p = _path(d, "pending_edits.json")
-    os.makedirs(os.path.dirname(p), exist_ok=True)
-    tmp = p + ".tmp"
-    with open(tmp, "w") as f:
-        f.write(json.dumps(rows, indent=1) + "\n")
-    os.replace(tmp, p)
+    if os.path.exists(p) and not _raw(d):
+        try:
+            with open(p) as f:
+                empty = json.load(f, parse_constant=_finite) == []
+        except (OSError, ValueError, RecursionError):
+            empty = False
+        if not empty:
+            raise Refusal("the goal edits waiting on this Mac are damaged, so nothing was changed")
+    rows = [r for r in _raw(d) if not isinstance(r, dict)] + rows          # an entry that is not an edit is left where it is, never thrown away
+    g2_filelock.write(p, json.dumps(rows, indent=1) + "\n")
 
 
 def add(op: dict, d: str | None = None) -> dict:
     """Queue one edit (checked now, so the tab can say what is wrong at once). A newer edit of the same thing replaces the older one; two `set`s of one goal are merged."""
     argv_for(op)
+    if op.get("op") in LESSON_OPS:
+        op = {**op, "lesson": int(float(op["lesson"]))}
     op = {k: v for k, v in op.items() if k not in ("id", "added", "error")}
+    with locked(d):
+        return _add(op, d)
+
+
+def _damaged_queue(d: str | None) -> bool:
+    """A queue file that is there and cannot be read: nothing may be written over it."""
+    try:
+        with open(_path(d, "pending_edits.json")) as f:
+            return not isinstance(json.load(f, parse_constant=_finite), list)
+    except FileNotFoundError:
+        return False
+    except (OSError, ValueError, RecursionError):
+        return True
+
+
+def _add(op: dict, d: str | None) -> dict:
+    if _damaged_queue(d):
+        raise Refusal("the goal edits waiting on this Mac are damaged, so nothing was queued")
     rows = pending(d)
     key = _key(op)
     if key is not None:
@@ -235,16 +351,17 @@ def add(op: dict, d: str | None = None) -> dict:
 
 
 def cancel(edit_id: str, d: str | None = None) -> bool:
-    rows = pending(d)
-    left = [r for r in rows if r.get("id") != edit_id]
-    if len(left) == len(rows):
-        return False
-    _save(left, d)
+    with locked(d):
+        rows = pending(d)
+        left = [r for r in rows if r.get("id") != edit_id]
+        if len(left) == len(rows):
+            return False
+        _save(left, d)
     return True
 
 
 def with_text(rows: list[dict]) -> list[dict]:
-    return [{**r, "text": describe(r)} for r in rows]
+    return [{**r, "text": describe(r), **({"text_new": r["text"]} if "text" in r else {}), **({"unusable": True} if unusable(r) else {})} for r in rows]
 
 
 def history(d: str | None = None, n: int = 30) -> list[dict]:
@@ -273,7 +390,15 @@ SESSION_RUNNING = "pgrep -f '[p]i_pipeline.goals run' >/dev/null && echo running
 
 
 def apply(d: str | None = None, host: str | None = None, run=_ssh) -> dict:
-    """Run every queued edit on the Pi, oldest first. {"applied": n, "failed": n, "left": n, "message": text}. Nothing is run when the Pi cannot be reached or a goal session is running."""
+    """Run every queued edit on the Pi, oldest first. {"applied": n, "failed": n, "left": n, "message": text}. Nothing is run when the Pi cannot be reached or a goal session is running.
+    One send at a time, so that a sync and the page's button cannot send an edit twice."""
+    with g2_filelock.only_one(_path(d, "pending_edits.send.lock")) as mine:
+        if not mine:
+            return {"applied": 0, "failed": 0, "left": len(pending(d)), "message": "another send is running: wait for it"}
+        return _apply(d, host, run)
+
+
+def _apply(d, host, run) -> dict:
     rows = pending(d)
     if not rows:
         return {"applied": 0, "failed": 0, "left": 0, "message": "nothing waiting"}
@@ -288,29 +413,45 @@ def apply(d: str | None = None, host: str | None = None, run=_ssh) -> dict:
         return {"applied": 0, "failed": 0, "left": len(rows), "message": "G2 is offline: the edits stay queued and apply on the next sync"}
     if out.strip().endswith("running"):
         return {"applied": 0, "failed": 0, "left": len(rows), "message": "a goal session is running: the edits stay queued until it ends"}
-    done, failed, keep = 0, 0, []
-    for i, r in enumerate(rows):
+    done, failed = 0, 0
+
+    def settle(row: dict, error: str | None = None) -> None:
+        """Save the queue at once: a sent edit leaves it, a refused one keeps its reason. Read afresh, so that nothing queued meanwhile is lost."""
+        with locked(d):
+            now = pending(d)
+            if row in now:
+                at = now.index(row)
+                now[at:at + 1] = [] if error is None else [{**row, "error": error}]
+                _save(now, d)
+
+    for r in rows:
+        if unusable(r):                                                   # kept, so that it can be seen and cancelled
+            continue
+        if r not in pending(d):                                           # taken back, or replaced by a newer edit, while this send was running
+            continue
         try:
             argv = argv_for(r)
             code, out = run(host, GOALS_CMD + " ".join(shlex.quote(x) for x in argv))
-        except ValueError as e:
+        except (ValueError, TypeError, AttributeError, OverflowError) as e:
             code, out = 2, str(e)
-        except (OSError, subprocess.TimeoutExpired) as e:
-            keep.extend(rows[i:])                                         # this one and the rest stay queued
-            _save(keep, d)
-            return {"applied": done, "failed": failed, "left": len(keep), "message": f"lost the Pi part way ({e}): the rest stay queued"}
+        except (OSError, subprocess.TimeoutExpired) as e:                 # this one and the rest stay queued
+            return {"applied": done, "failed": failed, "left": len(pending(d)), "message": f"lost the Pi part way ({e}): the rest stay queued"}
         stamp = time.strftime("%Y-%m-%d %H:%M:%S")
         if code == 0:
             done += 1
+            settle(r)
             _log({"time": stamp, "ok": True, "edit": {k: v for k, v in r.items() if k != "error"}, "text": describe(r), "answer": out[-400:]}, d)
         else:
             failed += 1
-            keep.append({**r, "error": (out or f"exit {code}")[-300:]})
-    _save(keep, d)
-    for r in keep:
-        _log({"time": time.strftime("%Y-%m-%d %H:%M:%S"), "ok": False, "edit": r, "text": describe(r), "answer": r["error"]}, d)
-    msg = f"applied {done}" + (f", {failed} failed (they stay queued with the reason)" if failed else "")
-    return {"applied": done, "failed": failed, "left": len(keep), "message": msg}
+            why = (out or f"exit {code}")[-300:]
+            settle(r, why)
+            _log({"time": stamp, "ok": False, "edit": {**r, "error": why}, "text": describe(r), "answer": why}, d)
+    left = pending(d)
+    lost = sum(1 for r in left if unusable(r))
+    junk = len(_raw(d)) - len(left)
+    msg = (f"applied {done}" + (f", {failed} failed (they stay queued with the reason)" if failed else "") + (f", {lost} cannot be sent (cancel them)" if lost else "")
+           + (f", {junk} damaged entr{'y' if junk == 1 else 'ies'} in the queue left alone" if junk else ""))
+    return {"applied": done, "failed": failed, "left": len(left), "message": msg}
 
 
 def main(argv: list[str]) -> int:

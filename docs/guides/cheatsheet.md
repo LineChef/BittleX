@@ -104,7 +104,7 @@ Explore
 Ball goal and punts
 -------------------
 
-Voice: "G2, ball goal". The goal tools are also in the review page's Goals tab ([`goals.md`](goals.md)).
+Voice: "G2, ball goal". The goal tools are also in the review page's Goals area ([`goals.md`](goals.md)).
 
 - `g2ball`: start a session (G2 in rest, hands near)
 - `g2ballstop`: end it; G2 rests

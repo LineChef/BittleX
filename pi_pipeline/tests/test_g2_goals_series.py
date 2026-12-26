@@ -1,8 +1,9 @@
-"""The Goals tab's success since the start (tools/g2_goals_series.js): the arithmetic runs in node with no page; the page is checked for the file and the hooks."""
+"""The line over every counted attempt of a goal (tools/g2_goals_series.js): the arithmetic and the chart run in node with no page; the page is checked for the file and the hooks."""
 import importlib.util
 import json
 import shutil
 import subprocess
+from datetime import datetime, timedelta
 from pathlib import Path
 
 import pytest
@@ -14,10 +15,10 @@ SPEC.loader.exec_module(G)
 NODE = shutil.which("node")
 
 
-def test_the_page_has_the_series_code_and_the_goal_card_uses_it():
+def test_the_page_has_the_series_code_and_the_goal_view_uses_it():
     page = G.PAGE
-    assert "/*GOALS_SERIES*/" not in page and "function goalSeries" in page and page.index("function goalSeries") < page.index("function goalCard")      # defined before the Goals tab code
-    for hook in ("goalSeries(g.attempts)", "goalChart(S)", "goalTrendText(S)"):
+    assert "/*GOALS_SERIES*/" not in page and "function goalSeries" in page and page.index("function goalSeries") < page.index("function chartPanel")      # defined before the goal views' code
+    for hook in ("goalSeries(g.attempts)", "goalChart(series,W)"):
         assert hook in page, hook
 
 
@@ -32,8 +33,7 @@ def test_the_whole_page_script_still_parses(tmp_path):
 
 def _run(tmp_path, attempts):
     f = tmp_path / "t.js"
-    f.write_text("const {goalSeries,trendText}=require(%r);const a=%s;const s=goalSeries(a);"
-                 "console.log(JSON.stringify({s:{n:s.n,wins:s.wins,overall:s.overall,roll:s.roll,trend:s.trend,changes:s.changes,halves:[s.firstHalf,s.secondHalf],cum:s.points.map(p=>p.cum),rolls:s.points.map(p=>p.roll)},text:trendText(s)}))"
+    f.write_text("const {goalSeries}=require(%r);const s=goalSeries(%s);console.log(JSON.stringify({n:s.n,changes:s.changes,shares:s.points.map(p=>p.share),good:s.points.map(p=>p.success)}))"
                  % (str(TOOLS / "g2_goals_series.js"), json.dumps(attempts)))
     r = subprocess.run([NODE, str(f)], capture_output=True, text=True)
     assert r.returncode == 0, r.stderr
@@ -41,53 +41,52 @@ def _run(tmp_path, attempts):
 
 
 def att(i, ok, counted=True, cond=None):
-    return {"number": i, "raw_time": "2026-11-%02d 10:00:00" % (i % 28 + 1) if False else "2026-11-01 10:%02d:00" % i, "time": "t%d" % i, "success": ok, "counted": counted, "conditions": cond or {"attachment": "arm", "floor": "hardwood", "hw": "e1"}}
+    when = (datetime(2026, 11, 1, 10) + timedelta(minutes=i)).strftime("%Y-%m-%d %H:%M:%S")
+    return {"number": i, "raw_time": when, "time": "t%d" % i, "success": ok, "counted": counted, "conditions": cond or {"attachment": "arm", "floor": "hardwood", "hw": "e1"}}
 
 
 @pytest.mark.skipif(not NODE, reason="node is not installed")
-def test_success_since_the_start_the_last_attempts_and_the_trend_are_counted_attempts_only(tmp_path):
-    rows = [att(i, i >= 10) for i in range(20)]                                              # 10 bad, then 10 good: improving
-    rows.append(att(30, True, counted=False))                                                # an attempt that is not counted does not move anything
-    out = _run(tmp_path, list(reversed(rows)))                                               # in any order: the series sorts by time
-    s = out["s"]
-    assert s["n"] == 20 and s["wins"] == 10 and s["overall"] == 0.5 and s["roll"] == 1.0
-    assert s["trend"]["w"] == 10 and s["trend"]["last"] == 1.0 and s["trend"]["prev"] == 0.0 and s["trend"]["delta"] == 1.0
-    assert s["cum"][0] == 0.0 and s["cum"][-1] == 0.5 and s["rolls"][-1] == 1.0 and s["rolls"][9] == 0.0
-    assert out["text"].startswith("▲") and "+100" in out["text"] and s["halves"] == [0.0, 1.0]
+def test_the_line_is_the_share_good_of_the_previous_50_counted_attempts(tmp_path):
+    rows = [att(i, i >= 60) for i in range(120)]                                             # 60 bad, then 60 good
+    rows.append(att(200, False, counted=False))                                              # an attempt that is not counted does not move anything
+    s = _run(tmp_path, list(reversed(rows)))                                                 # in any order: the series sorts by time
+    assert s["n"] == 120 and s["good"][59:61] == [False, True]
+    assert s["shares"][59] == 0 and s["shares"][60] == 0.02 and s["shares"][84] == 0.5 and s["shares"][-1] == 1
+    assert _run(tmp_path, [att(0, True), att(1, False)])["shares"] == [1, 0.5]               # fewer than 50: all of them so far
 
 
 @pytest.mark.skipif(not NODE, reason="node is not installed")
-def test_a_falling_rate_is_down_and_too_few_attempts_say_so_and_a_changed_setting_is_marked(tmp_path):
-    down = _run(tmp_path, [att(i, i < 10) for i in range(20)])
-    assert down["text"].startswith("▼") and down["s"]["trend"]["delta"] == -1.0
-    few = _run(tmp_path, [att(i, True) for i in range(4)])
-    assert few["s"]["trend"] is None and "at least 6" in few["text"]
+def test_changes_of_floor_and_hardware_are_marked_in_words(tmp_path):
+    def cond(floor, hw):
+        return {"attachment": "arm", "floor": floor, "hw": hw}
+
+    rows = [att(i, True, cond=cond("hardwood" if i < 7 else "tile", "hw-2026-10-24" if i < 5 else "hw-2026-11-03")) for i in range(10)]
+    s = _run(tmp_path, rows)
+    assert [(c["at"], c["words"]) for c in s["changes"]] == [(5, "hardware set of Nov 3"), (7, "tile floor")]
     none = _run(tmp_path, [])
-    assert none["s"]["n"] == 0 and none["s"]["overall"] is None and none["text"] == "no counted attempts yet"
-    changed = _run(tmp_path, [att(i, True, cond={"attachment": "arm", "floor": "hardwood", "hw": "e1" if i < 5 else "e2"}) for i in range(10)])
-    assert changed["s"]["changes"] == [{"at": 5, "from": "arm | hardwood | e1", "to": "arm | hardwood | e2"}]
+    assert none["n"] == 0 and none["changes"] == []
 
 
 @pytest.mark.skipif(not NODE, reason="node is not installed")
-def test_the_chart_draws_a_dot_and_a_strip_entry_per_attempt_with_a_minimal_page_stub(tmp_path):
+def test_the_chart_draws_a_tick_per_attempt_and_the_change_in_words_with_a_minimal_page_stub(tmp_path):
     f = tmp_path / "chart.js"
     f.write_text(
-        "class N{constructor(t){this.tag=t;this.kids=[];this.at={};this.style={};this.textContent=''}setAttribute(k,v){this.at[k]=v}append(...k){this.kids.push(...k)}}\n"
-        "global.window={};global.document={createElementNS:(ns,t)=>new N(t),createElement:t=>new N(t),createTextNode:x=>({text:x})};\n"
-        "require(%r);const rows=[];for(let i=0;i<30;i++)rows.push({number:i,raw_time:'2026-11-01 10:'+String(i).padStart(2,'0'),time:'t'+i,success:i%%3!==0,counted:true,conditions:{hw:i<15?'a':'b'}});\n"
-        "const s=window.goalSeries(rows);const [svg,cap]=window.goalChart(s);const count=t=>svg.kids.filter(k=>k.tag===t).length;\n"
-        "console.log(JSON.stringify({circles:count('circle'),rects:count('rect'),paths:count('path'),dashed:svg.kids.filter(k=>k.tag==='line'&&k.at['stroke-dasharray']).length,cap:cap.kids.length>0}))\n" % str(TOOLS / "g2_goals_series.js"))
+        "class N{constructor(t){this.tag=t;this.kids=[];this.at={};this.textContent=''}setAttribute(k,v){this.at[k]=v}appendChild(k){this.kids.push(k);return k}}\n"
+        "global.window={};global.document={createElementNS:(ns,t)=>new N(t)};\n"
+        "require(%r);const rows=[];for(let i=0;i<120;i++)rows.push({raw_time:'2026-11-01 '+String(10+Math.floor(i/60))+':'+String(i%%60).padStart(2,'0'),success:i%%3!==0,counted:true,conditions:{hw:i<60?'a':'b'}});\n"
+        "const svg=window.goalChart(window.goalSeries(rows));const of=t=>svg.kids.filter(k=>k.tag===t);\n"
+        "console.log(JSON.stringify({rects:of('rect').length,lines:of('polyline').length,changes:of('line').filter(k=>k.at.stroke==='var(--warn)').length,words:of('text').map(k=>k.textContent),dates:[520,340].map(w=>window.goalChart(window.goalSeries(rows),w).kids.filter(k=>k.tag==='text'&&k.at.y===218).length)}))\n" % str(TOOLS / "g2_goals_series.js"))
     r = subprocess.run([NODE, str(f)], capture_output=True, text=True)
     assert r.returncode == 0, r.stderr
     out = json.loads(r.stdout)
-    assert out == {"circles": 30, "rects": 30, "paths": 2, "dashed": 1, "cap": True}          # a dot and a strip entry per attempt, the two lines, one dotted change line
+    assert (out["rects"], out["lines"], out["changes"]) == (120, 2, 1) and "hardware set of b" in out["words"] and "Nov 1" in out["words"]
+    assert out["dates"] == [3, 2]                      # a narrow chart keeps only the first and last date
 
 
-def test_every_goals_tab_section_starts_collapsed_and_every_goal_card_starts_open():
-    """Owner, 2026-11-12: the sections start collapsed; each goal's summary (its card: numbers and charts) is the one thing open."""
+def test_every_fold_in_the_goal_views_starts_closed():
+    """Owner, 2026-11-12: the sections start collapsed. What needs attention is shown outside the folds."""
     import re
     js = (TOOLS / "g2_goals_ui.js").read_text()
-    assert len(re.findall(r"(?<![A-Za-z_])fold\(", js)) == 1                                  # only the helper itself calls the page's fold(); every section goes through it
-    assert "const gfold=(title)=>fold(title,false)" in js
-    assert re.search(r"function goalOpen\(id,i\)\{.*return true\}", js, re.S)                  # no saved choice: open
-    assert 'g2GoalOpenV' in js                                                                  # the choices saved under the old rule are dropped once
+    opened = re.findall(r'h\("details",\{([^}]*)\}', js)
+    assert opened and all(o in ("", 'open:more', 'open:!!folds[name]', 'class:"panel",open:!!filters[key]') for o in opened), opened      # open only when it was opened before
+    assert "const filters={},openSettings=new Set()" in js and "const folds={};openDialog" in js                                           # and nothing is remembered as open at the start

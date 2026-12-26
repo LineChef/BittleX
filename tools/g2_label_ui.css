@@ -1,0 +1,97 @@
+/* the labeling screen (tools/g2_label_ui.js), drawn like the Bridge */
+#view.labarea{max-width:1360px;padding:12px 20px 24px}
+.lab{display:flex;flex-direction:column;gap:10px}
+.lab h2{margin:0;font-size:13px;letter-spacing:.09em;text-transform:uppercase;color:var(--muted);font-weight:700;line-height:1.35}
+.lab h3{margin:0;font-size:17px;line-height:1.3}
+.lab p{margin:6px 0}
+.lab .muted{color:var(--muted)}.lab .small{font-size:12.5px}.lab .big{font-size:30px;font-weight:750;line-height:1.1}
+.lab .bad{color:var(--bad)}.lab .warnline,dialog .warnline{color:var(--warn)}
+.lab .col{display:flex;flex-direction:column;gap:10px;min-width:0}
+.lab .center{justify-content:center;margin-top:14px}
+.lab button{font:inherit;color:var(--text);cursor:pointer;background:var(--panel2);border:1px solid var(--line);border-radius:8px;padding:6px 12px;text-align:left}
+.lab button:hover{border-color:var(--accent)}
+.lab button.primary{background:var(--accent);border-color:var(--accent);color:var(--on-accent);font-weight:700}
+.lab button.primary kbd{color:var(--text)}
+.lab button:disabled{cursor:default;color:var(--muted);background:transparent;border-style:dashed;border-color:var(--line)}
+.lab button.link{background:none;border:0;padding:2px 0;color:var(--accent);text-decoration:underline;text-underline-offset:3px}
+.lab input{width:100%;font:inherit;background:var(--bg);color:var(--text);border:1px solid var(--line);border-radius:8px;padding:5px 10px}
+.strip{display:grid;grid-auto-flow:column;grid-auto-columns:minmax(58px,1fr);gap:5px;overflow-x:auto;padding:3px}
+.lab .strip button{text-align:center;padding:4px 2px;line-height:1.25;font-size:12px;white-space:nowrap}
+.strip button span{display:block}
+.strip button b{display:block;font-size:14px}
+.lab .strip button.half{border:2px dashed var(--warn)}
+.lab .strip button.fin{color:var(--muted)}
+.lab .strip button[aria-current=true]{border-color:var(--accent);background:var(--glow);box-shadow:inset 0 -3px var(--accent)}
+.labcols{display:grid;grid-template-columns:minmax(0,1fr) 290px;gap:12px;align-items:start}
+.pics{display:grid;grid-template-columns:repeat(4,minmax(0,1fr));grid-auto-rows:1fr;gap:9px}
+.pic{position:relative;border:2px solid var(--line);border-radius:10px;overflow:hidden;background:var(--panel);display:flex;flex-direction:column;cursor:pointer;user-select:none;scroll-margin:70px 0 80px}
+.pic img{display:block;width:100%;aspect-ratio:4/3;object-fit:cover;background:var(--panel2)}
+.pic .cap{padding:4px 7px;font-size:12px;display:flex;justify-content:space-between;gap:4px;min-height:42px;flex-wrap:wrap;align-content:center;overflow-wrap:anywhere;flex:1 0 auto}
+.pic .cap b{font-size:13px}
+.pic .cut{position:absolute;right:5px;top:5px;background:var(--bg);color:var(--text);border-radius:5px;padding:1px 6px;font-size:11px}
+.pic[tabindex="0"]{outline:2px dashed var(--warn);outline-offset:2px}
+.pic:focus{outline:3px solid var(--warn);outline-offset:2px}
+.pic[aria-selected=true]{border-color:var(--accent);box-shadow:0 0 0 2px var(--accent)}
+.pic[aria-selected=true]::after{content:"\2713 Selected";position:absolute;top:5px;left:5px;background:var(--accent);color:var(--on-accent);font-weight:800;font-size:11px;border-radius:5px;padding:1px 6px}
+.pic.named .cap{background:var(--panel2)}
+.pic.gone{border-style:dashed}
+.pic.gone img{opacity:.18}
+.lab .side{gap:8px;position:sticky;top:calc(var(--headh,56px) + 8px);max-height:calc(100vh - var(--headh,56px) - 16px);overflow:auto;background:linear-gradient(180deg,var(--panel2),var(--panel) 90px);border:1px solid var(--line);border-radius:14px;padding:12px 14px;min-width:0}
+.lab .side button{padding:4px 9px}
+.lab .side .col{gap:6px}
+.step{border-top:1px solid var(--line);padding-top:8px}
+.step:first-child{border-top:0;padding-top:0}
+.step.unset h2{color:var(--warn)}
+.step.unset .chips{margin-top:6px;outline:1px dashed var(--warn);outline-offset:3px;border-radius:8px}
+.lab .chips,dialog .chips{display:flex;gap:4px;flex-wrap:wrap;margin-top:4px}
+.lab .chips button[aria-pressed=true],dialog .chips button[aria-pressed=true]{background:var(--accent);color:var(--on-accent);border-color:var(--accent);font-weight:700}
+.lab .quick{display:grid;grid-template-columns:1fr 1fr;gap:4px;margin:5px 0}
+.lab .side .quick button{padding:2px 6px;white-space:nowrap;overflow:hidden;text-overflow:ellipsis;font-size:13px}
+.lab .sugg{max-height:176px;overflow:auto;margin:5px 0;display:flex;flex-direction:column;gap:2px}
+.lab .side .sugg button{display:flex;justify-content:space-between;gap:6px;background:none;border-color:transparent;padding:1px 8px}
+.lab .side .sugg button[aria-selected=true]{background:var(--glow);border-color:var(--accent)}
+.lab .hint{border-left:4px solid var(--warn);padding:3px 8px;font-size:12.5px;margin-top:5px}
+.lab .acts{gap:5px;flex-wrap:wrap;margin-top:6px}
+.lab .side .acts button{padding:4px 6px;white-space:nowrap}
+.guess{display:flex;width:100%}
+.lab .guess button{font-size:12px;padding:1px 7px;border-style:dashed}
+.keys{display:flex;gap:6px 16px;flex-wrap:wrap;font-size:12.5px;color:var(--muted);padding:6px 2px}
+.lab .panel.done{text-align:center;background:linear-gradient(180deg,var(--panel2),var(--panel) 90px);border:1px solid var(--line);border-radius:14px;padding:50px 20px}
+dialog .ask{border:1px solid var(--warn);border-left-width:6px;border-radius:12px;padding:8px 12px}
+dialog .col{display:flex;flex-direction:column;gap:10px;min-width:0}
+dialog .big{font-size:30px;font-weight:750;line-height:1.1}
+dialog table{border-collapse:collapse;width:100%}
+dialog th,dialog td{text-align:left;padding:4px 8px;border-bottom:1px solid var(--line);vertical-align:top;overflow-wrap:anywhere}
+dialog button.primary{background:var(--accent);border-color:var(--accent);color:var(--on-accent);font-weight:700}
+dialog .thumbs{display:grid;grid-template-columns:repeat(4,1fr);gap:8px}
+dialog .thumbs figure{margin:0;border:1px solid var(--line);border-radius:8px;overflow:hidden;padding-bottom:6px;text-align:center;font-size:12px}
+dialog .thumbs img{display:block;width:100%;aspect-ratio:4/3;object-fit:cover}
+
+@media (max-width:1100px){.pics{grid-template-columns:repeat(auto-fill,minmax(132px,1fr))}}
+/* the side becomes a dock under the pictures: the name step beside the other two */
+@media (max-width:899px){
+ .labcols{display:flex;flex-direction:column;align-items:stretch}
+ .lab .side{position:sticky;top:auto;bottom:0;z-index:5;max-height:min(46vh,360px);display:grid;grid-template-columns:repeat(2,minmax(0,1fr));align-items:start;align-content:start}
+ .lab .side>*{grid-column:1;min-width:0}
+ .lab .side>.step:nth-child(2){grid-column:2;grid-row:1/span 3}
+ /* Person, Delete and Undo above the name buttons, where they are reached without scrolling the dock */
+ .lab .side>.step:nth-child(2){display:flex;flex-direction:column}
+ .lab .side>.step:nth-child(2)>*{order:1}
+ .lab .side>.step:nth-child(2)>:is(h2,div[aria-live]){order:-1}
+ .lab .side>.step:nth-child(2)>.acts{order:0}
+ body:has(>.toast[style*=flex]) .lab .side{bottom:96px}
+}
+/* a low window: a lower dock, so that pictures show above it */
+@media (max-width:899px) and (max-height:700px){
+ .lab .side{max-height:31vh}
+ /* the Confirm button first and without its heading, so that all of it is in the lower dock without scrolling */
+ .lab .side>.step:nth-child(3)>h2{display:none}
+ .lab .side>.step:nth-child(3)>button{order:-1}
+ .lab .side>.step:not(:nth-child(2)) button{padding-block:2px}
+}
+@media (max-width:639px){
+ #view.labarea{padding:12px}
+ .lab .side{position:static;max-height:none;display:flex}
+ .pics{grid-template-columns:repeat(auto-fill,minmax(140px,1fr))}
+ .keys,.lab button kbd{display:none}
+}

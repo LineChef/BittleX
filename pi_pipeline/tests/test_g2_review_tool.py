@@ -79,10 +79,9 @@ def test_adding_and_editing_facts_and_observations_backs_up_once_and_passes_the_
     app = G.App(G.Remote("pi", runner=pi))
     assert app.add_fact("The dishwasher is by the fridge", 4, True)["id"] == 90
     assert app.edit_fact(7, fact="New text", importance=2, core=False) == {"id": 7}
-    assert app.add_observation("A steel door", "dishwasher")["id"] == 90
     assert app.edit_observation(5, caption="A steel door with a handle") == {"id": 5}
     mem = [c for c in pi.calls if c[0].endswith("memory.review")]
-    assert [c[1] for c in mem] == ["backup", "add-fact", "edit-fact", "add-observation", "edit-observation"]       # one backup, before the first change
+    assert [c[1] for c in mem] == ["backup", "add-fact", "edit-fact", "edit-observation"]       # one backup, before the first change
     assert mem[1][1:] == ["add-fact", "The dishwasher is by the fridge", "--importance", "4", "--core"]
     assert mem[2][1:] == ["edit-fact", "7", "--fact", "New text", "--importance", "2", "--core", "0"]
 
@@ -197,11 +196,7 @@ def test_a_verdict_on_g2s_guess_is_remembered_by_file_name_and_can_be_cleared(tm
         app.mark_guesses(["../../etc/passwd.jpg"], "wrong")
 
 
-def test_counts_give_the_true_totals_for_the_tab_labels(tmp_path):
-    app = G.App(G.Remote("pi", runner=FakePi()))
-    c = app.counts()
-    assert c["facts"] == 24 and c["exchanges"] == 310 and c["observations"] == 12 and c["pictures"] == 0 and c["trash"] == 0
-    assert c["pictures_mb"] == 0.0 and c["pictures_budget_mb"] == G.PICTURE_BUDGET_MB == 100.0          # the Pictures tab shows its size against the budget
+def test_the_records_are_counted_in_the_database(tmp_path):
     from pi_pipeline.memory import review
     import sqlite3
     db = tmp_path / "m.db"
@@ -235,7 +230,7 @@ def test_look_pictures_are_valid_picture_paths_so_they_can_be_deleted_and_have_t
     with pytest.raises(ValueError):
         App._rel("../x.jpg")
     from tools import g2_review
-    assert '["looks","Looks"]' in g2_review.PAGE if hasattr(g2_review, "PAGE") else True
+    assert '["looks","Looks"]' not in g2_review.PAGE                      # Looks left the page; its files stay and can still be deleted
 
 
 def test_the_filter_marks_bad_and_duplicate_pictures_automatically_and_only_labelled_kept_ones_can_be_promoted(tmp_path, monkeypatch):
@@ -306,7 +301,7 @@ def test_a_wrong_detector_tag_you_removed_no_longer_sets_the_picture_aside_as_a_
     assert gr.curation_verdicts()["survey/20261010/after_bow_x.jpg"]["status"] in ("kept", "weak")      # the removed tag no longer counts; the record stays in the sidecar
 
 
-def test_a_labelled_picture_that_the_filter_kept_is_promoted_automatically_unless_you_took_it_out(tmp_path, monkeypatch):
+def test_opening_the_pictures_view_adds_nothing_to_training(tmp_path, monkeypatch):
     import io
     import json
     import random
@@ -333,16 +328,9 @@ def test_a_labelled_picture_that_the_filter_kept_is_promoted_automatically_unles
     app = gr.App.__new__(gr.App)
     app.remote = type("R", (), {"pictures": lambda self, *a: [dict(i) for i in items], "call": lambda self, args: calls.append(args) or {"loaded": [], "deferred": False}})()
     out = app.pictures()
-    named = [p for p in out if p["group"] == "named"][0]
-    assert named["promoted"] is True and calls == [["pi_pipeline.vision.promoted_loader", "add", "named/mug/mug_a.jpg"]]
-    assert [p for p in out if p["group"] == "survey"][0]["promoted"] is False                  # an unlabelled picture waits for a label
-    app.pictures()
-    assert len(calls) == 1                                                                         # already promoted: nothing more is queued
-    app.promote_pictures(["named/mug/mug_a.jpg"], False)                                           # you take it out by hand ...
     out = app.pictures()
-    assert [p for p in out if p["group"] == "named"][0]["promoted"] is False and len(calls) == 1   # ... and it is not promoted again
-    app.promote_pictures(["named/mug/mug_a.jpg"])                                                  # promoting by hand puts it back
-    assert gr.read_promoted() and len(calls) == 2
+    assert calls == [] and gr.read_promoted() == {} and not (tmp_path / "training_data").exists()          # nothing joins training by looking
+    assert [p["promoted"] for p in out] == [False, False] and [p["queue"] for p in out] == [None, "unnamed"]      # one named before is listed as not in training, not as work
 
 
 def test_wall_pictures_can_be_trashed_restored_and_roam_pictures_labelled_with_the_estimator_reading(tmp_path, monkeypatch):
@@ -379,12 +367,9 @@ def test_wall_pictures_can_be_trashed_restored_and_roam_pictures_labelled_with_t
         gr.App._wall_name("../../x.jpg")
 
 
-def test_the_empty_trash_button_has_its_state_declared_and_wall_trash_is_emptied_too(tmp_path, monkeypatch):
-    """2026-10-10: `confirmAt` was read by the Empty trash button but only ever assigned inside an `if`, so the click threw a ReferenceError and did nothing."""
+def test_wall_trash_is_emptied_too(tmp_path, monkeypatch):
     from pi_pipeline.vision import wall_pictures as wp
     from tools import g2_review as gr
-    html = [v for v in vars(gr).values() if isinstance(v, str) and "const TOKEN" in v][0]
-    assert "let data=[],undoFn=null,timer=null,confirmAt=0;" in html
     folder, ring = tmp_path / "pics", tmp_path / "ring"
     folder.mkdir()
     ring.mkdir()

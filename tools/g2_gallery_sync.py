@@ -19,6 +19,9 @@ import subprocess
 import sys
 from pathlib import Path
 
+sys.path.insert(0, str(Path(__file__).resolve().parent))
+from g2_labeling import change_offered, details_problem, offered_lock, read, words, write  # noqa: E402
+
 MEM = Path(os.path.expanduser("~/Desktop/G2Memory"))
 CACHE = MEM / "g2_pictures" / "explore"
 OFFERED = MEM / "gallery_offered.json"
@@ -45,6 +48,13 @@ def new_pictures(promoted: list[str], offered: set[str], loaded: set[str]) -> li
     return sorted(r for r in promoted if r.startswith("named/") and r not in offered and r not in loaded)
 
 
+def may_send(rels: list[str], cache: Path) -> list[str]:
+    """Of these training pictures, the ones that are on this Mac and have no person in them: marked by hand, or seen by G2's camera. One whose details cannot be read is held back too. A damaged list
+    of marked pictures stops the step, so that nothing goes on a guess."""
+    marks = set(read(cache / "people.json", list, "the list of pictures with a person in them", words))
+    return [r for r in rels if r not in marks and (cache / r).is_file() and not details_problem(cache / r)]
+
+
 def _ssh(pi: str, command: str, timeout: int = 300) -> subprocess.CompletedProcess:
     return subprocess.run(["ssh", "-o", "ConnectTimeout=8", "-o", "BatchMode=yes", pi, command], capture_output=True, text=True, timeout=timeout)
 
@@ -67,33 +77,35 @@ def load_on_pi(pi: str, rels: list[str]) -> dict:
 
 def run(pi: str, *, dry: bool = False, fetch=fetch_gallery, load=load_on_pi, offered_path: Path = OFFERED, promoted_path: Path = CACHE / "promoted.json") -> str:
     promoted = sorted(read_json(promoted_path, {}).keys())
-    if not offered_path.exists():
-        if not dry:
-            offered_path.write_text(json.dumps(promoted))
+    with offered_lock(offered_path):
+        first = not offered_path.exists()
+        if first and not dry:
+            write(offered_path, promoted)
+    if first:
         return f"first run: {len(promoted)} promoted pictures recorded as already offered, nothing loaded"
-    offered = set(read_json(offered_path, []))
-    todo = [r for r in promoted if r.startswith("named/") and r not in offered]
+    offered = set(read(offered_path, list, "the record of what G2 was offered", words))
+    todo = may_send([r for r in promoted if r.startswith("named/") and r not in offered], promoted_path.parent)
     if not todo:
         return "no newly promoted pictures"
     candidates = todo
-    todo = new_pictures(promoted, offered, loaded_refs(fetch(pi)))
+    todo = new_pictures(candidates, offered, loaded_refs(fetch(pi)))
     if not dry:
-        offered |= set(candidates) - set(todo)                       # already in the gallery: recorded, so the Pi is not asked about them again
-        offered_path.write_text(json.dumps(sorted(offered)))
+        change_offered(offered_path, add=set(candidates) - set(todo))          # already in the gallery: recorded, so the Pi is not asked about them again
     if not todo:
         return "newly promoted pictures are already in the gallery"
     if dry:
-        return f"{len(todo)} newly promoted picture(s) would be loaded: " + ", ".join(todo[:5]) + (" ..." if len(todo) > 5 else "")
+        return f"{len(todo)} newly promoted picture{'' if len(todo) == 1 else 's'} would be loaded: " + ", ".join(todo[:5]) + (" ..." if len(todo) > 5 else "")
     learned = skipped = conflicts = missing = 0
-    done = set(offered)
     for i in range(0, len(todo), CHUNK):
-        chunk = todo[i:i + CHUNK]
+        # asked again for each call, which takes a while: one marked as a person, deleted or taken out since is not sent
+        still = read_json(promoted_path, {})
+        chunk = may_send([r for r in todo[i:i + CHUNK] if r in still], promoted_path.parent)
+        if not chunk:
+            continue
         out = load(pi, chunk)
         if out.get("deferred"):                                    # an exploration is running: the Pi keeps them queued and loads them at its next start
-            offered.update(chunk)
-            done.update(chunk)
-            offered_path.write_text(json.dumps(sorted(done)))
-            return f"{len(todo)} newly promoted picture(s) queued on the Pi: an exploration is running, it loads them at its next start"
+            change_offered(offered_path, add=chunk)
+            return f"{len(todo)} newly promoted picture{'' if len(todo) == 1 else 's'} queued on the Pi: an exploration is running, it loads {'it' if len(todo) == 1 else 'them'} at its next start"
         for item in out.get("loaded", []):
             if item.get("decision") in ("new", "add_sample"):
                 learned += 1
@@ -102,8 +114,7 @@ def run(pi: str, *, dry: bool = False, fetch=fetch_gallery, load=load_on_pi, off
         conflicts += len(out.get("conflicts", []))
         gone = {m for m in out.get("missing", [])}
         missing += len(gone)
-        done.update(set(chunk) - gone)                              # a picture that is not on the Pi yet is tried again next time
-        offered_path.write_text(json.dumps(sorted(done)))
+        change_offered(offered_path, add=set(chunk) - gone)          # a picture that is not on the Pi yet is tried again next time
     return f"{len(todo)} newly promoted: {learned} learned, {skipped} skipped (look-alikes or too poor), {conflicts} name conflicts, {missing} not on the Pi yet"
 
 

@@ -84,6 +84,7 @@ class Pic:
     person_why: str = ""               # why this picture is treated as having a person in it ("" = none)
     person_score: float = 0.0
     hints: list = field(default_factory=list)      # (class name, score, (x1, y1, x2, y2)) from the outside model: hints only
+    unchecked: str = ""                # why this one picture could not be judged: it gets the status "unchecked", and the rest are judged as usual
     cut_off: bool = False              # the JPEG has no end marker: the camera module cut it short (the rest decodes as flat gray)
 
     @property
@@ -192,8 +193,10 @@ def _load(in_dir: str) -> list[Pic]:
                     p.pose, p.name, p.taken = str(d.get("pose") or ""), d.get("name"), str(d.get("time") or "")
                     dismissed = {str(x).lower() for x in (d.get("dismissed_labels") or [])}          # tags you removed on the g2pics page as wrong ("person" with no person in it): the record stays in the sidecar, curation ignores them
                     p.dets = [x for x in (d.get("detections") or []) if str(x.get("label", "")).lower() not in dismissed]
-                except (OSError, ValueError):
+                except FileNotFoundError:
                     pass
+                except Exception:  # noqa: BLE001 -- one details file that cannot be read must not stop the filter for the rest
+                    p.unchecked, p.dets = "its details file could not be read", []
                 if not p.pose:                                    # no sidecar: the file name starts with the pose (survey) or name
                     p.pose = "named" if p.named else fn.split("_")[0]
                 pics.append(p)
@@ -321,7 +324,13 @@ def curate(in_dir: str, out_dir: str, c: Config | None = None, *, write: bool = 
         p.quality = _quality(p, c)
         if p.cut_off:
             p.quality = round(p.quality * 0.5, 4)
-        p.person_why = _person_reason(p, c, marks)
+        try:
+            p.person_why = _person_reason(p, c, marks)
+        except Exception:  # noqa: BLE001 -- a value in the details file that is not what the camera writes
+            p.unchecked, p.dets = p.unchecked or "its details file could not be read", []
+        if p.unchecked and p.rel not in marks:
+            p.status, p.reason = "unchecked", p.unchecked
+            continue
         measured.append(p)
     for p in measured:
         if p.person_why:
@@ -378,10 +387,10 @@ def _summary(pics: list[Pic], c: Config) -> dict:
     for p in pics:
         out["by_status"][p.status] = out["by_status"].get(p.status, 0) + 1
         if p.named:
-            n = out["by_name"].setdefault(p.name or p.group.split("/", 1)[1], {"kept": 0, "weak": 0, "duplicate": 0, "people": 0, "rejected": 0})
+            n = out["by_name"].setdefault(p.name or p.group.split("/", 1)[1], {"kept": 0, "weak": 0, "duplicate": 0, "people": 0, "rejected": 0, "unchecked": 0})
             n[p.status] += 1
         else:
-            s = out["by_pose"].setdefault(p.pose, {"kept": 0, "rejected": 0, "duplicate": 0, "people": 0, "reasons": {}, "bright": []})
+            s = out["by_pose"].setdefault(p.pose, {"kept": 0, "rejected": 0, "duplicate": 0, "people": 0, "unchecked": 0, "reasons": {}, "bright": []})
             s[p.status] += 1
             s["bright"].append(p.bright)
             if p.status == "rejected":

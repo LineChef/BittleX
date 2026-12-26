@@ -1,261 +1,486 @@
-/* The Goals tab of the review page (inserted into tools/g2_review.py's page at start-up). Every edit is queued on the Mac (/api/goals/edit) and applied to the Pi later. */
+/* The goal views of the review page (inserted into tools/g2_review.py's page at start-up): the list of goals, one goal, all its attempts, and the dialogs for attempts, settings, pins, lessons, the lesson
+   review, G2's suggestion and the goal's setup. Every edit is queued on this Mac (/api/goals/edit), shows "Waiting to send" where it was made, can be taken back there, and is applied to G2 later.
+   All text goes in through textContent. */
 (function(){
-const st=document.createElement("style");st.textContent=`
-.gtile{display:inline-block;min-width:104px;margin:0 8px 8px 0;padding:6px 10px;background:var(--surface);border:1px solid var(--line);border-radius:8px;vertical-align:top}
-.gtile b{display:block;font-size:1.15rem}.gtile span{color:var(--muted);font-size:.74rem}
-.gtbl{width:100%;border-collapse:collapse;font-size:.86rem;background:var(--surface);border:1px solid var(--line);border-radius:8px}
-.gtbl th{text-align:left;color:var(--muted);font-weight:600;font-size:.74rem;padding:5px 8px;border-bottom:1px solid var(--line)}
-.gtbl td{padding:5px 8px;border-bottom:1px solid var(--line);vertical-align:top}.gtbl tr:last-child td{border-bottom:0}
-.gbar{display:inline-block;width:70px;height:7px;background:var(--line);border-radius:4px;vertical-align:middle;margin-right:4px;overflow:hidden}.gbar i{display:block;height:100%;background:var(--ok)}
-.gchip{display:inline-block;border-radius:10px;padding:0 8px;font-size:.74rem;border:1px solid var(--line);margin-right:4px}
-.gchip.ok{color:var(--ok);border-color:var(--ok)}.gchip.bad{color:var(--x);border-color:var(--x)}.gchip.pend{background:#fff3c4;color:#6b5200;border-color:#e0c15a}
-.gb{border:1px solid var(--line);background:var(--surface);color:var(--ink);border-radius:5px;padding:1px 8px;font-size:.78rem;margin:1px 3px 1px 0}.gb.danger{color:var(--x);border-color:var(--x)}.gb.on{background:var(--accent);color:var(--bg);border-color:var(--accent)}
-.gwarn{background:#fff3c4;color:#6b5200;border:1px solid #e0c15a;border-radius:8px;padding:8px 12px;margin:8px 0}
-.gmodal{position:fixed;inset:0;background:rgba(0,0,0,.45);display:flex;align-items:center;justify-content:center;z-index:50}
-.gmodal form{background:var(--surface);color:var(--ink);border-radius:10px;padding:16px 18px;width:min(460px,92vw);max-height:88vh;overflow:auto}
-.gmodal label{display:block;margin:8px 0 2px;font-size:.84rem;color:var(--ink2)}.gmodal input,.gmodal select,.gmodal textarea{width:100%;box-sizing:border-box;font:inherit;padding:5px 8px;border:1px solid var(--line);border-radius:6px;background:var(--bg);color:var(--ink)}
-.gmodal .hint{color:var(--muted);font-size:.76rem}
-`;document.head.append(st);
-const gfold=(title)=>fold(title,false);        // every section of the Goals tab starts collapsed (owner, 2026-11-12); only each goal's summary (its card) is open
+const {h,s,add,plural,pct}=window.dom,word=window.words.outcome,ended=window.words.ended;
+let D=null,wantKey=null,changedSince=false;
+const dialogs=[];                                   // the open dialogs, lowest first: {d, paint, error}
+const filters={},openSettings=new Set(),SESSIONS=10;
 
-const G={}; // per-goal view state: {result, cond}
-const COND_LABEL=c=>[c.attachment,c.floor,c.hw].filter(Boolean).join(" · ");
-const pendingOps=()=>(data&&data.pending)||[];
-const pend=(goal,pred)=>pendingOps().filter(p=>(p.goal===goal||p.goal===undefined)&&pred(p));
-function pendChip(text){const c=el("span","gchip pend","pending");c.title=text||"Queued on this Mac; it applies to G2 on the next sync";return c}
-function btn(text,fn,cls){const b=el("button","gb"+(cls?" "+cls:""),text);b.onclick=fn;return b}
+// ---- the data
+const goals=()=>(D&&D.goals)||[];
+const goalOf=id=>goals().find(g=>g.id===id);
+const shortName=g=>window.bridge.short(g);
+const nameOf=id=>shortName(goalOf(id)||{id,title:id});
+const pending=()=>(D&&D.pending)||[];
+const waitingFor=pred=>pending().filter(pred);
+const knobsOf=g=>(g.definition&&g.definition.knobs)||[];
+const knobOf=(g,k)=>knobsOf(g).find(x=>x.name===k)||{name:k};
+const NAMES={punt_max_in:"Farthest punch distance",nudge_max_in:"Farthest nudge",nudges_before_punt:"Nudges before punching",nudge_step_s:"Nudge step",nudge_gait:"Small-step gait",walk_aim_in:"Walk aim distance",
+ punt_align_deg:"Straightness before punching",punch_lunge_s:"Lunge time",punch_hold_s:"Punch hold",lost_looks:"Looks before searching",nudge_proportional:"Nudge timed to the gap",walk_max_fraction:"Longest walk share",
+ directed_look:"Directed look",post_punt_watch:"Watch after punting",search_walk:"Walk after a full search",max_seconds:"Attempt time limit",back_up_s:"Back-up time",stuck_punts:"Punts before backing up",
+ back_up_budget_s:"Back-up budget",when_vanished:"If the ball vanishes",search_order:"Search order",search_step_deg:"Search turn",scan_turn_deg:"Turn between claw looks",claw_look_pan_deg:"Claw look reach",
+ claw_look_lift_deg:"Claw lift while looking",claw_pan_sign:"Claw pan direction",align_pulse_min_s:"Shortest line-up step",align_tries:"Line-up tries",when_misaligned:"If still off line",between_moves:"Wait between moves",
+ wall_turn_in:"Start turning at",wall_stop_in:"Stop distance",wall_turn_deg:"Turn angle",leg_margin_in:"Leg margin",near_look_in:"Look closer within",chase_wall_in:"Wall distance while chasing",roam_s:"Roaming time",
+ peek_every_s:"Look for new every",fallback_s:"Picture anyway after",relax_s:"Less picky after",standoff_in:"Standoff distance",aim_offset_deg:"Aim offset",pick_undershoot_in:"Pick-up undershoot",
+ blind_step_in:"Blind step",dist_tol_in:"Distance tolerance",align_tol_deg:"Aim tolerance"};
+const cap=t=>t.charAt(0).toUpperCase()+t.slice(1);
+const has=(o,k)=>Object.hasOwn(o||{},k);
+const knobName=(g,k)=>{if(has(NAMES,k))return NAMES[k];const l=knobOf(g,k).label;return cap(l?l.replace(/^(a|an|the) | (of|at)$/g,""):String(k).replace(/_/g," "))};
+const low=(g,k)=>{const n=knobName(g,k);return n.charAt(0).toLowerCase()+n.slice(1)};      // a setting's name in the middle of a sentence
+function knobVal(g,k,v){
+ if(v===null||v===undefined||v==="")return"—";
+ if(v===true||v==="true"||v==="True")return"on";if(v===false||v==="false"||v==="False")return"off";
+ const u=String(knobOf(g,k).unit||"").split(" ")[0],n=typeof v==="number"||/^-?\d+(\.\d+)?$/.test(v);
+ return n?v+(u==="deg"?"°":u?" "+u:""):String(v).replace(/_/g," ")}
+const atVal=(g,k,v)=>{const t=knobVal(g,k,v);return t==="on"||t==="off"?" "+t:" at "+t};      // "pinned at 3 s", but "pinned off"
+const unit=k=>{const u=String(k.unit||"").split(" ")[0];return u==="deg"?"°":u?" "+u:""};
+const unread=()=>(D&&D.unread)||[];
+const stateLost=()=>unread().includes("G2's suggestions and learned settings");
+const pinsLost=()=>unread().includes("your pins and limits");
+const unreadNotes=()=>unread().map(x=>h("p",{class:"bad",role:"alert"},x.charAt(0).toUpperCase()+x.slice(1)+" could not be read."));
+const newSetup=()=>!D.pulled&&!goals().some(g=>g.attempts.length);
+const counted=g=>g.attempts.filter(a=>a.counted).slice().sort((a,b)=>String(a.raw_time||"").localeCompare(String(b.raw_time||"")));
+const condOf=c=>[c.attachment,c.floor,c.hw].map(x=>x||"").join("|");
+const scopeOf=a=>Object.entries(a.conditions||{}).map(([k,v])=>k+"="+v).join("|");
+const scopeWords=v=>!v||v==="all"?"Everywhere":cap(window.conditionWords(Object.fromEntries(v.split("|").map(x=>x.split("=")))))||v;
+const attemptKey=a=>[a.session,a.raw_time,a.number].join("|");
+const verdictsFor=(g,a)=>a.number?waitingFor(p=>p.op==="verdict"&&p.goal===g.id&&Number(p.number)===a.number&&(p.scope||"all")===(scopeOf(a)||"all")):[];
 
-// ---- a small form dialog: fields [{key,label,type,value,options,hint,min,max,step}] -> resolves to {key:value} or null
-function ask(title,fields,okText,submit){return new Promise(res=>{
- const m=el("div","gmodal"),fm=el("form");fm.append(el("h3","",title));fm.querySelector("h3").style.margin="0 0 6px";const ins={};
- for(const f of fields){const lb=el("label","",f.label);let i;
-  if(f.type==="select"){i=el("select");for(const o of f.options){const op=el("option","",o.label!==undefined?o.label:String(o));op.value=o.value!==undefined?o.value:o;i.append(op)}i.value=String(f.value)}
-  else if(f.type==="textarea"){i=el("textarea");i.rows=3;i.value=f.value||""}
-  else{i=el("input");i.type=f.type||"text";i.value=f.value===undefined||f.value===null?"":f.value;if(f.min!==undefined)i.min=f.min;if(f.max!==undefined)i.max=f.max;if(f.step!==undefined)i.step=f.step}
-  ins[f.key]=i;lb.append(i);fm.append(lb);if(f.hint)fm.append(el("div","hint",f.hint))}
- const err=el("div","hint");err.style.cssText="color:var(--x);margin-top:8px;display:none";fm.append(err);
- const row=el("div");row.style.cssText="margin-top:14px;display:flex;gap:8px;justify-content:flex-end";
- const no=el("button","btn","Cancel");no.type="button";const ok=el("button","btn",okText||"Queue it");ok.type="submit";ok.style.cssText="background:var(--accent);color:var(--bg);border-color:var(--accent)";
- row.append(no,ok);fm.append(row);m.append(fm);document.body.append(m);const first=fm.querySelector("input,select,textarea");if(first)first.focus();
- const done=v=>{m.remove();res(v)};no.onclick=()=>done(null);m.onclick=e=>{if(e.target===m)done(null)};
- fm.onsubmit=async e=>{e.preventDefault();const out={};for(const f of fields){let v=ins[f.key].value;if(f.type==="number")v=v===""?null:Number(v);out[f.key]=v}
-  if(submit){ok.disabled=true;try{await submit(out)}catch(x){err.textContent=x.message;err.style.display="";ok.disabled=false;return}}done(out)}})}      // with a `submit`, a refusal is shown in the form and the form stays open
+// ---- editing: everything goes through the queue
+function say(msg){const top=dialogs[dialogs.length-1];if(top){top.error=msg;if(!top.fixed)paintOne(top)}else toast(msg)}
+async function takeBack(id){try{const r=await api("/api/goals/cancel",{id});D.pending=r.pending;changedSince=true;redraw()}catch(e){say("Not taken back: "+e.message)}}
+// the toast's Undo: only what waits is drawn again, so the page keeps its place (false: nothing needs to be read again)
+async function undone(id){const r=await api("/api/goals/cancel",{id});if(D)D.pending=r.pending;if(data&&data.pending)data.pending=r.pending;changedSince=true;redraw();
+ if(!dialogs.length){changedSince=false;if(tab==="bridge")window.bridge.show();else window.refreshHeader()}return false}
+async function queue(op,what){
+ try{const r=await api("/api/goals/edit",op);D.pending=r.pending;changedSince=true;redraw();toast("Queued: "+what+" (applies on the next sync)",()=>undone(r.id));return true}
+ catch(e){say("Not queued: "+e.message);return false}}
+function redraw(){if(tab==="goals"&&loadedIs("goals"))render();else paintDialogs()}
+// a waiting edit in plain words: names of goals and settings, not their codes
+const SET_WORDS={title:"name",attempts:"attempts per session",minutes:"minutes per session",min_pack_pct:"pack needed (%)",target_successes:"end early after",rest_between_s:"rest between attempts (s)"};
+function editWords(p){
+ const g=goalOf(p.goal)||{id:p.goal,title:p.goal,attempts:[]},name=p.knob?low(g,p.knob):"",val=v=>knobVal(g,p.knob,v),where=p.scope&&p.scope!=="all"?" ("+scopeWords(p.scope).toLowerCase()+")":"";
+ if(p.unusable)return(p.op==="lesson_edit"?"Rewrite a lesson: "+p.text_new:"Delete a lesson")+". Its number was lost, so it cannot be sent. Cancel it and make the change again";
+ switch(p.op){
+  case"set":return"Change "+[...Object.entries(SET_WORDS).filter(([k])=>p[k]!==undefined&&p[k]!==null).map(([k,t])=>t+" to "+p[k]),...Object.entries(p.controls||{}).map(([k,v])=>"who changes "+low(g,k)+" to "+(has(CONTROL,v)?CONTROL[v]:v)),
+    ...(p.start_words?["start phrases to "+p.start_words.join(", ")]:[])].join("; ");
+  case"pin":return"Pin "+name+atVal(g,p.knob,p.value)+where;
+  case"limit":return"Limit "+name+" to "+p.lo+" to "+val(p.hi)+where;
+  case"unpin":return"Remove the pin on "+name+where;
+  case"unlimit":return"Remove the limit on "+name+where;
+  case"unban":return"Allow "+val(p.value)+" again for "+name+where;
+  case"undo":return"Undo what he chose for "+name;
+  case"forget":return"Forget what was learned for "+name;
+  case"verdict":return"Scored "+p.verdict+(p.note?": "+p.note:"");
+  case"confirm":return"Confirm the suggestion for "+name;
+  case"cancel":return"Dismiss the suggestion for "+name;
+  case"priority":return"Goal order: "+(p.order||[]).map(id=>nameOf(id)).join(", ");
+  case"reset":return"Forget what it learned";
+  case"lesson_add":return"New lesson: "+p.text_new;
+  case"lesson_edit":return"Rewrite lesson #"+p.lesson+": "+p.text_new;
+  case"lesson_delete":return"Delete lesson #"+p.lesson}
+ return p.text}
+// the tag of an edit that waits, with what it is and the way to take it back; `named` adds the goal where the list is not one goal's
+const waiting=(rows,named)=>rows.map(p=>{const what=(named&&p.goal&&goalOf(p.goal)?shortName(goalOf(p.goal))+": ":"")+editWords(p);return h("div",{class:"waiting"},p.unusable?null:h("span",{class:"tag"},"Waiting to send"),h("span",{class:"small muted"},what),
+ p.unusable?h("span",{class:"small bad"},"Cannot be sent."):p.error?h("span",{class:"small bad"},"Last try failed: "+p.error):null,
+ h("button",{"data-key":"tb-"+p.id,"aria-label":(p.unusable?"Cancel: ":"Take back: ")+what,onclick:()=>takeBack(p.id)},p.unusable?"Cancel":"Take back"))});
 
-async function queue(op,what){try{const r=await api("/api/goals/edit",op);data.pending=r.pending;render();toast("Queued: "+(what||"edit")+" (applies on the next sync)",async()=>{await api("/api/goals/cancel",{id:r.id});load()})}catch(e){toast("Not queued: "+e.message)}}
-// queue many edits at once (Accept all): each is a normal queued edit, so each still shows in Waiting to sync and the toast's Undo takes them all back
-async function queueMany(ops,what){const ids=[];let failed=0,last=null;
- for(const op of ops){try{const r=await api("/api/goals/edit",op);ids.push(r.id);last=r.pending}catch(e){failed++}}
- if(last)data.pending=last;render();
- toast("Queued "+ids.length+" "+what+(failed?"; "+failed+" refused":"")+" (they apply on the next sync)",async()=>{for(const id of ids){try{await api("/api/goals/cancel",{id})}catch(e){}}load()})}
-async function confirmThen(msg,fn){const v=await ask(msg,[],"Yes, queue it");if(v)fn()}
+// ---- dialogs
+const inside=(box,key)=>key?[...box.querySelectorAll("[data-key]")].find(x=>x.dataset.key===key):null;
+// paint() -> {title, body, foot} or null (close); a fixed dialog (a form) is painted once, so that what was typed stays
+function openDialog(paint,opts){
+ opts=opts||{};const was=document.activeElement,key=was&&was.dataset?was.dataset.key:null;
+ const d=h("dialog",{class:opts.wide?"wide":null}),entry={d,paint,fixed:opts.fixed,error:""};
+ d.addEventListener("close",()=>{
+  const at=dialogs.indexOf(entry);if(at>=0)dialogs.splice(at,1);d.remove();
+  const top=dialogs[dialogs.length-1],back=was&&was.isConnected?was:inside(top?top.d:document,key);if(back)back.focus();
+  if(!dialogs.length&&changedSince){changedSince=false;if(tab==="bridge")window.bridge.show();else window.refreshHeader()}});
+ document.body.appendChild(d);dialogs.push(entry);
+ if(paintOne(entry)===false)return null;
+ d.showModal();window.placeToast?.();const first=d.querySelector("[autofocus]")||d.querySelector("input,select,textarea,button");if(first)first.focus();
+ return entry}
+function paintOne(entry){
+ const d=entry.d,had=document.activeElement&&d.contains(document.activeElement)?document.activeElement.dataset.key:null,top=d.scrollTop;
+ const got=entry.paint();
+ if(!got){if(d.open)d.close();else{dialogs.splice(dialogs.indexOf(entry),1);d.remove()}return false}
+ d.setAttribute("aria-label",got.title);d.replaceChildren();
+ add(d,[h("h3",{},got.title),entry.error?h("p",{class:"bad",role:"alert"},entry.error):null,got.body,h("div",{class:"dlgfoot"},got.foot||closer())]);
+ window.placeToast?.();
+ if(d.open){d.scrollTop=top;const b=inside(d,had)||(!d.contains(document.activeElement)&&d.querySelector("button"));if(b)b.focus({preventScroll:true})}
+ return true}
+const paintDialogs=()=>{for(const e of dialogs.slice())if(!e.fixed)paintOne(e)};
+const closeTop=()=>{const top=dialogs[dialogs.length-1];if(top)top.d.close()};
+const closer=()=>h("button",{"data-key":"close",onclick:closeTop},"Close");
 
-function valueField(k,value,label){
- if(k.kind==="choice")return {key:"value",label:label||"Value",type:"select",options:k.options,value:value===undefined||value===null?k.options[0]:value};
- if(k.kind==="bool")return {key:"value",label:label||"Value",type:"select",options:["true","false"],value:String(value)};
- return {key:"value",label:label||"Value",type:"number",value:value,min:k.lo,max:k.hi,step:k.step||"any",hint:"Allowed: "+k.lo+" to "+k.hi+(k.unit?" "+k.unit:"")}}
-function scopeOptions(g){const s=new Set(["all"]);for(const c of g.conditions_seen||[]){const o=JSON.parse(c);if(o.attachment&&o.floor)s.add("attachment="+o.attachment+"|floor="+o.floor);if(o.floor)s.add("floor="+o.floor);if(o.attachment)s.add("attachment="+o.attachment)}
- return [...s].map(v=>({value:v,label:v==="all"?"Everywhere (every attachment and floor)":v}))}
-const scopeField=g=>({key:"scope",label:"Applies to",type:"select",options:scopeOptions(g),value:"all"});
+// a question before something is removed
+function confirmDialog(title,text,yes,run){openDialog(()=>({title,body:h("p",{},text),
+ foot:[h("button",{autofocus:true,onclick:closeTop},"Cancel"),h("button",{class:"danger",onclick:()=>{closeTop();run()}},yes)]}),{fixed:true})}
+// fields: [{key, label, type, value, options, hint, min, max, step}]; submit(values) queues and resolves true when it is taken
+function formDialog(title,fields,okText,submit){openDialog(()=>{
+ const ins={},err=h("p",{class:"bad",role:"alert",hidden:true});
+ const form=h("form",{novalidate:true},fields.map((f,n)=>{let i;
+  if(f.type==="select"){i=h("select",{},f.options.map(o=>h("option",{value:o.value!==undefined?o.value:o},o.label!==undefined?o.label:String(o))));i.value=String(f.value)}
+  else if(f.type==="textarea"){i=h("textarea",{rows:3});i.value=f.value||""}
+  else{i=h("input",{type:f.type||"text",min:f.min,max:f.max,step:f.step});i.value=f.value===undefined||f.value===null?"":f.value}
+  if(!n)i.setAttribute("autofocus","");ins[f.key]=i;return[h("label",{},f.label,i),f.hint?h("div",{class:"small muted"},f.hint):null]}),err,
+  h("div",{class:"dlgfoot"},h("button",{type:"button",onclick:closeTop},"Cancel"),h("button",{type:"submit",class:"primary"},okText)));
+ form.addEventListener("submit",async e=>{e.preventDefault();
+  const out={};for(const f of fields){const v=ins[f.key].value;out[f.key]=f.type==="number"?(v===""?null:Number(v)):v}
+  const entry=dialogs[dialogs.length-1];entry.error="";err.hidden=true;
+  const taken=await submit(out);
+  if(taken===true){entry.d.close();return}
+  err.textContent=taken||entry.error;err.hidden=!err.textContent});
+ return{title,body:form,foot:[]}},{fixed:true})}
 
-// ---- the page
-function renderGoals(list,f){const d=data;if(!d||!d.goals){list.append(el("div","empty","No goal data."));return}
- const m=d.memory||{};const sum=el("div","labelsum");
- sum.append(el("b","","Goal data copied from the Pi: "),document.createTextNode(d.pulled||"never"));
- if(d.pulled_age_h===null||d.pulled_age_h>24){const w=el("div","gwarn",d.pulled_age_h===null?"This copy has no date, so it may be old.":"This copy is "+Math.round(d.pulled_age_h)+" hours old; what you see may not match G2. It refreshes when the Pi is reachable (g2goal pull).");sum.append(w)}
- if(m.lowest_mb!==undefined)sum.append(el("div","sub","Pi memory: lowest available "+Math.round(m.lowest_mb)+" MB ("+m.when+"), swap up to "+Math.round(m.swap_mb)+" MB"+(m.oom_kills?", OOM KILLS: "+m.oom_kills:"")));
- const cur=(d.curation||"").split("\n").filter(x=>x.startsWith("- "));if(cur.length){const fl=gfold("Curation notes ("+cur.length+")",false);for(const c of cur)fl.append(el("div","meta",c.slice(2)));sum.append(fl)}
- list.append(sum);
+// ---- one attempt, and rescoring it
+function attemptDialog(goalId,key){openDialog(()=>{
+ const g=goalOf(goalId),a=g&&g.attempts.find(x=>attemptKey(x)===key);if(!a)return null;
+ const q=verdictsFor(g,a),set=Object.entries(a.settings||{}),note=h("input",{"data-key":"why","aria-label":"Why it was scored wrong (optional)"});
+ const sc=scopeOf(a)||undefined,canWrong=a.number&&!a.retracted&&!q.length,canRight=a.number&&a.retracted&&!a.retired&&!q.length;
+ const rescore=(verdict,why)=>queue({op:"verdict",goal:g.id,number:a.number,verdict,note:why||undefined,scope:sc},"attempt "+a.time+" was scored "+verdict);
+ return{title:shortName(g)+", "+a.time,body:h("div",{class:"col"},
+  h("p",{},h("b",{},a.success?"✓ Good: ":"✕ Not good: ",a.outcome?word(a.outcome):ended(a.ended)||word()),h("br"),a.seconds?"Took "+Math.round(a.seconds)+" s":null,
+   a.ended&&a.ended!==a.outcome?[h("br"),"Ended: "+ended(a.ended)]:null),
+  a.retracted?h("p",{class:"warn"},"Retracted: it was scored wrong and is not counted."):a.counted?null:h("p",{class:"warn"},"Not counted."),
+  a.text?h("p",{class:"muted"},"G2 wrote: "+a.text.replace(/\s*\(confirm by eye.*\)$/,"")):null,
+  a.notes?h("p",{class:"muted"},"Note: "+a.notes):null,
+  h("div",{class:"muted small"},"Floor and hardware: "+(window.conditionWords(a.conditions)||"not recorded")),
+  set.length?h("details",{},h("summary",{"data-key":"used"},"Settings used ("+set.length+")"),h("table",{},set.map(([k,v])=>h("tr",{},h("td",{},knobName(g,k)),h("td",{},knobVal(g,k,v)))))):h("div",{class:"muted small"},"Settings used: not recorded"),
+  waiting(q),
+  canWrong?h("label",{},"Why (optional)",note):null,
+  a.number?null:h("p",{class:"muted small"},"This attempt has no number, so it cannot be scored again.")),
+  foot:[h("button",{autofocus:true,"data-key":"close",onclick:closeTop},"Close"),
+   canWrong?h("button",{"data-key":"wrong",onclick:()=>rescore("wrong",note.value.trim())},"Scored wrong"):null,
+   canRight?h("button",{"data-key":"right",onclick:()=>rescore("right")},"Scored right after all"):null]}})}
 
- // (the edits waiting for the Pi are on the Waiting to sync tab; the goal rows below carry a "pending" chip)
+// ---- the suggestion
+const answersTo=sug=>waitingFor(p=>(p.op==="confirm"||p.op==="cancel")&&p.goal===sug.goal&&p.knob===sug.knob);
+function suggestionDialog(goalId,knob){openDialog(()=>{
+ const sug=(D.suggestions||[]).find(x=>(!goalId||x.goal===goalId)&&(!knob||x.knob===knob)),g=sug&&goalOf(sug.goal);
+ if(!g)return{title:"Suggestion from G2",body:h("p",{},"No suggestion waiting.")};
+ const q=answersTo(sug),name=low(g,sug.knob),pin=sug.pin;
+ const answer=(op,what)=>queue({op,goal:sug.goal,knob:sug.knob},what).then(ok=>{if(ok)closeTop()});
+ return{title:"Suggestion from G2: "+shortName(g).toLowerCase(),body:h("div",{class:"col"},
+  sug.new===undefined||sug.new===null?h("p",{},sug.text):h("p",{},"After practising, G2 suggests a ",h("b",{},name+" of "+knobVal(g,sug.knob,sug.new)),sug.old===undefined||sug.old===null?".":" instead of "+knobVal(g,sug.knob,sug.old)+"."),
+  sug.because?h("p",{class:"muted"},"Why, in G2's words: “"+cap(sug.because).replace(/\bi\b/g,"I")+"”"):null,
+  pin?h("div",{class:"banner",role:"alert"},h("div",{},h("b",{},"⚠ Your pin overrides this."),
+   " You pinned "+name+atVal(g,sug.knob,pin.value)+", so confirming should change nothing while the pin is there.")):null,
+  waiting(q)),
+  foot:q.length?closer():[h("button",{autofocus:true,"data-key":"later",onclick:closeTop},"Decide later"),
+   h("button",{"data-key":"dismiss",onclick:()=>answer("cancel","dismiss the suggestion for "+name)},"Dismiss suggestion"),
+   h("button",{"data-key":"confirm",onclick:()=>answer("confirm","confirm "+name)},pin?"Confirm anyway":"Confirm")]}})}
 
- // toolbar: new goal, order
- const bar=el("div");bar.style.margin="8px 0";
- bar.append(el("button","btn","Add a goal"));bar.firstChild.onclick=()=>addGoal();
- if((d.priority||[]).length>1){const o=el("span","meta","  Order (highest first): ");d.priority.forEach((gid,i)=>{const g=d.goals.find(x=>x.id===gid);o.append(document.createTextNode((i?" > ":"")+(g?g.title:gid)));
-   if(i>0)o.append(btn("↑",()=>{const a=[...d.priority];[a[i-1],a[i]]=[a[i],a[i-1]];queue({op:"priority",order:a},"goal order")}));if(i<d.priority.length-1)o.append(btn("↓",()=>{const a=[...d.priority];[a[i+1],a[i]]=[a[i],a[i+1]];queue({op:"priority",order:a},"goal order")}))});
-  if(pend(undefined,p=>p.op==="priority").length)o.append(pendChip());bar.append(o)}
- if(d.goals.length>1){const all=v=>()=>{for(const g of d.goals)setGoalOpen(g.id,v);render()};bar.append(btn("Collapse all",all(false)),btn("Expand all",all(true)))}
- list.append(bar);
+// ---- settings, pins and limits
+const rowsFor=(g,k)=>(g.override_rows||[]).filter(o=>o.knob===k);
+const knobWaiting=(g,k)=>waitingFor(p=>p.goal===g.id&&(p.knob===k||has(p.controls,k)));
+const inValues=g=>{const now=Object.assign(Object.create(null),g.settings_now||{});for(const k of g.learned||[])if(k.now!==undefined&&k.now!==null)now[k.setting]=k.now;return now};
+const CONTROL={free:"G2 (free)",ask:"You, G2 suggests (ask)",fixed:"You (fixed)"};
+function scopes(g){const out=new Set(["all"]);for(const c of g.conditions_seen||[]){const o=JSON.parse(c);if(o.attachment&&o.floor)out.add("attachment="+o.attachment+"|floor="+o.floor);if(o.floor)out.add("floor="+o.floor);if(o.attachment)out.add("attachment="+o.attachment)}
+ return [...out].map(v=>({value:v,label:scopeWords(v)}))}
+// the goal as one set of learned settings has it (the one G2 would use now, or another picked in Settings to look at); without sets, the goal as it is
+const pickedSet={};
+const setOf=g=>(g.sets||[]).find(x=>x.key===pickedSet[g.id]&&!x.damaged)||(g.sets||[]).find(x=>x.shown);
+const asSet=(g,x)=>x?{...g,learned:x.learned,own_now:x.own_now,pins_now:x.pins_now,settings_now:x.now}:g;
+const setCount=g=>(g.sets||[]).length;
+const everySet=g=>"on every floor and hardware ("+setCount(g)+" sets), not only the one on screen";
+// a pin that holds under the current floor and hardware is the value G2 uses; a pin for other conditions is only named in its tag
+const pinNow=(g,k)=>has(g.pins_now,k)?g.pins_now[k]:null;
+const pinTag=(g,k,o)=>"Pinned "+knobVal(g,k,o.value)+(!o.scope||o.scope==="all"?"":(o.scope.startsWith("floor=")?" on ":" for ")+scopeWords(o.scope).toLowerCase())+(o.ignored?", outside the allowed range":"");
+function pinTags(g,k){const on=pinNow(g,k),pins=rowsFor(g,k).filter(o=>o.kind==="pin");
+ return[on&&!on.ignored?h("span",{class:"tag"},"Pinned"):null,pins.filter(o=>!on||o.ignored||(o.scope||"all")!==(on.scope||"all")).map(o=>h("span",{class:"tag"},pinTag(g,k,o)))]}
+function withoutPin(g,k){const on=pinNow(g,k);if(!on||!has(g.own_now,k))return null;
+ const own=knobVal(g,k,g.own_now[k]);return own===knobVal(g,k,on.value)?null:h("p",{class:"muted small"},"Without your pin, G2 would use "+own+".")}
+const scopeField=(g,value)=>({key:"scope",label:"Applies to",type:"select",options:scopes(g),value:value||"all"});
+const range=k=>"Allowed: "+k.lo+" to "+k.hi+unit(k);
+// why a number cannot be taken for a setting, in words, or nothing (the server checks the same before it queues)
+function refuse(k,name,v){
+ if(typeof v!=="number"||!Number.isFinite(v))return name+" must be a number.";
+ if(k.lo!==null&&k.lo!==undefined&&v<k.lo-1e-9||k.hi!==null&&k.hi!==undefined&&v>k.hi+1e-9)return name+" must be from "+k.lo+" to "+k.hi+unit(k)+".";
+ if(k.kind==="int"&&!Number.isInteger(v))return name+" must be a whole number.";
+ return""}
+function valueField(k,value){
+ if(k.kind==="choice")return{key:"value",label:"Value",type:"select",options:k.options.map(o=>({value:o,label:String(o).replace(/_/g," ")})),value:value===undefined||value===null?k.options[0]:value};
+ if(k.kind==="bool")return{key:"value",label:"Value",type:"select",options:[{value:"true",label:"on"},{value:"false",label:"off"}],value:String(value)};
+ return{key:"value",label:"Value",type:"number",value,min:k.lo,max:k.hi,step:k.step||"any",hint:range(k)}}
+function pinForm(g,k){const pin=pinNow(g,k.name)||rowsFor(g,k.name).find(o=>o.kind==="pin"),name=low(g,k.name);
+ formDialog("Pin "+name,[valueField(k,pin?pin.value:inValues(g)[k.name]),scopeField(g,pin&&pin.scope)],"Queue pin",v=>{
+   const no=k.kind==="float"||k.kind==="int"?refuse(k,knobName(g,k.name),v.value):"";
+   return no?Promise.resolve(no):queue({op:"pin",goal:g.id,knob:k.name,value:v.value,scope:v.scope},"pin "+name+atVal(g,k.name,v.value))})}
+function limitForm(g,k){const lim=rowsFor(g,k.name).find(o=>o.kind==="limit"),name=low(g,k.name),end=(key,label,value)=>({key,label,type:"number",value,min:k.lo,max:k.hi,step:k.step||"any"});
+ formDialog("Limit "+name,[end("lo","Lowest G2 may use",lim?lim.lo:k.lo),{...end("hi","Highest G2 may use",lim?lim.hi:k.hi),hint:range(k)},scopeField(g,lim&&lim.scope)],"Queue limit",
+  v=>{const no=refuse(k,"The lowest "+name,v.lo)||refuse(k,"The highest "+name,v.hi)||(v.lo>v.hi?"The lowest "+name+" must not be above the highest.":"");
+   return no?Promise.resolve(no):queue({op:"limit",goal:g.id,knob:k.name,lo:v.lo,hi:v.hi,scope:v.scope},"limit "+name)})}
 
- // suggestions
- if((d.suggestions||[]).length){const sf=gfold("G2 suggests a change ("+d.suggestions.length+")",true);
-  const open=d.suggestions.filter(s=>!pend(s.goal,p=>(p.op==="confirm"||p.op==="cancel")&&p.knob===s.knob).length);
-  if(open.length){const ab=btn("Accept all "+open.length+" suggestions",()=>confirmThen("Confirm all "+open.length+" suggested changes? Each one is queued for the Pi and can be taken back from Waiting to sync.",()=>queueMany(open.map(s=>({op:"confirm",goal:s.goal,knob:s.knob})),"confirmations")),"on");ab.style.marginBottom="6px";sf.append(ab)}
-  for(const s of d.suggestions){const r=el("div","row"),mn=el("div","main");mn.append(el("div","",s.text),el("div","meta",s.goal+" · "+s.status));
-   const q=pend(s.goal,p=>(p.op==="confirm"||p.op==="cancel")&&p.knob===s.knob);if(q.length)mn.append(pendChip(q[0].text));else{mn.append(btn("Confirm",()=>queue({op:"confirm",goal:s.goal,knob:s.knob},"confirm "+s.knob),"on"),btn("Cancel it",()=>queue({op:"cancel",goal:s.goal,knob:s.knob},"cancel the suggestion for "+s.knob)))}
-   r.append(mn);sf.append(r)}list.append(sf)}
+function settingRow(g,k){
+ const L=(g.learned||[]).find(x=>x.setting===k.name),rows=rowsFor(g,k.name),pin=rows.find(o=>o.kind==="pin"),lim=rows.find(o=>o.kind==="limit"),q=knobWaiting(g,k.name);
+ const id=g.id+"/"+k.name,open=openSettings.has(id),on=pinNow(g,k.name),now=on?on.value:inValues(g)[k.name],name=knobName(g,k.name),mid=low(g,k.name);
+ const pc=q.find(p=>has(p.controls,k.name));
+ // a setting G2 no longer has: the robot refuses to pin, limit, undo, forget or hand over a setting that is not in the goal's definition, so none of that is offered
+ const who=k.gone?null:h("select",{"data-key":"who-"+k.name,"aria-label":"Who changes "+mid},Object.entries(CONTROL).map(([v,t])=>h("option",{value:v},on&&!on.ignored?"Without the pin: "+t:t)));
+ if(who){who.value=pc?pc.controls[k.name]:k.control;
+  who.addEventListener("change",()=>queue({op:"set",goal:g.id,controls:{[k.name]:who.value}},mid+" is changed by "+CONTROL[who.value]))}
+ const head=h("div",{class:"setting"},h("button",{class:"grow","data-key":"set-"+k.name,"aria-expanded":String(open),onclick:()=>{if(open)openSettings.delete(id);else openSettings.add(id);paintDialogs()}},
+   h("span",{},(open?"▾ ":"▸ ")+(L&&L.focus?"★ ":"")+name),h("span",{class:"muted"},knobVal(g,k.name,now)),
+   pinTags(g,k.name),lim?h("span",{class:"tag"},"Limit "+lim.lo+" to "+knobVal(g,k.name,lim.hi)):null),who);
+ if(!open)return h("div",{},head,waiting(q));
+ const tries=L?L.tried:[];
+ return h("div",{class:"opened"},head,waiting(q),
+  withoutPin(g,k.name),
+  tries.length?tries.map(t=>h("div",{class:"hbar tried"},h("span",{},knobVal(g,k.name,t.value)),h("span",{class:"t","aria-hidden":"true"},h("span",{class:"f",style:"width:"+(t.tries?100*t.good/t.tries:0)+"%"})),h("span",{class:"small"},t.good+" of "+t.tries+" good"))):k.gone?null:h("p",{class:"muted small"},stateLost()?"What he tried could not be read.":"Not tried yet."),
+  k.gone?h("p",{class:"muted small"},"G2 no longer has this setting, so it cannot be pinned, limited, undone or forgotten. “Forget what it learned” in Goal setup still clears it."):[
+  h("div",{class:"b-row"},h("button",{"data-key":"pin-"+k.name,onclick:()=>pinForm(g,k)},pin?"Change pin":"Pin"),
+   k.kind==="float"||k.kind==="int"?h("button",{"data-key":"lim-"+k.name,onclick:()=>limitForm(g,k)},lim?"Change limit":"Limit"):null),
+  tries.length?h("div",{class:"b-row apart"},h("button",{"data-key":"undo-"+k.name,onclick:()=>confirmDialog("Undo what he chose",setCount(g)>1?"Ban the value G2 settled on for “"+mid+"” in every set? This covers every floor and hardware ("+setCount(g)+" sets), not only the one on screen. In each set he goes back to the next best, and a banned value is not used on any of them.":"Ban the value G2 settled on for “"+mid+"” and go back to the next best?","Undo it",()=>queue({op:"undo",goal:g.id,knob:k.name},"undo the learned value of "+mid))},"Undo what he chose"),
+   h("button",{class:"danger","data-key":"forget-"+k.name,onclick:()=>confirmDialog("Forget "+mid,setCount(g)>1?"Forget everything G2 learned about “"+mid+"” "+everySet(g)+"? It goes back to your value.":"Forget everything G2 learned about “"+mid+"” ("+plural(tries.length,"value")+" tried)? It goes back to your value.","Forget",()=>queue({op:"forget",goal:g.id,knob:k.name},"forget what was learned for "+mid))},"Forget")):null])}
+// which set the settings are from, and the way to look at the others
+function setPicker(goal,x){
+ if(!x)return goal.set_note?h("p",{class:"bad",role:"alert"},goal.set_note):null;
+ const sel=setCount(goal)>1?h("select",{"data-key":"learnset","aria-label":"Show what was learned on"},goal.sets.map(o=>h("option",{value:o.key,disabled:o.damaged||null},cap(o.words)+(o.damaged?" (could not be read)":o.shown&&!goal.set_note?" (latest session)":"")))):null;
+ if(sel){sel.value=x.key;sel.addEventListener("change",()=>{pickedSet[goal.id]=sel.value;paintDialogs()})}
+ return h("div",{class:"col"},h("div",{class:"b-row between"},h("b",{},"Learned on "+x.words),sel),
+  x.shown?goal.set_note?h("p",{class:"warn"},goal.set_note):null:h("p",{class:"muted small"},"You are looking at another set. A pin or limit applies where it says, and undo and forget cover every set."))}
+function settingsDialog(goalId){delete pickedSet[goalId];openDialog(()=>{
+ const goal=goalOf(goalId);if(!goal)return null;
+ const x=setOf(goal),g=asSet(goal,x);
+ const focus=k=>(g.learned||[]).some(x=>x.setting===k.name&&x.focus),first=k=>focus(k)||rowsFor(g,k.name).length>0||knobWaiting(g,k.name).length>0;
+ const all=knobsOf(g).slice();
+ if(all.length)for(const x of g.learned||[])if(x.focus&&!all.some(k=>k.name===x.setting))all.push({name:x.setting,gone:true});
+ const top=all.filter(first).sort((a,b)=>focus(b)-focus(a)||knobName(g,a.name).localeCompare(knobName(g,b.name))),rest=all.filter(k=>!first(k)).sort((a,b)=>knobName(g,a.name).localeCompare(knobName(g,b.name)));
+ const more=openSettings.has(g.id+"/*other"),det=h("details",{open:more},h("summary",{"data-key":"other"},"Other settings ("+rest.length+")"),rest.map(k=>settingRow(g,k)));
+ det.addEventListener("toggle",()=>{if(det.open)openSettings.add(g.id+"/*other");else openSettings.delete(g.id+"/*other")});
+ return{title:"Settings, "+shortName(g),body:h("div",{class:"col"},unreadNotes(),setPicker(goal,x),h("h4",{},"Working on and pinned"),top.length?top.map(k=>settingRow(g,k)):h("p",{class:"muted"},"None."),rest.length?det:null)}},{wide:true})}
 
- // lesson review (user, 2026-11-06): every saved lesson is re-judged on the attempts the journal holds now (tools/g2_goals_view.py lesson_review): delete / keep / not enough evidence yet
- {const rv=d.lesson_review||[];
-  const queued=c=>pend(undefined,p=>p.op==="lesson_delete"&&Number(p.id)===Number(c.id)).length;
-  const del=rv.filter(r=>r.verdict==="delete"&&!queued(r)),keep=rv.filter(r=>r.verdict==="keep"),unsure=rv.filter(r=>r.verdict==="unsure");
-  if(rv.length){const lf=gfold("Lesson review ("+rv.length+" lessons: "+del.length+" to delete, "+keep.length+" supported, "+unsure.length+" unsure)",del.length>0);
-   lf.append(el("div","meta","Each lesson was written after only a few attempts. Here it is re-judged on every attempt on record now, for the same setting, floor and hardware: its record with a 95% range, and how likely it still beats the best alternative that was tried. Delete = nothing backs it any more, a newer lesson says it again, or the alternatives now clearly do better. Deleted lessons move to the review Trash on the Pi."));
-   if(del.length){const ab=btn("Delete the "+del.length+" lessons the data does not support",()=>confirmThen("Queue the deletion of "+del.length+" lessons? They move to the Trash on the Pi at the next sync.",()=>queueMany(del.map(c=>({op:"lesson_delete",id:c.id})),"lesson deletions")),"danger");ab.style.margin="6px 0";lf.append(ab)}
-   const show=(title,rows,open)=>{if(!rows.length)return;const sf=gfold(title+" ("+rows.length+")",open);for(const c of rows)sf.append(el("div","meta","#"+c.id+" \u00b7 "+c.goal+": "+c.text.slice(0,110)+" \u2014 "+c.why));lf.append(sf)};
-   show("Delete: not supported by the data",del,true);show("Keep: supported by the data",keep,false);show("Unsure: more attempts needed",unsure,false);
-   list.append(lf)}}
+const OVERRIDE={pin:["unpin","the pin on","Remove"],limit:["unlimit","the limit on","Remove"],banned:["unban","","Allow again"]};
+function pinsDialog(goalId){openDialog(()=>{
+ const g=goalOf(goalId);if(!g)return null;
+ const rows=(g.override_rows||[]).map(o=>{
+  const [op,what,label]=OVERRIDE[o.kind],name=knobName(g,o.knob),mid=low(g,o.knob),gone=knobsOf(g).length&&!knobsOf(g).some(k=>k.name===o.knob),q=waitingFor(p=>p.goal===g.id&&p.knob===o.knob&&(p.scope||"all")===(o.scope||"all")&&["pin","unpin","limit","unlimit","unban"].includes(p.op)&&(o.kind==="pin"?/pin$/.test(p.op):o.kind==="limit"?/limit$/.test(p.op):p.op==="unban"&&String(p.value)===String(o.value)));
+  const says=o.kind==="pin"?"Pinned"+atVal(g,o.knob,o.value)+(o.ignored?" (outside the allowed range, so G2 ignores it)":""):o.kind==="limit"?"Kept between "+o.lo+" and "+knobVal(g,o.knob,o.hi):"Will not use "+knobVal(g,o.knob,o.value);
+  const run=()=>queue({op,goal:g.id,knob:o.knob,value:o.kind==="banned"?o.value:undefined,scope:o.scope},label.toLowerCase()+" "+mid);
+  return h("tr",{},h("td",{},name),h("td",{},says,waiting(q)),h("td",{},scopeWords(o.scope)),h("td",{},gone?h("span",{class:"muted small"},"G2 no longer has this setting."):q.length?null:h("button",{"data-key":"rm-"+o.kind+"-"+o.knob+"-"+o.scope+"-"+(o.value??""),"aria-label":label+": "+mid,
+    onclick:()=>o.kind==="banned"?run():confirmDialog("Remove "+what+" "+mid,"Remove "+what+" "+mid+" ("+says.toLowerCase()+", "+scopeWords(o.scope).toLowerCase()+")?","Remove",run)},label)))});
+ const fresh=waitingFor(p=>p.goal===g.id&&(p.op==="pin"||p.op==="limit")&&!(g.override_rows||[]).some(o=>o.knob===p.knob&&o.kind===p.op&&(o.scope||"all")===(p.scope||"all")));
+ return{title:"Your pins and limits, "+shortName(g),body:h("div",{class:"col"},unreadNotes(),rows.length?h("table",{},h("tr",{},["Setting","What you chose","Applies to",""].map(t=>h("th",{},t))),rows):pinsLost()?null:h("p",{class:"muted"},"No pins or limits."),waiting(fresh))}},{wide:true})}
 
- d.goals.forEach((g,i)=>goalCard(list,g,f,i));
+// ---- lessons
+const lessonWaiting=id=>waitingFor(p=>(p.op==="lesson_edit"||p.op==="lesson_delete")&&p.lesson===id);
+const lostLessons=()=>waitingFor(p=>p.unusable);
+const titled=(g,text)=>text.startsWith(g.title+":")?text:g.title+": "+text;
+const deleteLesson=id=>confirmDialog("Delete lesson #"+id,"Delete lesson #"+id+"? It moves to the review Trash on G2, so it can be put back.","Delete",()=>queue({op:"lesson_delete",lesson:id},"delete lesson #"+id));
+function lessonsDialog(goalId){const box={q:""};openDialog(()=>{
+ const g=goalOf(goalId);if(!g)return null;
+ const added=waitingFor(p=>p.op==="lesson_add"&&String(p.text_new).startsWith(g.title+":"));
+ const list=h("div",{class:"col"});
+ const paint=()=>{const q=box.q.trim().toLowerCase(),rows=g.lessons.filter(l=>!q||l.text.toLowerCase().includes(q));
+  list.replaceChildren();add(list,[rows.length?rows.map(l=>{const w=lessonWaiting(l.id);return h("div",{class:"lesson"},
+    h("div",{class:"grow"},h("div",{},l.text),h("div",{class:"muted small"},"#"+l.id+" · "+l.time),l.flag?h("div",{class:"bad small"},"Flagged: "+l.flag):null,waiting(w)),
+    w.length?null:h("div",{class:"b-row"},h("button",{"data-key":"le-"+l.id,"aria-label":"Edit lesson #"+l.id,onclick:()=>formDialog("Edit lesson #"+l.id,[{key:"text",label:"What G2 should remember",type:"textarea",value:l.text}],"Queue edit",
+       v=>v.text.trim()?queue({op:"lesson_edit",lesson:l.id,text:titled(g,v.text.trim())},"rewrite lesson #"+l.id):Promise.resolve("Write the lesson first."))},"Edit"),
+      h("button",{class:"danger","data-key":"ld-"+l.id,"aria-label":"Delete lesson #"+l.id,onclick:()=>deleteLesson(l.id)},"Delete")))}):h("p",{class:"muted"},g.lessons.length?"No lesson matches.":"No lessons saved yet.")])};
+ const filter=h("input",{type:"search","data-key":"lfilter",placeholder:"Filter lessons","aria-label":"Filter lessons"});filter.value=box.q;filter.addEventListener("input",()=>{box.q=filter.value;paint()});
+ paint();
+ return{title:"What G2 learned, "+shortName(g),body:h("div",{class:"col"},
+  h("div",{class:"b-row"},h("button",{"data-key":"ladd",onclick:()=>formDialog("Add a lesson",[{key:"text",label:"What G2 should remember",type:"textarea",hint:"Write it the way the saved ones read. A note naming a date or time is refused."}],"Queue lesson",
+    v=>v.text.trim()?queue({op:"lesson_add",text:titled(g,v.text.trim())},"a new lesson"):Promise.resolve("Write the lesson first."))},"Add a lesson")),
+  g.lessons.length>5?filter:null,waiting(added),waiting(lostLessons()),list)}},{wide:true})}
 
- const t=d.turns||{};const tf=gfold("Turns in the last "+t.days+" days ("+(t.count||0)+")",false);for(const c of (t.causes||[]))tf.append(el("div","meta",c.n+" × "+c.cause));for(const r of (t.recent||[]))tf.append(el("div","meta",r.time+" · "+r.kind+" "+(r.direction||"")+" "+(r.degrees||"")+"° · "+r.why+(r.ball?" · ball "+Math.round(r.ball)+" in at "+Math.round(r.ball_deg)+"°":"")+(r.wall_in?" · wall reading "+r.wall_in+" in":"")));list.append(tf);
- if((d.other_lessons||[]).length){const of=gfold("Other lessons ("+d.other_lessons.length+")",false);for(const l of d.other_lessons)of.append(el("div","meta","#"+l.id+" · "+l.time+": "+l.text));list.append(of)}
- if((d.edit_history||[]).length){const hf=gfold("Edits sent to G2 ("+d.edit_history.length+")",false);for(const h of d.edit_history)hf.append(el("div","meta",h.time+" · "+(h.ok?"done":"FAILED")+" · "+h.text+(h.ok?"":" — "+h.answer)));list.append(hf)}
-}
+function reviewRows(g){const ids=g?new Set(g.lessons.map(l=>l.id)):null,kept=window.lessonKeeps.all();
+ const rows=(D.lesson_review||[]).filter(r=>!ids||ids.has(r.id));
+ const queued=r=>lessonWaiting(r.id).some(p=>p.op==="lesson_delete");
+ return{rows,del:rows.filter(r=>r.verdict==="delete"&&!kept.has(r.id)),open:rows.filter(r=>r.verdict==="delete"&&!kept.has(r.id)&&!queued(r)),keep:rows.filter(r=>r.verdict==="keep"),unsure:rows.filter(r=>r.verdict==="unsure")}}
+function reviewDialog(goalId){const folds={};openDialog(()=>{
+ const g=goalId?goalOf(goalId):null;if(goalId&&!g)return null;
+ const r=reviewRows(g);
+ const item=(x,keep)=>{const w=lessonWaiting(x.id);return h("div",{class:"lesson"},h("div",{class:"grow"},h("div",{},x.text),h("div",{class:"muted small"},"#"+x.id+" · "+x.goal+" · "+x.why),waiting(w)),
+   w.length?null:h("div",{class:"b-row"},keep?h("button",{"data-key":"keep-"+x.id,"aria-label":"Keep lesson #"+x.id,onclick:()=>{window.lessonKeeps.add(x.id);changedSince=true;redraw()}},"Keep"):null,
+    h("button",{class:"danger","data-key":"rd-"+x.id,"aria-label":"Delete lesson #"+x.id,onclick:()=>deleteLesson(x.id)},"Delete")))};
+ const fold=(name,title,rows)=>{const d=h("details",{open:!!folds[name]},h("summary",{"data-key":"fold-"+name},title+" ("+rows.length+")"),rows.map(x=>item(x,false)));d.addEventListener("toggle",()=>{folds[name]=d.open});return d};
+ const all=()=>confirmDialog("Delete "+plural(r.open.length,"lesson"),"Delete the "+plural(r.open.length,"lesson")+" the data does not support? They move to the review Trash on G2 at the next sync.","Delete "+r.open.length,async()=>{
+   for(const x of r.open)if(!await queue({op:"lesson_delete",lesson:x.id},"delete lesson #"+x.id))break});
+ return{title:"Lesson review"+(g?", "+shortName(g):""),body:h("div",{class:"col"},
+  h("p",{class:"muted small"},"Each lesson was written after only a few attempts. Here it is judged again on every attempt on record now, for the same setting, floor and hardware."),
+  h("h4",{},"To delete ("+r.open.length+")"),r.del.length?r.del.map(x=>item(x,true)):h("p",{class:"muted"},"Nothing to delete."),
+  r.open.length>1?h("div",{class:"b-row"},h("button",{class:"danger","data-key":"delall",onclick:all},"Delete all "+r.open.length+" unsupported")):null,
+  waiting(lostLessons()),fold("keep","Supported",r.keep),fold("unsure","Unsure",r.unsure))}},{wide:true})}
 
-function goalOpen(id,i){try{if(localStorage.getItem("g2GoalOpenV")!=="2"){localStorage.removeItem("g2GoalOpen");localStorage.setItem("g2GoalOpenV","2")}      // the choices saved under the old rule (only the first goal open) are dropped once
- const m=JSON.parse(localStorage.getItem("g2GoalOpen")||"{}");if(id in m)return !!m[id]}catch(e){}return true}       // every goal's card (its summary: the numbers, the charts) starts open; the sections inside it start collapsed
-function setGoalOpen(id,v){try{const m=JSON.parse(localStorage.getItem("g2GoalOpen")||"{}");m[id]=!!v;localStorage.setItem("g2GoalOpen",JSON.stringify(m))}catch(e){}}
-function goalCard(parent,g,f,idx){
- const list=el("div"),df=g.definition||{},rate=g.counted?Math.round(100*g.successes/g.counted):null;
- const open0=goalOpen(g.id,idx),hd=el("div","divider");hd.style.cursor="pointer";hd.setAttribute("role","button");hd.tabIndex=0;
- const lastS=(g.sessions||[])[0],gist=(rate===null?"no counted attempts yet":rate+"% of "+g.counted)+(lastS?" \u00b7 last session "+lastS.successes+" of "+lastS.attempts:"");
- const pc=pendingOps().filter(p=>p.goal===g.id).length;
- const paint=()=>{const o=list.style.display!=="none";hd.textContent=(o?"\u25BE ":"\u25B8 ")+g.title+(g.kind==="standing"?" \u00b7 always on":"");if(!o){const sp=el("span","","  \u2014  "+gist+(pc?" \u00b7 "+pc+" edit"+(pc>1?"s":"")+" waiting":""));sp.style.cssText="text-transform:none;letter-spacing:0;font-weight:400;color:var(--muted)";hd.append(sp)}hd.setAttribute("aria-expanded",o)};
- list.style.display=open0?"":"none";
- const flip=()=>{list.style.display=list.style.display==="none"?"":"none";setGoalOpen(g.id,list.style.display!=="none");paint()};
- hd.onclick=flip;hd.onkeydown=ev=>{if(ev.key==="Enter"||ev.key===" "){ev.preventDefault();flip()}};
- paint();parent.append(hd,list);
- // summary strip
- const strip=el("div");strip.style.margin="8px 0 2px";
- const tile=(big,small,tip)=>{const t=el("div","gtile");t.append(el("b","",big),el("span","",small));if(tip)t.title=tip;strip.append(t)};
- tile(rate===null?"—":rate+"%","success ("+g.successes+" of "+g.counted+" counted)");
- const S=window.goalSeries?goalSeries(g.attempts):null;       // success since the start, the last attempts and the trend (tools/g2_goals_series.js)
- if(S&&S.n){tile(Math.round(100*S.roll)+"%","last "+Math.min(S.win,S.n)+" attempts","the success rate over the most recent "+Math.min(S.win,S.n)+" counted attempts");
-  const tr=S.trend,d=tr?Math.round(100*tr.delta):0;tile(goalTrendText(S),tr?"trend: last "+tr.w+" vs the "+tr.w+" before":"trend",tr?"The last "+tr.w+" counted attempts: "+Math.round(100*tr.last)+"% good. The "+tr.w+" before them: "+Math.round(100*tr.prev)+"% good.":"A trend needs at least 6 counted attempts");
-  if(tr)strip.lastChild.firstChild.style.color=d>0?"var(--ok)":d<0?"var(--x)":"var(--muted)"}
- const last=(g.sessions||[])[0];tile(last?last.successes+" of "+last.attempts:"—","last session"+(last?" · "+last.time:""),last?"ended: "+last.why:"");
- const focus=(g.learned||[]).find(k=>k.focus);tile(focus?focus.setting:"—","working on"+(focus?" (now "+focus.now+")":""));
- if(g.kind!=="standing"){tile((df.min_pack_pct??"?")+"%","pack needed to start");tile((df.attempts??"?")+" · "+(df.minutes??"?")+" min","attempts · time per session")}
- list.append(strip);
- if(S&&S.n>=2){const [sv,cp]=goalChart(S),wrap=el("div");wrap.append(el("div","meta","Success since the start"),sv,cp);list.append(wrap)}
- else if(S){list.append(el("div","meta","The success chart needs at least 2 counted attempts."))}
- if(g.trend&&g.trend.length){const W=30,H=40,svg=document.createElementNS("http://www.w3.org/2000/svg","svg");svg.setAttribute("width",g.trend.length*W);svg.setAttribute("height",H+14);svg.style.cssText="display:block;margin:4px 0 6px";
-  g.trend.forEach((t,i)=>{const h=t.rate===null?2:Math.max(2,Math.round(t.rate*H));const r=document.createElementNS(svg.namespaceURI,"rect");r.setAttribute("x",i*W+4);r.setAttribute("y",H-h);r.setAttribute("width",W-8);r.setAttribute("height",h);r.setAttribute("rx",2);r.style.fill=t.rate===null?"var(--muted)":(t.rate>=.5?"var(--ok)":"var(--x)");
-   const tt=document.createElementNS(svg.namespaceURI,"title");tt.textContent=t.session+": "+t.successes+" of "+t.attempts+" good";r.append(tt);svg.append(r);
-   const tx=document.createElementNS(svg.namespaceURI,"text");tx.setAttribute("x",i*W+W/2);tx.setAttribute("y",H+11);tx.setAttribute("text-anchor","middle");tx.setAttribute("font-size","9");tx.style.fill="var(--muted)";tx.textContent=t.successes+"/"+t.attempts;svg.append(tx)});
-  const cap=el("div","meta","Success per session, oldest to newest (hover for the date)");list.append(svg,cap)}
- const acts=el("div");acts.style.margin="6px 0";
- acts.append(btn("Edit goal",()=>editGoal(g)),btn("Forget what it learned",()=>confirmThen("Forget everything “"+g.title+"” learned? The journal of attempts is kept; its learned values start again.",()=>queue({op:"reset",goal:g.id},"forget what "+g.title+" learned")),"danger"));
- const pr=pend(g.id,p=>p.op==="set"||p.op==="reset");if(pr.length)acts.append(pendChip(pr.map(p=>p.text).join("; ")));list.append(acts);
+// ---- goal setup
+const setWaiting=g=>Object.assign({},...waitingFor(p=>p.op==="set"&&p.goal===g.id).map(p=>Object.fromEntries(["title","attempts","minutes","min_pack_pct","target_successes","rest_between_s","start_words"].filter(k=>p[k]!==undefined&&p[k]!==null).map(k=>[k,p[k]]))));
+const NUMBERS={attempts:["Attempts per session",1,100,true],minutes:["The time limit",.5,240,false],min_pack_pct:["The pack needed",0,100,true],
+ target_successes:["End early after",0,100,true],rest_between_s:["The rest between attempts",0,600,false]};
+function editGoal(g){const df={...g.definition,title:g.definition.title||g.title,...setWaiting(g)},words=(df.start_words||[]).join("\n");
+ const num=(key,label,min,max,step,value)=>({key,label,type:"number",value:value===undefined?df[key]:value,min,max,step});
+ formDialog("Edit "+shortName(g),[{key:"title",label:"Name",value:df.title},num("attempts","Attempts per session",1,100,1),num("minutes","Time limit per session (minutes)",.5,240,"any"),num("min_pack_pct","Pack needed to start an attempt (%)",0,100,1),
+  num("target_successes","End early after this many successes (0 = use every attempt)",0,100,1,df.target_successes||0),num("rest_between_s","Rest between attempts (seconds)",0,600,"any"),
+  {key:"start_words",label:"Start phrases (one per line, said after “G2,”)",type:"textarea",value:words}],"Queue changes",v=>{
+   const op={op:"set",goal:g.id};
+   for(const k of ["title","attempts","minutes","min_pack_pct","target_successes","rest_between_s"]){
+    const was=k==="target_successes"?df[k]||0:df[k];
+    if(String(v[k]===null?"":v[k])===String(was===undefined||was===null?"":was))continue;           // an unchanged value is not checked: a standing goal has 0 attempts
+    if(has(NUMBERS,k)){const [label,min,max,whole]=NUMBERS[k],kind=whole?"int":"float",no=refuse({lo:min,hi:max,kind},label,v[k]);if(no)return Promise.resolve(no)}
+    if(v[k]!=="")op[k]=v[k]}
+   if(v.start_words.trim()!==words.trim())op.start_words=v.start_words.split("\n").map(x=>x.trim()).filter(Boolean);
+   return Object.keys(op).length===2?Promise.resolve("Nothing changed."):queue(op,"change "+shortName(g))})}
+function setupDialog(goalId){openDialog(()=>{
+ const g=goalOf(goalId);if(!g)return null;
+ const df=g.definition||{},show=(v,unit)=>v===undefined||v===null?"—":v+(unit||"");
+ const rows=[["Attempts per session",show(df.attempts)],["Time limit",show(df.minutes," min")],["Starts only above",show(df.min_pack_pct,"% pack")],["Ends early after",df.target_successes?df.target_successes+" successes":"never (uses every attempt)"],
+  ["Rest between attempts",show(df.rest_between_s," s")],["Start phrases",(df.start_words||[]).map(w=>"G2, "+w).join(" · ")||"(none)"]];
+ const queued=waitingFor(p=>p.op==="priority").slice(-1)[0],order=(queued&&queued.order)||D.priority||[],resets=waitingFor(p=>p.op==="reset"&&p.goal===g.id);
+ const move=(i,by)=>{const a=[...order];[a[i+by],a[i]]=[a[i],a[i+by]];queue({op:"priority",order:a},"goal order")};
+ return{title:"Goal setup, "+shortName(g),body:h("div",{class:"col"},
+  g.kind==="standing"?h("p",{class:"muted small"},"A standing goal has no start or end: every encounter in any activity counts as an attempt."):null,
+  g.definition&&g.definition.id?[h("table",{},rows.map(([a,b])=>h("tr",{},h("td",{},a),h("td",{},b)))),h("div",{class:"b-row"},h("button",{"data-key":"edit",onclick:()=>editGoal(g)},"Edit goal")),
+   waiting(waitingFor(p=>p.op==="set"&&p.goal===g.id))]:h("p",{class:"muted"},"This goal's definition could not be read."),
+  order.length>1?[h("h4",{},"Goal order (highest first)"),h("ol",{},order.map((id,i)=>h("li",{},h("span",{class:"grow"},nameOf(id)),
+    h("button",{"data-key":"up-"+id,"aria-label":"Move "+nameOf(id)+" up",disabled:i===0,onclick:()=>move(i,-1)},"↑"),h("button",{"data-key":"down-"+id,"aria-label":"Move "+nameOf(id)+" down",disabled:i===order.length-1,onclick:()=>move(i,1)},"↓")))),
+   waiting(waitingFor(p=>p.op==="priority"))]:null,
+  h("div",{class:"apart col"},h("p",{class:"muted small"},"The journal of attempts is kept; what it learned starts again."),
+   resets.length?waiting(resets):h("div",{},h("button",{class:"danger","data-key":"reset",onclick:()=>confirmDialog("Forget what it learned","Forget everything “"+g.title+"” learned ("+(setCount(g)>1?"every floor and hardware, "+setCount(g)+" sets":plural((g.learned||[]).length,"setting")+" tried")+")? The attempt journal is kept; its learned values start again.","Forget",()=>queue({op:"reset",goal:g.id},"forget what "+g.title+" learned"))},"Forget what it learned"))))}})}
 
- // definition
- const dfd=gfold("How this goal is set up",false);const rows=[["Attempts per session",df.attempts],["Time limit",(df.minutes??"?")+" min"],["Starts only above",(df.min_pack_pct??"?")+"% pack"],["Ends early after",df.target_successes?df.target_successes+" successes":"never (uses every attempt)"],["Rest between attempts",(df.rest_between_s??"?")+" s"],["Start phrases",(df.start_words||[]).map(w=>"G2, "+w).join(" · ")||"(none)"]];
- if(g.kind==="standing")dfd.append(el("div","meta","A standing goal has no start or end: every encounter in any activity counts as an attempt."));
- const dt=el("table","gtbl");for(const [a,b] of rows){const tr=el("tr");tr.append(el("td","",a),el("td","",String(b)));dt.append(tr)}dfd.append(dt);list.append(dfd);
+// ---- the list of goals
+// "2026-12-25 12:04 AM EST" -> "Copied from G2 Dec 25, 12:04 AM"
+function copiedAt(t){const m=/^(\d{4}-\d\d-\d\d) (\d{1,2}:\d\d [AP]M)/.exec(t||"");return m?"Copied from G2 "+window.dom.day(m[1])+", "+m[2]:t?"Copied from G2 "+t:"Goal data never copied from G2"}
+function staleNote(){const age=D.pulled_age_h;
+ return[unreadNotes(),!newSetup()&&(age===null||age>24)?h("div",{class:"banner"},age===null?"This copy has no date, so it may be old.":"This copy is "+Math.round(age)+" hours old; what you see may not match G2. It is refreshed when G2 is reachable."):null,
+  D.memory&&D.memory.oom_kills?h("div",{class:"banner",role:"alert"},"⚠ G2 ran out of memory ("+plural(D.memory.oom_kills,"time")+")."):null]}
+const fold=(key,title,rows)=>{const d=h("details",{class:"panel",open:!!filters[key]},h("summary",{"data-key":key},title),rows);d.addEventListener("toggle",()=>{filters[key]=d.open});return d};
+function listView(){
+ const r=reviewRows(null),notes=(D.curation||"").split("\n").filter(x=>x.startsWith("- ")),all=pending(),other=D.other_lessons||[],hist=D.edit_history||[];
+ return h("div",{class:"col"},h("div",{},h("h1",{},"Goals"),h("div",{class:"muted small"},newSetup()?"No goal data copied from G2 yet.":copiedAt(D.pulled))),staleNote(),
+  goals().length?h("div",{class:"dials goal-list"},goals().map(g=>window.bridge.dial({...g.numbers,title:shortName(g)},"g-"+g.id,()=>go("goals",{goal:g.id})))):newSetup()?null:h("p",{class:"muted"},"No goals."),
+  r.rows.length?h("div",{class:"b-row"},h("button",{"data-key":"review",onclick:()=>reviewDialog()},r.open.length?"Lesson review · "+r.open.length+" to delete":"Lesson review")):null,
+  all.length?fold("queued","Waiting to send ("+all.length+")",waiting(all,true)):null,
+  notes.length?fold("notes","Curation notes ("+notes.length+")",notes.map(x=>h("div",{class:"small muted"},x.slice(2)))):null,
+  other.length?fold("other","Other lessons ("+other.length+")",other.map(l=>h("div",{class:"small muted lesson"},"#"+l.id+" · "+l.time+": "+l.text))):null,
+  hist.length?fold("sent","Edits sent to G2 ("+hist.length+")",hist.map(x=>h("div",{class:"small muted"},x.time+" · "+(x.ok?"done":"FAILED")+" · "+x.text+(x.ok?"":" — "+x.answer)))):null)}
 
- settingsTable(list,g);
- overridesList(list,g);
- lessonsList(list,g,f);
- attemptsTable(list,g,f);
- const sess=gfold("Sessions ("+g.sessions.length+")",false);for(const s of g.sessions){sess.append(el("div","meta",s.time+" · "+s.successes+" of "+s.attempts+" good · "+(s.minutes||0).toFixed(1)+" min · ended: "+s.why))}list.append(sess);
-}
+// ---- one goal
+const squares=(list,mini)=>h("div",{class:"squares",role:"img","aria-label":list.filter(a=>a.success).length+" of "+list.length+" good, oldest first"},list.map(a=>h("span",{class:"sq"+(a.success?" ok":"")+(mini?" mini":""),"aria-hidden":"true"},a.success?"✓":"✕")));
+function changeOf(n){const t=n.trend;return !t?null:{cls:t.points>0?"good":t.points<0?"bad":"muted",text:t.points===0?"= No change":(t.points>0?"▲ Up ":"▼ Down ")+Math.abs(t.points)+" points"}}
+function leadPanel(g,a){
+ const n=g.numbers,c=changeOf(n),box=h("section",{class:"panel"});
+ if(!c)add(box,[h("h2",{},"No trend yet"),h("p",{class:"big"},n.counted?n.good+" of "+n.counted+" good":"No counted attempts yet"),
+  n.counted?h("p",{},"Too few attempts for a trend: "+n.counted+" counted, and two sets of 50 are needed."):null,
+  n.counted?[squares(a,n.counted>20),h("p",{class:"muted small"},"Every counted attempt, oldest first.")]:null]);
+ else add(box,[h("h2",{},"Last 50 attempts against the 50 before"),h("div",{class:"big change "+c.cls},c.text),
+  h("div",{},[["Previous 50",n.prev50[0],"var(--muted)"],["Last 50",n.last50[0],"var(--accent)"]].map(([t,v,col])=>h("div",{class:"hbar against"},h("span",{},t),h("span",{class:"t","aria-hidden":"true"},h("span",{class:"f",style:"width:"+2*v+"%;background:"+col})),h("b",{},v+" of 50"))))]);
+ if(n.counted){const k=n.prev10[1];
+  add(box,[h("div",{class:"b-row last10"},h("b",{},"Last 10: "+n.last10[0]+" of "+n.last10[1]),squares(a.slice(-10))),
+   h("p",{class:"muted small"},(k>=10&&n.counted>=20?"10 before: "+n.prev10[0]+" of "+k+" · ":k?"The "+k+" before: "+n.prev10[0]+" of "+k+" · ":"")+"all time: "+n.good+" of "+n.counted+" ("+pct(n.good,n.counted)+"%)")])}
+ return box}
+function chartPanel(g){
+ if(g.numbers.counted<100)return null;
+ const series=window.goalSeries(g.attempts),newest=counted(g).slice(-1)[0];
+ // the chart is drawn again when its box changes width; only the drawing is replaced
+ const chart=h("div",{}),marks=h("p",{class:"muted small"},"Dashed lines show changes: "+series.changes.map(x=>x.day+" "+x.words).join(" · ")+".");
+ let wide=0;
+ const draw=to=>{const W=Math.round(Math.max(300,Math.min(520,to||520)));if(W===wide)return;wide=W;const svg=window.goalChart(series,W);chart.replaceChildren(svg);marks.hidden=!svg.unlabeled};
+ draw();if(window.ResizeObserver)new ResizeObserver(()=>draw(chart.clientWidth)).observe(chart);
+ return h("section",{class:"panel"},h("h2",{},"All "+series.n+" counted attempts"),
+  h("p",{class:"muted small"},"Oldest to newest, spaced by attempt, not by day. Line: good out of the previous 50 (dashed while there are fewer). Ticks: each attempt, high is good."),
+  chart,
+  h("p",{class:"muted small"},"Now: "+(window.conditionWords(newest.conditions)||"conditions not recorded")+"."),
+  marks)}
+function failPanel(g){
+ const n=g.numbers,box=h("section",{class:"panel"});if(!n.counted)return add(box,[h("h2",{},"Why attempts failed"),h("p",{class:"muted"},"Nothing counted yet.")]);
+ const key="all-"+g.id,all=!!filters[key]||n.counted<=50,rows=all?n.fails_all:n.fails50,max=Math.max(1,...rows.map(r=>r[1]));
+ return add(box,[h("div",{class:"b-row between"},h("h2",{},"Why attempts failed, "+(all?"all time":"last 50")),
+   n.counted>50?h("button",{"data-key":"failspan",onclick:()=>{filters[key]=!filters[key];render()}},all?"Show last 50":"Show all time"):null),
+  rows.length?rows.map(([k,v])=>h("div",{class:"hbar why"},h("span",{},word(k)),h("span",{class:"t","aria-hidden":"true"},h("span",{class:"f",style:"width:"+100*v/max+"%"})),h("b",{},v))):h("p",{class:"muted"},"No failures.")])}
+function tunePanel(g){
+ const focus=(g.learned||[]).filter(k=>k.focus),ovr=g.override_rows||[],set=new Set(ovr.filter(o=>o.kind!=="banned").map(o=>o.knob)).size,banned=ovr.length-ovr.filter(o=>o.kind!=="banned").length;
+ const queued=waitingFor(p=>p.goal===g.id&&(p.op==="pin"||p.op==="limit")).length,r=reviewRows(g),knobs=knobsOf(g).length;
+ return h("section",{class:"panel col"},h("h2",{},"Settings"),
+  g.set_note?h("div",{class:"warn small"},g.set_note):null,
+  focus.length?h("div",{},"G2 is working on: ",focus.map((k,i)=>{const on=pinNow(g,k.setting);return[i?", ":null,h("b",{},knobName(g,k.setting)+" ("+knobVal(g,k.setting,on?on.value:k.now)+")"),pinTags(g,k.setting)]})):
+   stateLost()||(g.sets||[]).some(x=>x.damaged)&&!setOf(g)?null:h("div",{class:"muted"},"G2 is not working on a setting right now."),
+  set||banned||queued?h("div",{},h("button",{"data-key":"pins",onclick:()=>pinsDialog(g.id)},set?"You pinned or limited "+plural(set,"setting"):banned?"Values you turned down ("+banned+")":"Pins and limits waiting")):pinsLost()?null:h("div",{class:"muted"},"No pins or limits."),
+  h("div",{class:"b-row"},knobs?h("button",{"data-key":"settings",onclick:()=>settingsDialog(g.id)},"All "+knobs+" settings"):null,
+   h("button",{"data-key":"lessons",onclick:()=>lessonsDialog(g.id)},"What G2 learned ("+g.lessons.length+")"),
+   r.rows.length?h("button",{"data-key":"review",onclick:()=>reviewDialog(g.id)},r.open.length?plural(r.open.length,"lesson")+" to review":"Lesson review"):null))}
+const resultWords=a=>a.outcome?word(a.outcome):ended(a.ended)||word();
+function attemptRow(g,a){
+ const q=verdictsFor(g,a);
+ return h("div",{},h("button",{class:"attempt"+(a.retracted?" gone":""),"data-key":"att-"+attemptKey(a),onclick:()=>attemptDialog(g.id,attemptKey(a))},
+  h("span",{class:"sq"+(a.success&&a.counted?" ok":"")+(a.counted?"":" none"),role:"img","aria-label":!a.counted?"not counted":a.success?"good":"not good"},!a.counted?"–":a.success?"✓":"✕"),
+  h("span",{class:"muted"},a.time),h("span",{},resultWords(a),a.retracted?h("span",{class:"tag"},"Retracted"):a.counted?null:h("span",{class:"tag"},"Not counted"))),waiting(q))}
+function goalView(g){
+ const a=counted(g),newest=g.attempts[0],n=g.numbers;
+ const sugs=(D.suggestions||[]).filter(x=>x.goal===g.id);
+ const mine=waitingFor(p=>p.op==="reset"&&p.goal===g.id||p.op==="set"&&p.goal===g.id);
+ const chart=chartPanel(g),lead=leadPanel(g,a);
+ return h("div",{class:"col"},
+  h("div",{class:"b-row between"},h("div",{},h("h1",{},shortName(g)),h("div",{class:"muted small"},!newest?"No attempts yet":window.conditionWords(newest.conditions)?"Current conditions: "+window.conditionWords(newest.conditions):"Floor and hardware not recorded",g.kind==="standing"?" · always on":"")),
+   h("button",{"data-key":"setup",onclick:()=>setupDialog(g.id)},"Goal setup")),
+  staleNote(),
+  sugs.map(x=>{const q=answersTo(x),name=low(g,x.knob);return h("div",{class:"banner"},h("div",{class:"grow"},
+     h("b",{},x.new===undefined||x.new===null?"G2 suggests a change to "+name+".":"G2 suggests: "+name+" "+knobVal(g,x.knob,x.new)+(x.old===undefined||x.old===null?"":" instead of "+knobVal(g,x.knob,x.old))+"."),
+     x.pin?" ⚠ You pinned it"+atVal(g,x.knob,x.pin.value)+".":null,waiting(q)),
+    q.length?null:h("button",{class:"primary","data-key":"sugg-"+x.knob,onclick:()=>suggestionDialog(g.id,x.knob)},"Review suggestion"))}),
+  waiting(mine),
+  h("div",{class:chart?"goalgrid":"col"},lead,chart),
+  h("div",{class:"goalgrid"},failPanel(g),tunePanel(g)),
+  h("section",{class:"panel"},h("div",{class:"b-row between"},h("h2",{},"Recent attempts"),g.attempts.length?h("button",{"data-key":"all",onclick:()=>go("goals",{goal:g.id,all:true})},"All "+g.attempts.length+" attempts"):null),
+   g.attempts.length?g.attempts.slice(0,10).map(x=>attemptRow(g,x)):h("p",{class:"muted"},"No attempts yet.")))}
 
-function settingsTable(list,g){
- const knobs=(g.definition&&g.definition.knobs)||[];const learned={};for(const k of g.learned||[])learned[k.setting]=k;
- const now=Object.assign({},g.settings_now||{});for(const k of g.learned||[])if(k.now!==undefined&&k.now!==null)now[k.setting]=k.now;
- const ovr=g.override_rows||[];
- const isInPlay=k=>ovr.some(o=>o.knob===k.name&&o.kind!=="banned")||!!learned[k.name]||pend(g.id,p=>p.knob===k.name).length>0;
- const inPlay=knobs.filter(isInPlay),rest=knobs.filter(k=>!isInPlay(k));
- inPlay.sort((a,b)=>((learned[b.name]||{}).focus?1:0)-((learned[a.name]||{}).focus?1:0)||a.name.localeCompare(b.name));
- const mk=(arr,title,open)=>{const sf=gfold(title+" ("+arr.length+")",open);if(!arr.length){sf.append(el("div","empty","None."));return sf}
-  const t=el("table","gtbl"),h=el("tr");for(const x of ["Setting","In use","Who changes it","What G2 tried (good of tries)",""])h.append(el("th","",x));t.append(h);
-  for(const k of arr){const tr=el("tr"),L=learned[k.name];const c1=el("td");c1.append(el("div","",(L&&L.focus?"★ ":"")+k.label),el("div","meta",k.name));
-   const pin=ovr.find(o=>o.kind==="pin"&&o.knob===k.name),lim=ovr.find(o=>o.kind==="limit"&&o.knob===k.name);
-   const c2=el("td","",now[k.name]===undefined?"—":String(now[k.name])+(k.unit?" "+k.unit:""));if(pin)c2.append(el("div","gchip ok","pinned "+pin.value+(pin.scope!=="all"?" · "+pin.scope:"")));if(lim)c2.append(el("div","gchip ok","limit "+lim.lo+" to "+lim.hi));
-   const c3=el("td");const sel=el("select");for(const o of ["free","ask","fixed"]){const op=el("option","",o==="free"?"G2 (free)":o==="ask"?"You, G2 suggests (ask)":"You (fixed)");op.value=o;sel.append(op)}
-   const pc=pend(g.id,p=>p.op==="set"&&p.controls&&p.controls[k.name]);sel.value=pc.length?pc[0].controls[k.name]:k.control;sel.onchange=()=>queue({op:"set",goal:g.id,controls:{[k.name]:sel.value}},k.label+" is changed by "+sel.value);c3.append(sel);if(pc.length)c3.append(pendChip());
-   const c4=el("td");if(L)for(const t2 of L.tried){const w=el("div","meta");const b=el("span","gbar"),i=el("i");i.style.width=(t2.tries?100*t2.good/t2.tries:0)+"%";b.append(i);w.append(b,document.createTextNode(t2.value+" ("+t2.good+" of "+t2.tries+")"));c4.append(w)}else c4.append(el("span","meta","not tried"));
-   const c5=el("td");const pq=pend(g.id,p=>p.knob===k.name&&["pin","unpin","limit","unlimit","forget","undo"].includes(p.op));
-   c5.append(btn(pin?"Change pin":"Pin",async()=>{const v=await ask("Pin "+k.label,[valueField(k,pin?pin.value:now[k.name]),scopeField(g)],"Queue pin");if(v)queue({op:"pin",goal:g.id,knob:k.name,value:v.value,scope:v.scope},"pin "+k.name+" = "+v.value)}));
-   if(k.kind==="float"||k.kind==="int")c5.append(btn(lim?"Change limit":"Limit",async()=>{const v=await ask("Limit "+k.label,[{key:"lo",label:"Lowest G2 may use",type:"number",value:lim?lim.lo:k.lo,min:k.lo,max:k.hi,step:k.step||"any"},{key:"hi",label:"Highest G2 may use",type:"number",value:lim?lim.hi:k.hi,min:k.lo,max:k.hi,step:k.step||"any",hint:"Allowed: "+k.lo+" to "+k.hi+(k.unit?" "+k.unit:"")},scopeField(g)],"Queue limit");if(v)queue({op:"limit",goal:g.id,knob:k.name,lo:v.lo,hi:v.hi,scope:v.scope},"limit "+k.name)}));
-   if(L){c5.append(btn("Undo what he chose",()=>confirmThen("Ban the value G2 settled on for “"+k.label+"” and go back to the next best?",()=>queue({op:"undo",goal:g.id,knob:k.name},"undo the learned value of "+k.name))));
-    c5.append(btn("Forget",()=>confirmThen("Forget everything G2 learned about “"+k.label+"”? It goes back to your value.",()=>queue({op:"forget",goal:g.id,knob:k.name},"forget what was learned for "+k.name)),"danger"))}
-   if(pq.length)c5.append(pendChip(pq.map(p=>p.text).join("; ")));
-   tr.append(c1,c2,c3,c4,c5);t.append(tr)}
-  sf.append(t);return sf};
- list.append(mk(inPlay,"Settings in play: tried, pinned or limited",true));list.append(mk(rest,"Other settings",false));
-}
+// ---- all attempts of a goal, by session
+const RESULTS=[["all","All",()=>true],["good","Good",a=>a.counted&&a.success],["bad","Not good",a=>a.counted&&!a.success],["uncounted","Not counted",a=>!a.counted]];
+const conditionsOf=g=>[...new Map(g.attempts.map(a=>[condOf(a.conditions||{}),window.conditionWords(a.conditions)||"Not recorded"]))];
+// the attempts that pass the filters, grouped by session, the newest session first
+function sessionsOf(g,f){
+ const result=RESULTS.find(r=>r[0]===f.result)[2],q=f.q.trim().toLowerCase(),out=new Map(),every=new Map();
+ for(const a of g.attempts){const k=a.session;if(!every.has(k))every.set(k,[]);every.get(k).push(a);
+  if(!result(a)||f.cond!=="all"&&condOf(a.conditions||{})!==f.cond)continue;
+  if(q&&![a.time,resultWords(a),a.text,a.notes,window.conditionWords(a.conditions),...Object.entries(a.settings||{}).map(([n,v])=>knobName(g,n)+" "+knobVal(g,n,v))].join(" ").toLowerCase().includes(q))continue;
+  if(!out.has(k))out.set(k,[]);out.get(k).push(a)}
+ return [...out].map(([id,rows])=>({id,rows,all:every.get(id),end:(g.sessions||[]).find(x=>x.session===id)})).sort((a,b)=>String(b.all[0].raw_time||"").localeCompare(String(a.all[0].raw_time||"")))}
+function sessionHead(x){
+ const n=x.all.filter(a=>a.counted),e=x.end;
+ return[e?e.time:x.all[0].time,n.length?n.filter(a=>a.success).length+" of "+n.length+" good":"none counted",e&&e.minutes!==undefined&&e.minutes!==null?e.minutes.toFixed(1)+" min":null,e&&e.why?"ended: "+ended(e.why).replace(/^./,c=>c.toLowerCase())+(["target","owner_make"].includes(e.why)&&x.all.some(a=>a.retracted)?", before rescoring":""):null].filter(Boolean).join(" · ")}
+function allView(g){
+ const f=filters["f-"+g.id]=filters["f-"+g.id]||{result:"all",cond:"all",q:"",shown:SESSIONS};
+ const results=h("div",{class:"col"}),chips=h("div",{class:"b-row",role:"group","aria-label":"Result"});
+ const paint=()=>{const found=sessionsOf(g,f);results.replaceChildren();
+  add(results,[found.length?found.slice(0,f.shown).map(x=>h("section",{class:"panel"},h("h2",{class:"session"},sessionHead(x)),x.rows.map(a=>attemptRow(g,a)))):h("p",{class:"muted"},"No attempts match."),
+   found.length>f.shown?h("div",{},h("button",{"data-key":"older",onclick:()=>{const next=found[f.shown].rows[0];f.shown+=SESSIONS;paint();const b=inside(results,"att-"+attemptKey(next));if(b)b.focus()}},"Show older sessions")):null])};
+ const set=patch=>{Object.assign(f,patch,{shown:SESSIONS});paintChips();paint()};
+ const paintChips=()=>{const had=document.activeElement&&chips.contains(document.activeElement)?document.activeElement.dataset.key:null;
+  chips.replaceChildren();add(chips,RESULTS.map(([k,t])=>h("button",{"data-key":"r-"+k,"aria-pressed":String(f.result===k),onclick:()=>set({result:k})},t)));const b=inside(chips,had);if(b)b.focus()};
+ const cond=h("select",{"data-key":"cond","aria-label":"Floor and hardware"},h("option",{value:"all"},"All floors and hardware"),conditionsOf(g).map(([v,t])=>h("option",{value:v},t)));
+ cond.value=f.cond;cond.addEventListener("change",()=>set({cond:cond.value}));
+ const search=h("input",{type:"search","data-key":"afilter",placeholder:"Filter attempts","aria-label":"Filter attempts"});search.value=f.q;search.addEventListener("input",()=>set({q:search.value}));
+ paintChips();paint();
+ return h("div",{class:"col"},h("div",{class:"b-row between"},h("h1",{},"All attempts"),h("button",{"data-key":"up",onclick:()=>up()},"← "+shortName(g)+" ",window.dom.kbd("Esc"))),
+  unreadNotes(),h("div",{class:"b-row"},chips,cond,search),results)}
 
-function overridesList(list,g){
- const ovr=g.override_rows||[];if(!ovr.length)return;const of=gfold("Your overrides ("+ovr.length+")",true);
- for(const o of ovr){const r=el("div","row"),mn=el("div","main");
-  const text=o.kind==="pin"?"Pinned "+o.knob+" = "+o.value:o.kind==="limit"?"Limit "+o.knob+": "+o.lo+" to "+o.hi:"Undone value of "+o.knob+": "+o.value+" (G2 will not use it)";
-  mn.append(el("div","",text),el("div","meta","Applies to: "+(o.scope==="all"?"everywhere":o.scope)));
-  const op=o.kind==="pin"?"unpin":o.kind==="limit"?"unlimit":"unban";const q=pend(g.id,p=>p.knob===o.knob&&["unpin","unlimit","unban"].includes(p.op));
-  if(q.length)mn.append(pendChip(q[0].text));else r.append(btn(o.kind==="banned"?"Allow again":"Remove",()=>queue({op,goal:g.id,knob:o.knob,value:o.kind==="banned"?o.value:undefined,scope:o.scope},op+" "+o.knob),"danger"));
-  r.prepend(mn);of.append(r)}list.append(of)}
+// ---- drawing and moving
+const route=()=>window.goalRoute||{};
+function renderGoals(list){
+ D=data;if(!D||!D.goals){list.replaceChildren(h("p",{class:"muted"},"No goal data."));return}
+ const had=document.activeElement&&list.contains(document.activeElement)?document.activeElement.dataset.key:null;
+ const r=route(),g=r.goal?goalOf(r.goal):null;
+ list.replaceChildren();
+ add(list,[r.goal&&!g?h("p",{class:"muted"},"That goal was not found. ",h("button",{class:"link",onclick:()=>go("goals")},"See all goals")):g?(r.all?allView(g):goalView(g)):listView()]);
+ const back=inside(list,wantKey||had);wantKey=null;if(back&&!dialogs.length)back.focus();
+ window.drawHead();paintDialogs()}
+function up(){const r=route();if(!r.goal||!r.all)return false;wantKey="all";go("goals",{goal:r.goal});return true}
+function crumbs(){
+ const r=route(),g=r.goal&&loadedIs("goals")?goalOf(r.goal):null;
+ if(!r.goal)return[["Goals"]];
+ const out=[["Goals",()=>{wantKey="g-"+r.goal;go("goals")}],[g?shortName(g):loadedIs("goals")?"Not found":window.bridge.short({id:r.goal,title:r.goal})]];
+ if(r.all){out[1].push(()=>up());out.push(["All attempts"])}
+ return out}
+// a dialog asked for from anywhere: on a goal view its data is there; elsewhere it is read first, and a view that was left in the meantime gets nothing
+async function fromAnywhere(open){
+ if(dialogs.length)return;
+ if(tab==="goals"&&loadedIs("goals")){D=data;open();return}
+ const at=viewSeq();let got;try{got=await api("/api/goals")}catch(e){if(at===viewSeq())toast("Goals could not be read: "+e.message);return}
+ if(at!==viewSeq()||dialogs.length)return;
+ D=got;open()}
 
-function lessonsList(list,g,f){
- const les=g.lessons.filter(l=>!f||l.text.toLowerCase().includes(f));const lf=gfold("What G2 learned ("+les.length+")",true);
- lf.append(btn("Add a lesson",async()=>{const v=await ask("Add a lesson for "+g.title,[{key:"text",label:"What G2 should remember",type:"textarea",hint:"Write it the way the saved ones read. A note naming a date or time is refused."}],"Queue lesson");if(v&&v.text)queue({op:"lesson_add",text:g.title+": "+v.text.trim()},"a new lesson")}));
- if(!les.length)lf.append(el("div","empty","No lessons saved yet."));
- for(const l of les){const r=el("div","row"),mn=el("div","main");mn.append(el("div","",l.text),el("div","meta","#"+l.id+" · "+l.time));
-  if(l.flag){const b=el("div","meta","Flagged: "+l.flag);b.style.color="var(--x)";mn.append(b)}
-  const q=pend(undefined,p=>(p.op==="lesson_edit"||p.op==="lesson_delete")&&Number(p.id)===Number(l.id));
-  if(q.length)mn.append(pendChip(q[0].text));else{mn.append(btn("Edit",async()=>{const v=await ask("Edit lesson #"+l.id,[{key:"text",label:"Lesson",type:"textarea",value:g.title+": "+l.text}],"Queue edit");if(v&&v.text.trim())queue({op:"lesson_edit",id:l.id,text:v.text.trim()},"rewrite lesson #"+l.id)}),
-   btn("Delete",()=>confirmThen("Delete lesson #"+l.id+"? It moves to the review Trash on the Pi, so it can be put back.",()=>queue({op:"lesson_delete",id:l.id},"delete lesson #"+l.id)),"danger"))}
-  r.append(mn);lf.append(r)}list.append(lf)}
-
-function attemptsTable(list,g,f){
- const s=G[g.id]=G[g.id]||{result:"all",cond:"all"};
- let att=g.attempts.filter(a=>!f||JSON.stringify(a).toLowerCase().includes(f));
- att=att.filter(a=>s.result==="all"||(s.result==="good"&&a.success&&a.counted)||(s.result==="bad"&&!a.success&&a.counted)||(s.result==="uncounted"&&!a.counted));
- att=att.filter(a=>s.cond==="all"||JSON.stringify(a.conditions,Object.keys(a.conditions).sort())===s.cond);
- const af=gfold("Attempts ("+att.length+" of "+g.attempts.length+")",false);
- const fb=el("div");fb.style.margin="4px 0";
- for(const [k,t] of [["all","All"],["good","Good"],["bad","Not good"],["uncounted","Not counted"]])fb.append(btn(t,()=>{s.result=k;render()},s.result===k?"on":""));
- const cs=el("select");cs.append(Object.assign(el("option","","All floors and hardware"),{value:"all"}));for(const c of g.conditions_seen||[]){const o=el("option","",COND_LABEL(JSON.parse(c)));o.value=c;cs.append(o)}cs.value=s.cond;cs.onchange=()=>{s.cond=cs.value;render()};cs.style.marginLeft="8px";fb.append(cs);af.append(fb);
- if(!att.length){af.append(el("div","empty","No attempts match."));list.append(af);return}
- const t=el("table","gtbl"),h=el("tr");for(const x of ["#","When","Result","Time","Why it ended","Under",""])h.append(el("th","",x));t.append(h);
- for(const a of att){const tr=el("tr");if(a.retracted)tr.style.opacity=".55";
-  const res=el("td");res.append(el("span","gchip "+(!a.counted?"":a.success?"ok":"bad"),!a.counted&&!a.retracted?"not counted":a.retracted?"retracted":a.success?"good":"not good"));
-  tr.append(el("td","",a.number?"#"+a.number:"—"),el("td","",a.time),res,el("td","",a.seconds?Math.round(a.seconds)+" s":""),el("td","",(a.text||a.outcome||a.ended||"")+(a.ended&&a.ended!==a.text?" ("+a.ended+")":"")),el("td","",COND_LABEL(a.conditions||{})));
-  const ac=el("td");const det=el("tr");det.style.display="none";const dc=el("td");dc.colSpan=7;
-  const sx=Object.entries(a.settings||{}).map(([k,v])=>k.replace(/_/g," ")+" "+v).join(" · ");dc.append(el("div","meta","Settings used: "+(sx||"not recorded")));if(a.notes)dc.append(el("div","meta","Note: "+a.notes));det.append(dc);
-  ac.append(btn("Details",()=>{det.style.display=det.style.display==="none"?"":"none"}));
-  if(a.number){const sc=Object.entries(a.conditions||{}).map(([k,v])=>k+"="+v).join("|");const q=pend(g.id,p=>p.op==="verdict"&&Number(p.number)===a.number);
-   if(q.length)ac.append(pendChip(q[0].text));else if(a.retracted&&!a.retired)ac.append(btn("Scored right after all",()=>queue({op:"verdict",goal:g.id,number:a.number,verdict:"right",scope:sc},"attempt #"+a.number+" was scored right")));
-   else if(!a.retracted)ac.append(btn("Scored wrong",async()=>{const v=await ask("Attempt #"+a.number+" was scored wrong",[{key:"note",label:"Why (optional)",type:"text"}],"Queue it");if(v)queue({op:"verdict",goal:g.id,number:a.number,verdict:"wrong",note:v.note||undefined,scope:sc},"attempt #"+a.number+" was scored wrong")},"danger"))}
-  tr.append(ac);t.append(tr,det)}
- af.append(t);list.append(af)}
-
-async function editGoal(g){const df=g.definition||{};
- const v=await ask("Edit "+g.title,[{key:"title",label:"Name",value:df.title||g.title},{key:"attempts",label:"Attempts per session",type:"number",value:df.attempts,min:1,max:100,step:1},{key:"minutes",label:"Time limit per session (minutes)",type:"number",value:df.minutes,min:.5,max:240,step:"any"},
-  {key:"min_pack_pct",label:"Pack needed to start an attempt (%)",type:"number",value:df.min_pack_pct,min:0,max:100,step:1},{key:"target_successes",label:"End early after this many successes (0 = use every attempt)",type:"number",value:df.target_successes||0,min:0,max:100,step:1},
-  {key:"rest_between_s",label:"Rest between attempts (seconds)",type:"number",value:df.rest_between_s,min:0,max:600,step:"any"},{key:"start_words",label:"Start phrases (one per line, said after “G2,”)",type:"textarea",value:(df.start_words||[]).join("\n")}]);
- if(!v)return;const op={op:"set",goal:g.id},w=(df.start_words||[]).join("\n");
- for(const k of ["title","attempts","minutes","min_pack_pct","target_successes","rest_between_s"])if(v[k]!==null&&v[k]!==""&&String(v[k])!==String(k==="title"?(df.title||g.title):df[k]===undefined?"":df[k]))op[k]=v[k];
- if(v.start_words.trim()!==w.trim())op.start_words=v.start_words.split("\n").map(x=>x.trim()).filter(Boolean);
- if(Object.keys(op).length===2){toast("Nothing changed");return}queue(op,"change "+g.title)}
-
-async function addGoal(){
- const v=await ask("Add a goal",[{key:"goal",label:"Short id (letters, digits, underscores)",hint:"For example ball_punt2. It is the name used by g2goal."},{key:"title",label:"Name"},{key:"approach",label:"Approach",type:"select",options:["ball_punt","walls"],value:"ball_punt",hint:"The approach is the code G2 runs; only these two exist today."},{key:"attempts",label:"Attempts per session",type:"number",value:10,min:1,max:100,step:1}],"Queue goal");
- if(!v)return;if(!/^[A-Za-z0-9_]+$/.test(v.goal||"")){toast("The id needs letters, digits and underscores");return}queue({op:"set",goal:v.goal,approach:v.approach,title:v.title||v.goal,attempts:v.attempts||10},"new goal "+v.goal)}
-
-// ---- on the other tabs: what the tabs are showing and what still waits for the Pi
-window.reviewPanel=function(list){const s=window.reviewState;if(!s||!s.mirror)return;
- const box=el("div","labelsum"),c=s.copy||{};
- box.append(el("b","","This is the copy on this Mac. "),document.createTextNode((c.has_memory?"Memory as of "+c.memory_from+". ":"No memory copy yet: press Sync now while the Pi is on. ")+"Edits are applied here at once and sent to the Pi when it is reachable (Sync now sends them first)."));
- if((s.pending||[]).length){const w=el("div","meta",s.pending.length+(s.pending.length===1?" edit is":" edits are")+" waiting for the Pi: see the Waiting to sync tab.");w.style.marginTop="4px";box.append(w)}
- list.append(box)};
-// ---- the Waiting to sync tab: every edit queued on this Mac for the Pi, in one place
-window.renderSync=function(list){const w=data||{},mem=(window.reviewState&&window.reviewState.pending)||[],gl=w.goals||[];
- const total=mem.length+gl.length;
- const head=el("div","labelsum");head.append(el("b","",total?total+(total===1?" edit is":" edits are")+" waiting to be sent to the Pi":"Nothing is waiting: the Pi has every edit."));
- head.append(el("div","sub","Edits are kept on this Mac and sent when the Pi is up (memory and pictures at the start of every sync; goal edits when no goal session is running). A delete the Pi no longer has simply leaves this list."));
- if(total){const row=el("div");row.style.marginTop="6px";
-  row.append(btn("Send to the Pi now",async()=>{toast("Sending…");try{let msg=[];if(mem.length){const x=await api("/api/review/apply",{});window.reviewState=x;msg.push(x.message)}
-   if(gl.length){const y=await api("/api/goals/apply",{});msg.push(y.message)}toast(msg.join("; ")||"Sent");load()}catch(e){toast("Failed: "+e.message)}},"on"));head.append(row)}
- list.append(head);
- const f=$("#q").value.toLowerCase();
- const group=(title,rows,cancel)=>{const r=rows.filter(p=>!f||JSON.stringify(p).toLowerCase().includes(f));if(!r.length)return;list.append(el("div","group",title+" ("+r.length+")"));
-  for(const p of r){const line=el("div","meta",p.text);if(p.error){const e=el("div","meta","Last try failed: "+p.error);e.style.color="var(--x)";line.append(e)}
-   if(cancel&&(p.cancellable===undefined||p.cancellable))line.append(btn("Cancel",()=>cancel(p),"danger"));list.append(line)}};
- group("Memory and pictures",mem,async p=>{try{window.reviewState=await api("/api/review/cancel",{id:p.id});load()}catch(e){toast("Failed: "+e.message)}});
- group("Goals",gl,async p=>{try{await api("/api/goals/cancel",{id:p.id});load()}catch(e){toast("Failed: "+e.message)}});
- const hist=((window.reviewState&&window.reviewState.history)||[]).slice(0,5);
- if(hist.length){list.append(el("div","group","Last sent"));for(const h of hist)list.append(el("div","meta",h.text+" ("+h.time+")"))}};
-window.g2ask=ask;window.g2btn=btn;
+// a waiting edit as the list outside the goal's page says it: "Ball punt: change name to Nudge the ball"
+const line=(p,got)=>{D=got;const w=editWords(p);return p.goal?nameOf(p.goal)+": "+w.charAt(0).toLowerCase()+w.slice(1):w};
+window.goalArea={line,crumbs,back:up,openSuggestion:(goal,knob)=>fromAnywhere(()=>suggestionDialog(goal,knob)),openLessons:()=>fromAnywhere(()=>reviewDialog())};
 window.renderGoals=renderGoals;
 })();

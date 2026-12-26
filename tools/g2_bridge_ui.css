@@ -1,0 +1,227 @@
+/* The Bridge, the header and Find anything (tools/g2_bridge_ui.js), inserted into the page of tools/g2_review.py. The colours are the variables set there, shared with the views.
+   Everything is scoped to #bridge, the header or a dialog, so the views' own classes are not touched. */
+:root{--panel:#101a2d;--panel2:#16233b;--text:#ebf1ff;--on-accent:#04121c;--good:#6fe3a4;--bad:#ff9b94;--warn:#ffcc66;--glow:rgba(98,212,255,.14)}
+[hidden]{display:none!important}
+body{background:radial-gradient(1200px 600px at 50% -200px,var(--glow),transparent 70%),var(--bg);background-attachment:fixed;min-height:100vh;font-size:14px;line-height:1.45;font-variant-numeric:tabular-nums}
+*{box-sizing:border-box}
+:focus-visible{outline:3px solid var(--warn);outline-offset:2px}
+#bridge,.top,dialog{color:var(--text)}
+#bridge button,.top button,dialog button{font:inherit;color:inherit;cursor:pointer;background:var(--panel2);border:1px solid var(--line);border-radius:8px;padding:6px 12px;text-align:left}
+#bridge button:hover,.top button:hover,dialog button:hover{border-color:var(--accent)}
+#bridge button.link{background:none;border:0;padding:2px 0;color:var(--accent);text-decoration:underline;text-underline-offset:3px}
+#bridge h2,dialog h3{margin:0;line-height:1.25}
+#bridge h2{font-size:13px;letter-spacing:.09em;text-transform:uppercase;color:var(--muted);font-weight:700}
+#bridge svg{display:block;max-width:100%}
+#bridge svg text{fill:var(--muted);font:12px -apple-system,system-ui,sans-serif}
+#bridge svg text.v{fill:var(--text);font-weight:700}
+kbd{font:600 11.5px/1 ui-monospace,Menlo,monospace;border:1px solid var(--line);border-bottom-width:2px;border-radius:5px;padding:3px 5px;background:var(--bg);color:var(--text);white-space:nowrap}
+
+.top{display:flex;align-items:center;gap:14px;padding:10px 20px;border-bottom:1px solid var(--line);min-height:56px;position:sticky;top:0;z-index:8;background:var(--bg)}
+html{scroll-padding-top:calc(var(--headh,56px) + 10px)}                /* --headh: the header's height while it stays at the top (tools/g2_bridge_ui.js) */
+#list [data-goal],#list summary{scroll-margin-top:8px}
+.brand{font-weight:800;font-size:18px;letter-spacing:.04em;white-space:nowrap}
+.top button,.wake{white-space:nowrap}
+.headline{white-space:nowrap;overflow:hidden;text-overflow:ellipsis;min-width:0}
+/* the header stays one line: the trail to where you are gives way first */
+.top nav.b-row{flex-wrap:nowrap;min-width:0;overflow:hidden;white-space:nowrap}
+.lamp{display:inline-block;margin-right:6px;font-size:11px}
+.lamp.ok{color:var(--good)}.lamp.warn{color:var(--warn)}.lamp.bad{color:var(--bad)}
+.top button.alert-warn{border-color:var(--warn)}
+.top button.alert-bad{border:2px solid var(--bad)}
+.wake{border:1px solid var(--warn);border-radius:8px;padding:2px 3px 2px 10px}
+.top .wake button{padding:3px 10px;margin-left:6px}
+.top .tag{display:inline-block;border:1px solid var(--line);border-radius:999px;padding:1px 8px;font-size:12px;margin-left:8px}
+.spacer{flex:1}
+.b-row{display:flex;gap:10px;align-items:center;flex-wrap:wrap}
+.b-row.between{justify-content:space-between}
+
+#bridge{display:block;padding:14px 20px 24px;max-width:1500px;margin:0 auto}
+#bridge .panel{background:linear-gradient(180deg,var(--panel2),var(--panel) 90px);border:1px solid var(--line);border-radius:14px;padding:14px 16px;min-width:0}
+#bridge .col{display:flex;flex-direction:column;gap:10px;min-width:0}
+#bridge .col.tight{gap:1px}
+#bridge .muted,.top .muted,dialog .muted{color:var(--muted)}
+#bridge .small,dialog .small{font-size:12.5px}
+#bridge .big{font-size:30px;font-weight:750;line-height:1.1}
+#bridge .good{color:var(--good)}#bridge .bad{color:var(--bad)}
+#bridge .right{text-align:right}
+
+.board{display:grid;gap:12px;grid-template-columns:270px minmax(0,1fr) 290px;grid-template-rows:auto auto;grid-template-areas:"need goals rec" "need falls mem"}
+.area-need{grid-area:need}.area-goals{grid-area:goals}.area-falls{grid-area:falls}.area-rec{grid-area:rec}.area-mem{grid-area:mem}
+#bridge .need{display:flex;gap:12px;align-items:center;padding:12px}
+#bridge .need.first{border-color:var(--accent);box-shadow:0 0 22px var(--glow),inset 4px 0 var(--accent)}
+#bridge .need.low{background:none;border-style:dashed}
+.count{font-weight:750;font-size:22px;min-width:2.2em;text-align:right}
+.need.low .count{font-size:17px;color:var(--muted)}
+.dials{display:grid;gap:8px;margin-top:10px}
+#bridge .dial{display:flex;min-width:0;flex-direction:column;align-items:center;text-align:center;gap:5px;padding:10px 4px;background:var(--bg)}
+.dial .trend{min-height:26px;display:flex;align-items:center}
+.dial .fail{border-top:1px solid var(--line);padding-top:6px;width:100%}
+#bridge .area-falls{display:flex;flex-direction:column}
+.falls{display:grid;grid-template-columns:80px repeat(var(--weeks),minmax(0,1fr)) 34px;gap:3px 4px;align-items:end;font-size:12px;margin-top:6px}
+.falls .wk{text-align:center;font-size:11px;line-height:1.2;padding:0 3px}
+#bridge .falls button.link{font-size:12px;white-space:nowrap}
+.fc{display:flex;flex-direction:column;justify-content:flex-end;align-items:center;height:36px}
+.fc span{font-weight:700;line-height:1.2}
+.fc i{display:block;width:70%;background:var(--bad);border-radius:2px 2px 0 0}
+.hbar{display:grid;gap:8px;align-items:center;margin:2px 0}
+.hbar.objbar{grid-template-columns:100px 1fr 34px}
+.hbar .t{background:var(--bg);border-radius:4px;height:13px;overflow:hidden}
+.hbar .f{display:block;height:100%;background:var(--accent);border-radius:4px}
+.hbar b{text-align:right}
+#bridge .stat{background:none;border-color:transparent;padding:2px 4px;display:flex;flex-direction:column}
+#bridge .stats{margin:0 -5px}                                             /* the numbers line up with the heading, not with the button's padding */
+@media (min-height:860px){.dial .trend{min-height:48px}.area-falls .fc{height:46px}#bridge .board .need{padding:18px 12px}}
+@media (max-width:1100px){.board{grid-template-columns:270px minmax(0,1fr);grid-template-areas:"need goals" "need falls" "rec mem"}}
+.enter{animation:zoom .22s ease-out;transform-origin:top center}
+@keyframes zoom{from{opacity:.75;transform:scale(.985)}to{opacity:1;transform:none}}
+@media (prefers-reduced-motion:reduce){*{animation:none!important;transition:none!important;scroll-behavior:auto!important}}
+
+dialog{background:var(--panel);border:1px solid var(--accent);border-radius:16px;padding:18px 20px;width:min(620px,92vw);max-height:86vh;box-shadow:0 30px 90px rgba(0,0,0,.45)}
+dialog::backdrop{background:rgba(3,7,15,.66)}
+dialog h3{font-size:18px;margin-bottom:8px}
+dialog input{width:100%;background:var(--bg);color:var(--text);border:1px solid var(--line);border-radius:8px;padding:7px 10px;font:inherit}
+.dlgfoot{display:flex;flex-wrap:wrap;gap:8px;justify-content:flex-end;margin-top:16px}
+.sugg{max-height:300px;overflow:auto;margin-top:5px;display:flex;flex-direction:column;gap:2px}
+dialog .sugg button{display:flex;justify-content:space-between;background:none;border-color:transparent;padding:3px 8px}
+dialog .sugg button[aria-selected=true]{background:var(--glow);border-color:var(--accent)}
+
+/* the goal views (tools/g2_goals_ui.js), drawn like the Bridge, and their dialogs */
+#view.goalarea{max-width:1360px;padding:14px 20px 40px}
+.goalarea h1{margin:0;font-size:24px;line-height:1.25}
+:is(.goalarea,dialog) p{margin:4px 0}
+:is(.goalarea,dialog) .col{display:flex;flex-direction:column;gap:10px;min-width:0}
+:is(.goalarea,dialog) .grow{flex:1;min-width:0;overflow-wrap:anywhere}
+.goalarea .panel{background:linear-gradient(180deg,var(--panel2),var(--panel) 90px);border:1px solid var(--line);border-radius:14px;padding:14px 16px;min-width:0}
+.goalarea h2{margin:0;font-size:13px;letter-spacing:.09em;text-transform:uppercase;color:var(--muted);font-weight:700;line-height:1.35}
+.goalarea h2.session{letter-spacing:0;text-transform:none;margin-bottom:4px}
+dialog h4{margin:6px 0 0;font-size:13px;color:var(--muted)}
+.goalarea .muted{color:var(--muted)}
+.goalarea .small{font-size:12.5px}
+.goalarea .big{font-size:30px;font-weight:750;line-height:1.1}
+:is(.goalarea,dialog) .good{color:var(--good)}:is(.goalarea,dialog) .bad{color:var(--bad)}:is(.goalarea,dialog) .warn{color:var(--warn)}
+#view.goalarea button{font:inherit;color:var(--text);cursor:pointer;background:var(--panel2);border:1px solid var(--line);border-radius:8px;padding:6px 12px;text-align:left}
+#view.goalarea button:hover{border-color:var(--accent)}
+#view.goalarea button.link{background:none;border:0;padding:2px 0;color:var(--accent);text-decoration:underline;text-underline-offset:3px}
+.top button.link{background:none;border:0;padding:2px 0;color:var(--accent);text-decoration:underline;text-underline-offset:3px}
+#view.goalarea button.primary,dialog button.primary{background:var(--accent);border-color:var(--accent);color:var(--on-accent);font-weight:700}
+#view.goalarea button.danger,dialog button.danger{color:var(--bad);border-color:var(--bad)}
+#view.goalarea button[aria-pressed=true]{background:var(--accent);border-color:var(--accent);color:var(--on-accent);font-weight:700}
+dialog button:disabled{cursor:default;color:var(--muted);border-style:dashed}
+dialog.wide{width:min(900px,94vw)}
+dialog label{display:block;margin:8px 0 2px;font-size:13px;color:var(--muted)}
+:is(.goalarea,dialog) select,dialog textarea,:is(.goalarea,dialog) input[type=search]{font:inherit;background:var(--bg);color:var(--text);border:1px solid var(--line);border-radius:8px;padding:6px 10px;max-width:100%}
+dialog textarea,dialog label select,dialog input[type=search]{width:100%}
+dialog summary,.goalarea summary{cursor:pointer;padding:4px 0}
+:is(.goalarea,dialog) table{border-collapse:collapse;width:100%}
+:is(.goalarea,dialog) :is(th,td){text-align:left;padding:5px 8px;border-bottom:1px solid var(--line);vertical-align:top}
+dialog th{font-size:12px;color:var(--muted)}
+dialog ol{margin:0;padding:0;list-style:none}
+dialog li{display:flex;gap:6px;align-items:center;margin:3px 0}
+:is(.goalarea,dialog) .tag{display:inline-block;border:1px solid var(--line);border-radius:999px;padding:1px 8px;font-size:12px;white-space:nowrap;margin-left:6px}
+:is(.goalarea,dialog) .waiting{display:flex;gap:8px;align-items:center;flex-wrap:wrap;margin:3px 0}
+:is(.goalarea,dialog) .waiting .tag{margin:0;border-color:var(--warn);color:var(--warn)}
+#view.goalarea .waiting button,dialog .waiting button{padding:1px 8px;font-size:12.5px}
+:is(.goalarea,dialog) .banner{border:1px solid var(--warn);border-left-width:6px;border-radius:12px;padding:10px 14px;background:var(--panel);display:flex;gap:14px;align-items:center;flex-wrap:wrap}
+.goalgrid{display:grid;grid-template-columns:repeat(auto-fit,minmax(min(380px,100%),1fr));gap:12px}
+.goal-list{grid-template-columns:repeat(auto-fill,minmax(min(210px,100%),1fr))}
+#view.goalarea button.dial{display:flex;flex-direction:column;align-items:center;text-align:center;gap:5px;min-width:0;padding:14px 8px;background:var(--bg)}
+.goalarea svg{display:block;max-width:100%}
+.goalarea svg text{fill:var(--muted);font:12px -apple-system,system-ui,sans-serif}
+.goalarea svg text.v{fill:var(--text);font-weight:700}
+.squares{display:flex;gap:3px;flex-wrap:wrap}
+.sq{width:17px;height:17px;flex:none;border-radius:4px;border:1.5px solid var(--bad);color:var(--bad);display:flex;align-items:center;justify-content:center;font-size:11px;font-weight:800;line-height:1}
+.sq.ok{background:var(--good);border-color:var(--good);color:var(--bg)}
+.sq.none{border-color:var(--muted);color:var(--muted)}
+.sq.mini{width:11px;height:11px;font-size:8px;border-radius:2px;border-width:1px}
+#view.goalarea button.attempt{display:grid;grid-template-columns:22px 140px 1fr;gap:8px;width:100%;align-items:center;margin:2px 0;background:none;border-color:transparent;padding:3px 6px}
+#view.goalarea button.attempt:hover{border-color:var(--accent)}
+.attempt.gone>span:not(.tag){color:var(--muted);text-decoration:line-through}
+.hbar.why{grid-template-columns:minmax(120px,1.3fr) 2fr 34px;margin:4px 0}
+.goalarea .big.change{margin:6px 0}
+.goalarea .b-row.last10{margin-top:12px}
+/* a long word wraps inside its own box */
+.hbar.why>span,.attempt>span,:is(.goalarea,dialog) :is(h1,h3,p,td,li,.lesson,.banner,.waiting){overflow-wrap:anywhere;min-width:0}
+/* the message with Undo sits inside the open dialog, so that it is neither dimmed nor out of reach */
+dialog .toast button{background:var(--bg);color:var(--text)}
+.hbar.against{grid-template-columns:86px 1fr 64px}.hbar.against .t{height:20px}
+.hbar.tried{grid-template-columns:minmax(90px,1fr) 2fr 90px}
+dialog .setting{display:flex;flex-wrap:wrap;gap:8px;align-items:center;margin:3px 0}
+dialog .setting button{display:flex;gap:10px;align-items:center}
+dialog .opened{border:1px solid var(--line);border-radius:10px;padding:6px 8px}
+:is(.goalarea,dialog) .apart{border-top:1px solid var(--line);padding-top:10px;margin-top:6px}
+dialog .lesson{display:flex;gap:12px;align-items:flex-start;border-bottom:1px solid var(--line);padding:8px 0}
+.goalarea .b-row.last10 + p{margin:12.5px 0}
+.goalarea .lesson{overflow-wrap:anywhere;min-width:0}
+#bridge .warnline{color:var(--warn);margin:0}
+/* said above the board, in the space already there, so nothing moves when it comes and goes */
+#bridge{position:relative}#bridge .updating{position:absolute;top:0;left:20px;right:20px;line-height:14px;font-size:12px}
+#bridge .board.stale{opacity:.4}
+
+/* Memory (tools/g2_memory_ui.js), and the Sync and Trash dialogs (tools/g2_sync_ui.js) */
+.fact{display:grid;grid-template-columns:minmax(0,1fr) 84px 140px 256px;gap:10px;align-items:center;border-bottom:1px solid var(--line);padding:6px 0;overflow-wrap:anywhere}
+.fact .b-row{flex-wrap:nowrap;gap:6px}
+.usebar{display:block;height:7px;background:var(--bg);border-radius:4px}
+.usebar i{display:block;height:7px;border-radius:4px;background:var(--accent)}
+.goalarea .memory .goalgrid{align-items:start}
+.goalarea .memory .goalgrid>.panel>p{margin:0}
+.wide-table{overflow-x:auto}
+.memory .acts{flex-wrap:nowrap;gap:6px}
+.memory .acts button,.memory td:first-child{white-space:nowrap}                  /* a narrow table wraps what was seen, not "Delete" or a date */
+.memory details p{margin:4px 0}
+.memory .said{padding:4px 0 8px;gap:2px}
+.memory summary{border-bottom:1px solid var(--line);overflow-wrap:anywhere}
+#view.goalarea .memory button:disabled{cursor:default;color:var(--muted);border-style:dashed}
+.memory input[type=search]{max-width:200px}
+dialog label.check{display:flex;gap:8px;align-items:flex-start;color:var(--text);font-size:14px}
+dialog label.check input{width:auto;margin-top:4px}
+dialog input[type=date],dialog label select,dialog label textarea,dialog label input[type=text]{display:block}
+dialog .sug{border:1px solid var(--line);border-radius:12px;padding:10px 12px;gap:6px}
+dialog .sug>*{overflow-wrap:anywhere}
+.progress{height:8px;background:var(--bg);border-radius:4px;margin:4px 0}
+.progress i{display:block;height:8px;border-radius:4px;background:var(--accent)}
+dialog .edit{border-bottom:1px solid var(--line);padding:4px 0;flex-wrap:nowrap}
+.thumbs.trash{display:grid;grid-template-columns:repeat(auto-fill,minmax(130px,1fr));gap:8px}
+.thumbs.trash figure{margin:0;border:1px solid var(--line);border-radius:8px;overflow:hidden;padding-bottom:6px;text-align:center;font-size:12px}
+.thumbs.trash img{display:block;width:100%;aspect-ratio:4/3;object-fit:cover}
+dialog .thumbs.trash .thumb{display:block;width:100%;padding:0;border:0;border-radius:0}
+dialog label.field>*{display:block;margin-top:6px}
+.thumbs.trash figcaption{overflow:hidden;text-overflow:ellipsis;white-space:nowrap;padding:2px 4px}
+dialog .memrow{flex-wrap:nowrap;border-bottom:1px solid var(--line);padding:5px 0}
+@media (max-width:899px){.fact{grid-template-columns:84px 140px minmax(0,1fr)}.fact>:first-child{grid-column:1/-1}.fact .b-row{flex-wrap:wrap}.fact.muted{display:none}}
+@media (max-width:639px){.fact{grid-template-columns:80px 110px minmax(0,1fr)}.fact .b-row{grid-column:1/-1}dialog table.steps .secs{display:none}dialog .memrow{flex-wrap:wrap}dialog .memrow .grow{flex-basis:100%}}
+
+/* narrower and lower windows; above 1100 wide the pages are as drawn */
+@media (max-width:1100px){
+ .top{flex-wrap:wrap;row-gap:6px}
+ .headline,.top nav.b-row{flex:1 1 200px;min-width:200px;white-space:normal;overflow:visible;text-overflow:clip;flex-wrap:wrap}
+ .top kbd{display:none}
+ .top button{padding:6px 9px}
+}
+@media (max-width:899px){
+ /* two lines: the name and the tools, then where you are */
+ .headline,.top nav.b-row{order:9;flex-basis:100%}
+ .board{grid-template-columns:repeat(2,minmax(0,1fr));grid-template-rows:none;grid-template-areas:"need need" "goals goals" "falls falls" "rec mem"}
+ #bridge .area-need{flex-direction:row;flex-wrap:wrap}
+ #bridge .area-need>:is(h2,p){flex-basis:100%}
+ #bridge .need{flex:1 1 180px}
+ #bridge .dials{display:flex;flex-wrap:wrap}
+ #bridge .dial{flex:1 1 170px}
+}
+@media (max-width:639px){
+ .top{position:static;padding:8px 12px}
+ .brand{font-size:16px}
+ .top .wide-only{display:none}
+ #bridge{padding:12px}
+ #bridge .panel{padding:12px}
+ .board{grid-template-columns:minmax(0,1fr);grid-template-areas:"need" "goals" "falls" "rec" "mem"}
+ #bridge .dial{flex-basis:140px}
+ #bridge .need{flex-basis:100%}
+ .falls{grid-template-columns:74px repeat(var(--weeks),minmax(0,1fr)) 28px;gap:3px 2px}
+ .falls .wk{padding:0}
+ #view.goalarea{padding:12px}
+ #view.goalarea button.attempt{grid-template-columns:22px 110px minmax(0,1fr)}
+ .hbar.why{grid-template-columns:minmax(90px,1fr) 1fr 30px}
+ dialog .setting>.grow{flex:1 1 200px}                              /* a setting's name keeps room, and who changes it goes under */
+}
+/* a phone: small enough that the set's name is read to its end, "(latest session)" included */
+@media (max-width:429px){dialog select[data-key=learnset]{font-size:12.5px;padding-left:4px;padding-right:0}}

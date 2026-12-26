@@ -70,7 +70,7 @@ def test_the_page_carries_the_facts_tab_code():
     spec = importlib.util.spec_from_file_location("g2_review_p", TOOLS / "g2_review.py")
     R = importlib.util.module_from_spec(spec)
     spec.loader.exec_module(R)
-    assert "/*MEMORY_UI*/" not in R.PAGE and "renderFacts" in R.PAGE and "renderTidy" in R.PAGE and "window.g2ask" in R.PAGE
+    assert "/*MEMORY_UI*/" not in R.PAGE and "/*SYNC_UI*/" not in R.PAGE and "window.memoryView" in R.PAGE and "window.syncView" in R.PAGE
 
 
 def test_the_sync_button_reports_what_the_last_run_did(tmp_path, monkeypatch):

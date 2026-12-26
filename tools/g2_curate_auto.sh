@@ -30,7 +30,7 @@ case "${1:-run}" in
       say "an exploration session is running: skipped"; exit 0
     fi
     ssh "$G2_PI" 'test -d ~/.local/share/g2/explore_pictures' 2>/dev/null || { say "no exploration pictures on the Pi yet"; exit 0; }
-    mkdir -p "$IN" && rsync -a "$G2_PI:.local/share/g2/explore_pictures/" "$IN/" >> "$LOG" 2>&1 || { say "pull failed"; exit 1; }
+    mkdir -p "$IN" && rsync -a --no-links --include=/place_stops.jsonl --exclude='/*.*' "$G2_PI:.local/share/g2/explore_pictures/" "$IN/" >> "$LOG" 2>&1 || { say "pull failed"; exit 1; }
     # the class cap (owner-approved 2026-11-17): a class with more pictures than the cap keeps its best ones; the rest are moved aside, never deleted
     "$ROOT/pi_pipeline/.venv/bin/python" "$ROOT/tools/curate_class.py" --all-promoted --cap 250 --apply >> "$LOG" 2>&1 || say "the class cap pass failed (see the log)"
     # Nothing to curate again when no picture, sidecar or person flag changed since the last curation (and no model or code did): the result on disk is already right.

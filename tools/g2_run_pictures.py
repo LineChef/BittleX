@@ -30,7 +30,7 @@ def _fetch(stamp: str) -> str:
     os.makedirs(dest, exist_ok=True)
     pi = os.environ["G2_PI"]
     # rsync over the same ssh target; only new files are copied
-    subprocess.run(["rsync", "-a", "-e", "ssh -o ConnectTimeout=8 -o BatchMode=yes", f"{pi}:{REMOTE}/{stamp}/", dest + "/"], check=True)
+    subprocess.run(["rsync", "-a", "--no-links", "-e", "ssh -o ConnectTimeout=8 -o BatchMode=yes", f"{pi}:{REMOTE}/{stamp}/", dest + "/"], check=True)
     return dest
 
 

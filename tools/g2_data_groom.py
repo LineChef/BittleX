@@ -109,7 +109,7 @@ def pull_pi_pictures(pi: str, root: str | None = None) -> None:
     root = os.path.expanduser(root or MAC_ROOT)
     dest = os.path.join(root, "g2_pictures", "basket_run")
     os.makedirs(dest, exist_ok=True)
-    subprocess.run(["rsync", "-a", "--ignore-existing", "-e", "ssh -o BatchMode=yes -o ConnectTimeout=8", f"{pi}:g2_runs/basket_run/pictures/", dest + "/"], capture_output=True, timeout=600)
+    subprocess.run(["rsync", "-a", "--no-links", "--ignore-existing", "-e", "ssh -o BatchMode=yes -o ConnectTimeout=8", f"{pi}:g2_runs/basket_run/pictures/", dest + "/"], capture_output=True, timeout=600)
 
 
 def mac_has_run(stamp: str, root: str) -> bool:

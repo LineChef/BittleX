@@ -177,7 +177,7 @@ Measured so far: a ball 2.6 in from the camera threw 18 in straight ahead (claw 
 - The board does not answer / G2 goes limp: check the plug between the Pi and the BiBoard first (it comes undone in falls), then the pack.
 - "G2, punt" does nothing: the speech recognizer may not have heard the word; run `g2punt` from the Mac instead. The voice service's log: `ssh "$G2_PI" journalctl -u g2-voice -n 40`.
 - After a run the voice service is not back: `ssh "$G2_PI" sudo systemctl start g2-voice` (or `g2reset`).
-- Pictures: every picture with the ball found is saved with its box for the future ball detector (`g2pics`, Named: greenball).
+- Pictures: every picture with the ball found is saved with its box for the future ball detector (`g2pics`, the greenball tile on Recognition).
 
 Step calibration
 ----------------

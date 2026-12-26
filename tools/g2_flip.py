@@ -43,7 +43,7 @@ def _ssh(cmd: str, **kw) -> subprocess.CompletedProcess:
 
 def pull() -> bool:
     os.makedirs(LOCAL, exist_ok=True)
-    r = subprocess.run(["rsync", "-a", "-e", " ".join(SSH), f"{_pi()}:g2_runs/claw_flip/", LOCAL + "/"],
+    r = subprocess.run(["rsync", "-a", "--no-links", "-e", " ".join(SSH), f"{_pi()}:g2_runs/claw_flip/", LOCAL + "/"],
                        capture_output=True, text=True, timeout=120)
     if r.returncode != 0:
         print("could not verify: the Pi's tries were not copied (" + (r.stderr.strip().splitlines() or ["no answer"])[-1] + ")")

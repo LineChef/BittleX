@@ -126,7 +126,7 @@ g2see() {
 g2pcam-pull() {
   local name="${1:?usage: g2pcam-pull <name> [session]}" sess="${2:-1}" host="${G2_PI:?set G2_PI=<user>@g2pi.local}"
   mkdir -p "$G2_CAP_ROOT/$name/session_$sess" || return 1
-  rsync -av -e "ssh -o BatchMode=yes -o ConnectTimeout=6" "$host:g2_cap/$name/session_$sess/" "$G2_CAP_ROOT/$name/session_$sess/" \
+  rsync -av --no-links -e "ssh -o BatchMode=yes -o ConnectTimeout=6" "$host:g2_cap/$name/session_$sess/" "$G2_CAP_ROOT/$name/session_$sess/" \
     || { _g2log "rsync from $host failed or timed out (is the Pi on, and does ~/g2_cap/$name/session_$sess exist?)"; return 1; }
 }
 # g2membackup  -- snapshot the Pi's memory DB (conversations + facts) to $G2_BACKUP_DIR (default ~/Desktop/G2Memory/memory-backups); needs G2_PI
@@ -283,9 +283,9 @@ g2pimem() {
     *) ssh "$G2_PI" "cd ~/bittleX && pi_pipeline/.venv/bin/python -m pi_pipeline.memory $*" ;;
   esac
 }
-# g2pics  -- the pictures G2 saved while exploring (survey stops, objects you named), as thumbnails in the same review page (X on each, Trash with Undo). Tick the box on several pictures (Shift-click for a range, Select all or Select by G2's guess in a group header) and, in the bar at the bottom, set a room, a name, or both at once with Apply, or accept G2's suggested label for each. The Name and Room buttons on a ticked picture act on every ticked one. The Looks and Walls tabs have the same boxes (Walls: one label for all). Every tab remembers which sections and groups you left open or closed.
+# g2pics  -- opens the review page on its first screen (the Bridge). New pictures are labeled and confirmed on the Label new pictures screen; only Confirm adds to training. Recognition has what is already labeled: a tile per object, rooms, wall and calibration pictures. Wall pictures from roams have their own labeling screen.
 # g2pics status = text summary from the Pi; g2pics pull = copy them to ~/Desktop/G2Memory/g2_pictures/explore; g2pics stop = end the page.
-# g2places  -- feed G2's places memory from the room tags you set on pictures (counts only, no pictures or times go to the Pi), then copy his places memory back for the Rooms tab of g2pics.
+# g2places  -- feed G2's places memory from the room tags you set on pictures (counts only, no pictures or times go to the Pi), then copy his places memory back for the rooms on the Recognition view of g2pics.
 # g2embedder  -- move the object gallery to the DINOv2 embedder: push-model | bench | switch | revert, each its own step (tools/g2_switch_embedder.sh); the labelled pictures are never touched.
 g2embedder() { bash "$G2_ROOT/tools/g2_switch_embedder.sh" "$@"; }
 # g2macembed start|stop|restart|status|bench [N]  -- the Mac's picture-embedding service (the Pose2Paw offload, tools/mac_embed_service.py): the Pi asks it first when G2_POSE2PAW=1 and G2_MAC_EMBED are set (`bench` sets G2_POSE2PAW=1 for its own Pi call), and embeds the picture itself on any failure. A deploy restarts it if it is running; `bench` times Pi against Mac from the Pi's side.
@@ -296,18 +296,18 @@ g2places() { python3 "$G2_ROOT/tools/g2_places_sync.py" "$@"; }
 g2pics() {
   : "${G2_PI:?set G2_PI to user@host of the Pi}"
   case "${1:-ui}" in
-    ui|open) python3 "$G2_ROOT/tools/g2_review.py" --tab pictures ;;
+    ui|open) python3 "$G2_ROOT/tools/g2_review.py" --tab bridge ;;
     stop) python3 "$G2_ROOT/tools/g2_review.py" --stop ;;
     status) ssh "$G2_PI" "cd ~/bittleX && pi_pipeline/.venv/bin/python -m pi_pipeline.vision.exploration_pictures" ;;
     pull)
       ssh "$G2_PI" 'test -d ~/.local/share/g2/explore_pictures' || { echo "no exploration pictures on the Pi yet"; return 0; }
-      mkdir -p "$HOME/Desktop/G2Memory/g2_pictures/explore" && rsync -a "$G2_PI:.local/share/g2/explore_pictures/" "$HOME/Desktop/G2Memory/g2_pictures/explore/" \
+      mkdir -p "$HOME/Desktop/G2Memory/g2_pictures/explore" && rsync -a --no-links --include=/place_stops.jsonl --exclude='/*.*' "$G2_PI:.local/share/g2/explore_pictures/" "$HOME/Desktop/G2Memory/g2_pictures/explore/" \
         && echo "pictures copied to $HOME/Desktop/G2Memory/g2_pictures/explore ($(find "$HOME/Desktop/G2Memory/g2_pictures/explore" -name '*.jpg' | wc -l | tr -d ' ') jpg)" ;;
     *) echo "usage: g2pics [open|status|pull|stop]"; return 2 ;;
   esac
 }
 
-# g2walls  -- the wall pictures (the labelled recognition shots and the near-wall pictures kept in roams) as thumbnails on the Walls tab of the review page.
+# g2walls  -- the wall pictures (the labelled recognition shots and the near-wall pictures kept in roams), opened under Walls on the Recognition view of the review page.
 g2walls() {
   : "${G2_PI:?set G2_PI to user@host of the Pi}"
   python3 "$G2_ROOT/tools/g2_review.py" --tab walls
@@ -662,7 +662,7 @@ g2fall_recovery_right() { g2flip run right; }
 # g2poses  -- copy the poses saved with g2poseedit on the Pi (~/g2_runs/pose_edit/poses/) into pi_pipeline/behavior/scripts/poses/ in the repo, so a script that names them deploys; then lists them. Reads the Pi, writes only those repo files (commit them by exact path).
 g2poses() {
   : "${G2_PI:?set G2_PI to user@host of the Pi}"
-  rsync -a "$G2_PI:g2_runs/pose_edit/poses/" "$G2_ROOT/pi_pipeline/behavior/scripts/poses/" && ls "$G2_ROOT/pi_pipeline/behavior/scripts/poses/"
+  rsync -a --no-links "$G2_PI:g2_runs/pose_edit/poses/" "$G2_ROOT/pi_pipeline/behavior/scripts/poses/" && ls "$G2_ROOT/pi_pipeline/behavior/scripts/poses/"
 }
 # g2pickbisect --variant plain|gb|gP|j|link  -- only if g2armskill pickF still does not play in full: stands him up, writes kpickF straight to the port (like a hand-typed printf), then at most ONE extra command 100 ms later (gb, gP or j; `link` uses the link's own send), nothing else for 10 s, and you type what the claw did (log: ~/g2_runs/pick_bisect/). Run `plain` first. Runs ONLY on your go, G2 on his feet, hands near; stops the voice service first and starts it again after. Why: docs/hardware/arm-skills.md.
 g2pickbisect() {
@@ -721,7 +721,7 @@ g2bg() { bash "$G2_ROOT/tools/g2_bg_jobs.sh" "$@"; }
 #   status = how many runs are usable, by hardware epoch, floor and pack voltage, and why the others are not.
 g2data() {
   : "${G2_PI:?set G2_PI to user@host of the Pi}"
-  _sync() { mkdir -p "$HOME/g2_data/raw_auto" "$HOME/g2_data/detections" && rsync -a "$G2_PI:g2_runs/auto/" "$HOME/g2_data/raw_auto/" && { rsync -a "$G2_PI:g2_runs/detections/" "$HOME/g2_data/detections/" 2>/dev/null; true; } && echo "synced: $(ls "$HOME"/g2_data/raw_auto/*/*.csv 2>/dev/null | wc -l | tr -d ' ') run logs in ~/g2_data/raw_auto"; }
+  _sync() { mkdir -p "$HOME/g2_data/raw_auto" "$HOME/g2_data/detections" && rsync -a --no-links "$G2_PI:g2_runs/auto/" "$HOME/g2_data/raw_auto/" && { rsync -a --no-links "$G2_PI:g2_runs/detections/" "$HOME/g2_data/detections/" 2>/dev/null; true; } && echo "synced: $(ls "$HOME"/g2_data/raw_auto/*/*.csv 2>/dev/null | wc -l | tr -d ' ') run logs in ~/g2_data/raw_auto"; }
   case "${1:-all}" in
     sync) _sync ;;
     ingest|status) "$_G2_PY" "$G2_ROOT/tools/g2_ingest.py" ;;
@@ -812,15 +812,15 @@ g2puntset() {
 }
 # g2goal [list|show GOAL|set GOAL ...|run GOAL|stop|status|history GOAL|suggestions|confirm|cancel GOAL KNOB|verdict GOAL N right|wrong|pin|limit|undo|forget GOAL KNOB ...|overrides GOAL|reset GOAL --yes|pull|report [GOAL]]  -- goals G2 works toward and what he learned (docs/guides/goals.md).
 #   run = one session without the voice command (the same as saying "G2, ball goal"): it runs inside the running voice service, which is not stopped (the port stays open); stop = end it (he rests).
-#   apply = send the edits queued in the review page's Goals tab to the Pi (also done by pull and run);
+#   apply = send the edits queued in the review page's Goals area to the Pi (also done by pull and run);
 #   pull = copy the journal and the learned state to ~/Desktop/G2Memory/goals; report [GOAL] = pull, build the report page there and open it.
 g2goal() {
   : "${G2_PI:?set G2_PI to user@host of the Pi}"
   local d="$HOME/Desktop/G2Memory/goals"
   case "${1:-status}" in
-    apply) python3 "$G2_ROOT/tools/g2_goal_edits.py" apply ;;                           # apply the edits made in the review page's Goals tab (they wait on this Mac until the Pi is free)
+    apply) python3 "$G2_ROOT/tools/g2_goal_edits.py" apply ;;                           # apply the edits made in the review page's Goals area (they wait on this Mac until the Pi is free)
     run) [ -n "${2:-}" ] || { echo "usage: g2goal run GOAL"; return 2; }
-         python3 "$G2_ROOT/tools/g2_goal_edits.py" apply                                  # edits queued in the Goals tab go in before the session starts
+         python3 "$G2_ROOT/tools/g2_goal_edits.py" apply                                  # edits queued in the Goals area go in before the session starts
          ssh -t "$G2_PI" "cd ~/bittleX && PYTHONPATH=. pi_pipeline/.venv/bin/python -u -m pi_pipeline.goals run '$2' ${3:-}"; bash "$G2_ROOT/tools/g2_sync.sh" run --force goals ;;      # the session runs INSIDE the running voice service (nothing is stopped); `g2goal run GOAL --standalone` (or G2_GOAL_INPROCESS=0) is the old way: the Pi stops and restarts the service itself
     stop) ssh "$G2_PI" "cd ~/bittleX && PYTHONPATH=. pi_pipeline/.venv/bin/python -m pi_pipeline.goals stop; sudo systemctl stop g2-goal 2>/dev/null; true" ;;
     pull) G2_GOALS_DIR="$d" bash "$G2_ROOT/tools/g2_goal_pull.sh" ;;                # also runs after every deploy and every `g2goal run`; G2 off: says when the last copy was taken
