@@ -189,12 +189,15 @@ class GoalSession:
                 settings = self.judge.settings(base)
                 n = next_number(self.judge.state)                     # the attempt's number across sessions (this goal and these conditions), never reused
                 self.say(f"attempt {i} of {g.attempts} (#{n}), {bat}")
-                try:
-                    from ..diag import memlog
-                    memlog.start(f"goal session {self.session}")                           # a goal run standalone starts the log (once); in the voice service it only adds the note
-                    memlog.note(f"{g.id} attempt {i} (#{n}) start")
-                except Exception:  # noqa: BLE001
-                    pass
+
+                def _memory_note(i=i, n=n):
+                    try:
+                        from ..diag import memlog
+                        memlog.start(f"goal session {self.session}")                       # a goal run standalone starts the log (once); in the voice service it only adds the note
+                        memlog.note(f"{g.id} attempt {i} (#{n}) start")
+                    except Exception:  # noqa: BLE001
+                        pass
+                self._after_throw(_memory_note)                       # a follow-up throw: after the lob, like the spoken result
                 wall0 = time.time()
                 attempt_mono = time.monotonic()
                 ctx.last_attempt = i >= g.attempts
@@ -203,7 +206,7 @@ class GoalSession:
                 self._flush_after_throw()                              # anything still queued (the attempt ended before its lob) runs now
                 outcome = self.approach.score(result, settings)
                 scored = outcome
-                outcome, owner_v, owner_replaced = owner_verdict.in_attempt(self.approach, outcome, result.extra, wall0, time.time(), self.journal.read(), g.id)     # the owner's make or miss given during the attempt overrides the finders
+                outcome, owner_v, owner_replaced = owner_verdict.in_attempt(self.approach, outcome, result.extra, wall0, time.time(), self.journal.read, g.id)     # the owner's make or miss given during the attempt overrides the finders
                 if owner_v is not None and outcome is not scored:
                     self.say(f"  owner's verdict: {owner_v['verdict']} (I had scored {scored.code})")
                 self.journal.write("attempt", session=self.session, goal=g.id, index=i, scoring_epoch=epoch_now(g.id), number=n if outcome.counted else None, ended=result.ended, seconds=result.seconds,

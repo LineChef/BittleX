@@ -53,13 +53,19 @@ def pending(rows: list, goal_id: str, now: float | None = None) -> list:
     return [v for v in bv.read() if v.get("verdict") in bv.THROW_VERDICTS and v.get("t") not in done and now - float(v.get("t", 0.0)) <= LOOKBACK_S]
 
 
-def in_attempt(approach, outcome: Outcome, extra: dict, start_t: float, end_t: float, rows: list, goal_id: str) -> tuple[Outcome, dict | None, list]:
+def in_attempt(approach, outcome: Outcome, extra: dict, start_t: float, end_t: float, rows, goal_id: str) -> tuple[Outcome, dict | None, list]:
     """(the outcome the owner's verdict gives this attempt, the verdict used, the earlier verdicts it replaced) or (the outcome as scored, None, []). Only a verdict given after this attempt's throw was sent counts, so one
-    given for the previous throw is never taken by this one; the latest of them wins."""
+    given for the previous throw is never taken by this one; the latest of them wins.
+    `rows`: the journal rows, or a function that reads them: called only when a verdict was given since the throw, because reading the whole journal stands him still before a follow-up throw (owner, 2026-12-26)."""
     fn = getattr(approach, "owner_outcome", None)
     if fn is None or not _threw(extra):
         return outcome, None, []
     sent = throw_time(extra, start_t)
+    if callable(rows):
+        from ..behavior import basket_verdicts as bv
+        if not any(sent - 1.0 <= float(v.get("t", 0.0)) <= end_t + 1.0 for v in bv.read()):
+            return outcome, None, []
+        rows = rows()
     given = sorted((v for v in pending(rows, goal_id, end_t) if sent - 1.0 <= float(v["t"]) <= end_t + 1.0), key=lambda x: x["t"])     # (a verdict's time is rounded to 0.1 s)
     if not given:
         return outcome, None, []

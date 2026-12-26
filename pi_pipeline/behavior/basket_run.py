@@ -1637,6 +1637,11 @@ def run_after_throw_jobs(env) -> int:
     return n
 
 
+def followup_restand_on() -> bool:
+    """G2_FOLLOWUP_RESTAND=1 puts the lie-down and stand-up before a follow-up throw on an old stand back (off by default, owner 2026-12-26)."""
+    return os.environ.get("G2_FOLLOWUP_RESTAND", "0").strip().lower() in ("1", "on", "true", "yes")
+
+
 def read_pack_ahead(env) -> None:
     """The pack-gate reads of the NEXT attempt's start, taken before the last line-up (the end of this step), so the follow-up throw is not delayed by them (`RealEnv.read_pack_ahead`; an env without it reads at the attempt's start as before)."""
     fn = getattr(env, "read_pack_ahead", None)
@@ -1680,6 +1685,9 @@ def _attempt_once(env, rec: dict, holding: bool, say=print, persist=lambda state
     sent_at = time.time()
     holds_fn = getattr(getattr(env, "link", None), "stand_holds_before", None)
     holds = holds_fn() if callable(holds_fn) else None                            # the stand holds of the stand before the throw (owner approved 2026-12-06, STATUS 23: compared with the throw falls)
+    # MODE-SPECIFIC(basket_run.py, 2026-12-26): no lie-down and stand-up before a follow-up throw (owner: "don't have him sit down before he takes the follow up shot, just have him take the shot quicker so the servos don't sag"). The puck was in the
+    # claw when this attempt began, so the last thing he did was the line-up: `RealEnv.throw` goes out from it. The sag check itself still runs.
+    env.straight_from_lineup = held_at_entry
     t = env.throw(holding)
     jobs_ran = run_after_throw_jobs(env)                                          # the last attempt's spoken result and the like, only now the lob is out
     rec["throw"] = {k: t.get(k) for k in ("ok", "fell", "path", "pack_pct")}
@@ -2163,10 +2171,13 @@ class RealEnv:
         """MODE-SPECIFIC(basket_run.py, 2026-12-11): both pack reads of the gate between attempts (this env's, and the goal's own at `pack_gate_min_pct`, `goals/basket.py` `battery_ok`) taken now, before the last line-up of the attempt, so none sits between the aligned
         picture and the next lob. The gate itself is unchanged: `_attempt_once` and the goal read the answers at the next attempt's start and stop between attempts as before."""
         self.pack_ahead_ok = self.battery_ok()
+        self.pack_ahead_reading = None
         min_pct = self.pack_gate_min_pct
         if min_pct is not None and self.link is not None:
             from ..power import battery
-            self.pack_ahead_gate = (min_pct, time.time(), battery.settled_gate(self.link, min_percent=min_pct, reread_passed=True))
+            got = battery.settled_gate(self.link, min_percent=min_pct, reread_passed=True)
+            self.pack_ahead_gate = (min_pct, time.time(), got)
+            self.pack_ahead_reading = got                                       # the follow-up throw uses this reading (its own read stood him still before the lob)
 
     def throw(self, holding: bool) -> dict:
         """The lob (a pick-up first unless he already holds the puck)."""
@@ -2177,7 +2188,10 @@ class RealEnv:
             argv += ["--pick", "--pick-gap", str(lob.PICK_GAP_S)]            # no grip picture between the pickup and the throw (owner, 2026-11-23: it should not be happening and is probably why the board stopped taking the throw)
         a = scripted_skill.parser().parse_args(argv)
         self.attempt += 1
-        out = scripted_skill.play(a, scripted_skill.load_script(a.script), {}, link=self.link, robot=self.robot, looker=None, rest_after=False)
+        straight = holding and bool(getattr(self, "straight_from_lineup", False))                 # a follow-up throw: he stands where the line-up left him (`_attempt_once`, MODE-SPECIFIC(basket_run.py, 2026-12-26))
+        ahead, self.pack_ahead_reading = getattr(self, "pack_ahead_reading", None), None
+        out = scripted_skill.play(a, scripted_skill.load_script(a.script), {}, link=self.link, robot=self.robot, looker=None, rest_after=False,
+                                  restand=not straight or followup_restand_on(), pack=(True, ahead[1], ahead[2]) if straight and ahead is not None and ahead[0] else None)
         self.robot.posture = "stand"
         self.robot._claw = (0.0, lob_end_lift())                            # the arm is where the throw's last frame left it (125 deg), not at 0: the move to the look angle starts from there
         res = out.get("res") or {}

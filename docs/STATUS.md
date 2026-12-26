@@ -79,6 +79,8 @@ Tested on the real robot
 
 ### Not yet run on G2
 
+- Built Dec 26, not deployed and untested on G2: a follow-up throw in the basket goal goes out straight from the line-up, with no lie-down and stand-up before it and fewer checks in between ([Basket goal](goals/basket.md)). To set at the same time: an aim limit of 3 degrees (now 4) and a throwing distance of 16 to 17 inches (now 16 to 17.5).
+
 - Deployed Dec 23, untested on G2: in the basket goal G2 says "Kobe" right before each throw, follow-up shots included.
 
 - Deployed Dec 23, untested on G2: each voice command window logs the microphone level before the gain (`raw_peak`, `raw_rms`, `raw_floor` on the "command window" line, `raw_rms` on the wake line), and the Pi keeps the raw audio of the last 20 windows in `~/.local/share/g2/command_audio/` (`G2_COMMAND_AUDIO=0` keeps none). For finding why speech is misheard.

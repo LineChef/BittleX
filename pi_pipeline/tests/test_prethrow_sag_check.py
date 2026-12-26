@@ -215,3 +215,27 @@ def test_no_idle_without_a_restand_or_with_the_switch_off(rig, monkeypatch):
     assert 1.5 not in sleeps and ss.prethrow_idle_s() == 0.0
     monkeypatch.setenv("G2_PRETHROW_IDLE_S", "9")
     assert ss.prethrow_idle_s() == 3.0
+
+
+def test_a_send_with_no_restand_goes_out_on_an_old_stand_but_still_checks_for_sag(rig, monkeypatch):
+    """Owner, 2026-12-26: no lie-down before a follow-up throw. The sag check itself stays."""
+    real = ss.play
+    monkeypatch.setattr(ss, "play", lambda *a, **k: real(*a, restand=False, **k))
+    monkeypatch.setattr(ss, "SEND_CHECK_GAP_S", 0.0)                                   # the check right before the send runs too, and does not renew the stand either
+    _, events, _ = rig((1.0, -1.0), stand_age=30.0)
+    kinds = [e[0] for e in events]
+    assert "restand" not in kinds and "tilt" in kinds[:kinds.index("script")]
+    _, events, _ = rig((3.0, 22.0), stand_age=30.0)
+    kinds = [e[0] for e in events]
+    assert "restand" not in kinds and kinds.index("recover") < kinds.index("script")
+
+
+def test_a_pack_reading_the_caller_has_replaces_the_read(rig, monkeypatch):
+    real = ss.play
+    monkeypatch.setattr(ss, "play", lambda *a, **k: real(*a, pack=(True, 61, 7.75), **k))
+
+    def no_read(link):
+        raise AssertionError("the pack was read again")
+    monkeypatch.setattr(battery, "motion_gate", no_read)
+    out, _events, _ = rig((1.0, -1.0))
+    assert out["ok"] and out["pack_pct"] == 61

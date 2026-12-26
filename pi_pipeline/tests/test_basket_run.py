@@ -2419,3 +2419,33 @@ def test_a_puck_seen_and_then_lost_goes_to_the_tub_and_the_circle_search_never_a
     calls.clear()
     why = br.find_and_fetch(object(), {}, {}, None, P(14.0, 0.0), say=lambda s: None)
     assert why == "puck_not_found" and calls.count("circle") == br.LOST_CIRCLES_MAX             # bounded: three circles, then the round ends
+
+
+def test_only_a_follow_up_throw_skips_the_restand_and_uses_the_pack_read_ahead(monkeypatch):
+    """MODE-SPECIFIC(basket_run.py, 2026-12-26), owner: "don't have him sit down before he takes the follow up shot"."""
+    from types import SimpleNamespace
+
+    from pi_pipeline.behavior import scripted_skill as ss
+    calls = []
+    monkeypatch.setattr(ss, "play", lambda *a, **k: calls.append(k) or {"ok": True, "res": {}})
+    monkeypatch.delenv("G2_FOLLOWUP_RESTAND", raising=False)
+
+    def throw(holding, straight):
+        env = br.RealEnv.__new__(br.RealEnv)
+        env.link, env.robot, env.attempt = None, SimpleNamespace(), 0
+        env.straight_from_lineup, env.pack_ahead_reading = straight, (True, 61, 7.75)
+        env.throw(holding)
+        assert env.pack_ahead_reading is None                                          # one throw only
+        return calls[-1]["restand"], calls[-1]["pack"]
+    assert throw(True, True) == (False, (True, 61, 7.75))
+    assert throw(True, False) == (True, None) and throw(False, True) == (True, None)
+    monkeypatch.setenv("G2_FOLLOWUP_RESTAND", "1")
+    assert throw(True, True)[0] is True
+
+
+def test_the_attempt_marks_a_throw_that_follows_the_line_up():
+    env = _OrderEnv([ok(), ok()], puck_after=[(24.0, 25.0), "in"])
+    _why, holding = br.attempt_once(env, {"attempt": 1}, False, say=lambda s: None)
+    assert env.straight_from_lineup is False
+    br.attempt_once(env, {"attempt": 2}, holding, say=lambda s: None)
+    assert env.straight_from_lineup is True

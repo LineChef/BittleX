@@ -162,3 +162,17 @@ def test_a_second_verdict_for_the_same_throw_replaces_the_first_and_the_first_ne
         ov.record_applied(j, "basket", "s", 1, 1, r, _miss(), _miss(), False, "superseded")
     ov.record_applied(j, "basket", "s", 1, 1, v, _miss(), out, True, "in_attempt")
     assert ov.pending(j.read(), "basket", now) == []                      # both are settled: the earlier one cannot be applied later over the winner
+
+
+def test_the_journal_is_read_only_when_a_verdict_came_after_the_throw(monkeypatch):
+    """Reading the whole journal stood him still before a follow-up throw (owner, 2026-12-26: "just have him take the shot quicker")."""
+    from pi_pipeline.behavior import basket_verdicts as bv
+    now, reads = time.time(), []
+    given = [{"t": now - 100, "verdict": "make"}]                                    # a verdict for an earlier throw
+    monkeypatch.setattr(bv, "read", lambda *a, **k: given)
+    rows = lambda: reads.append(1) or []  # noqa: E731
+    was = _miss()
+    assert ov.in_attempt(_basket(), was, _threw_at(now - 40), now - 60, now, rows, "basket") == (was, None, []) and not reads
+    given.append({"t": now - 5, "verdict": "make"})
+    out, v, _ = ov.in_attempt(_basket(), was, _threw_at(now - 40), now - 60, now, rows, "basket")
+    assert reads == [1] and v is given[1] and out.success

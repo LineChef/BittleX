@@ -38,7 +38,7 @@ Parameters
 
 - `G2_WALL_STEER`, `G2_HIT_WALL` and `G2_IMU_CONTACT`: Turn the wall turn-away, the hit sequence and the IMU contact signal on or off (all on)
 - `G2_EXPLORE_INPROCESS`: Runs the exploration inside the voice service
-- `G2_PRETHROW_SAG_CHECK` and `G2_PRETHROW_RESTAND`: before a scripted skill played standing (the basket throw, `g2lob`, `g2script`) the move gate below runs, and a stand older than 8 s is first renewed by the eased lie-down and stand-up.
+- `G2_PRETHROW_SAG_CHECK` and `G2_PRETHROW_RESTAND`: before a scripted skill played standing (the basket throw, `g2lob`, `g2script`) the move gate below runs, and a stand older than 8 s is first renewed by the eased lie-down and stand-up (not before the basket goal's follow-up throw, `G2_FOLLOWUP_RESTAND`).
 - The 300 s default roam length and the leg budget bound a bout.
 
 See [Exploration mode](../guides/exploration-mode.md) for the full list.

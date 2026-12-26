@@ -30,7 +30,7 @@ A round, step by step
    - The line-up's first reading is trusted when it is within 2 in and 15 degrees of the tub carried through his moves.
    - A turn under 18 degrees is a short timed pulse, run at 0.65 of the long arc's seconds per degree and never under 0.4 s (`G2_BASKET_NUDGE_SCALE=1` reverts).
    - A tub lost after a back-up is not looked for again from the same spot: he steps forward or turns toward it.
-9. A follow-up throw goes out as soon as the line-up is aligned; the spoken result of the attempt before and the verdict step wait until the lob is sent.
+9. A follow-up throw goes out as soon as the line-up is aligned; the spoken result of the attempt before and the verdict step wait until the lob is sent. He does not lie down and stand up again first, even when he has been standing for more than 8 seconds; only legs that have given way are recovered before the throw.
 
 Spoken cues: "searching for the puck", "searching for the basket", "target acquired", and "Got it." or "Missed." at the end of an attempt. Every session opens with "Power level N percent."; all 101 of those lines are pre-made at idle, so a session that freed the speech engine to save memory does not load it again (about 80 MB).
 

@@ -201,11 +201,12 @@ def stand_age_s(robot) -> float | None:
         return None
 
 
-def sag_check_before_send(robot, say=print) -> dict:
+def sag_check_before_send(robot, say=print, restand: bool = True) -> dict:
     """The shared pre-move check run right before each send of a scripted skill played standing (owner, 2026-12-11: he stood still long enough for the confirm picture that the legs sagged, then threw on them).
     Two parts. (1) The age rule: a stand older than STAND_AGE_MAX_S (`stand_age_s`) is renewed first with the robot's own `rest_then_stand` (the eased lie-down then the eased stand-up, no other stand-up); `restood` is True and no tilt read follows,
     the stand is fresh; then PRETHROW_IDLE_S (1.5 s, `prethrow_idle_s`, G2_PRETHROW_IDLE_S=0 reverts) of idle before the send, because the board ignored a send made right after a re-stand. G2_PRETHROW_RESTAND=0 turns this part off. (2) Otherwise the check `SerialRobot.stand_up` makes (the timed sag check after SAG_CHECK_AFTER_S standing still and the move gate): a sag is answered by the robot's own `recover_sag`,
     a body past the fall angle is laid in rest by `_already_fell`.
+    `restand=False`: no age rule for this send, whatever the stand's age (the basket goal's follow-up throw, which is already lined up: lying down and standing up again moves him off his aim); part (2) still runs.
     Returns {"outcome": "ok"/"fell"/..., "tilt": [pitch, roll] read (the sag's when it recovered), "recovered": bool, "restood": bool, "stand_age_s": seconds or None, "seconds"}; {"outcome": "skipped"} when the robot has no stand_up. One line is printed.
     G2_PRETHROW_SAG_CHECK=0 turns the whole check off ({"outcome": "off"}: the script goes out as before 2026-12-11)."""
     if _off("G2_PRETHROW_SAG_CHECK"):
@@ -216,9 +217,9 @@ def sag_check_before_send(robot, say=print) -> dict:
         return {"outcome": "skipped"}
     age = stand_age_s(robot)
     t0 = time.monotonic()
-    restand = getattr(robot, "rest_then_stand", None)
-    if prethrow_restand_on() and age is not None and age > STAND_AGE_MAX_S and callable(restand):
-        outcome = restand()
+    renew = getattr(robot, "rest_then_stand", None)
+    if restand and prethrow_restand_on() and age is not None and age > STAND_AGE_MAX_S and callable(renew):
+        outcome = renew()
         idle = 0.0 if outcome == "fell" else prethrow_idle_s()                  # a short idle on the fresh stand before the send (under SAG_CHECK_AFTER_S; `_stood_at` is untouched, so the stand ages from its completion and 1.5 s is far under STAND_AGE_MAX_S)
         if idle > 0:
             time.sleep(idle)
@@ -247,9 +248,10 @@ class _FellBeforeSend(Exception):
     """The pre-send check found him fallen: nothing is sent."""
 
 
-def play(a, script: dict, overrides: dict, link=None, robot=None, looker=None, rest_after: bool = True, on_send=None) -> dict:
+def play(a, script: dict, overrides: dict, link=None, robot=None, looker=None, rest_after: bool = True, on_send=None, restand: bool = True, pack: tuple | None = None) -> dict:
     """Play one scripted skill (the body of `main`). With no `link` it opens the serial port itself and lays him in rest at the end, as `main` always did. A caller that runs several stages on one connection
-    (the basket run) passes its own open `link` (and `robot`, and a warmed `looker` for the grip look) and `rest_after=False`; `on_send(monotonic_time)` is called just before the script is written to the board (the basket run starts its picture burst there). Returns {"ok", "res", "path", "grip", "pack_pct", "fell"}; "ok" is False when nothing was sent."""
+    (the basket run) passes its own open `link` (and `robot`, and a warmed `looker` for the grip look) and `rest_after=False`; `on_send(monotonic_time)` is called just before the script is written to the board (the basket run starts its picture burst there). Returns {"ok", "res", "path", "grip", "pack_pct", "fell"}; "ok" is False when nothing was sent.
+    `restand=False`: the pre-throw check never renews an old stand (`sag_check_before_send`). `pack`: the gate's (ok, percent, volts) the caller has just read, used instead of a new read here."""
     out: dict = {"ok": False}
     if a.gyro_off:
         os.environ["G2_GYRO_BALANCE"] = "0"                  # every gB the link would write becomes gb, and the stand-up does not turn it on for the rise
@@ -265,7 +267,7 @@ def play(a, script: dict, overrides: dict, link=None, robot=None, looker=None, r
     if a.gyro_off:
         link.send("gb", read_reply=False, settle=0.0)        # the gyro balance off, whatever state the board is in
         time.sleep(0.2)
-    ok, pct, volts = battery.motion_gate(link)
+    ok, pct, volts = battery.motion_gate(link) if pack is None else pack
     print("battery:", f"{pct}% ({volts:.2f} V)" if pct is not None else "UNREADABLE", "-> ok" if ok else "-> NOT OK: stopping")
     if not ok:
         return out
@@ -298,7 +300,7 @@ def play(a, script: dict, overrides: dict, link=None, robot=None, looker=None, r
         if not a.from_rest and not a.attention:
             # Standing: the shared pre-move sag check, as before every walk, turn and back-up (owner, 2026-12-11). Before the pick-up when there is one (pickF moves every leg; its end pose is
             # not the stand the check compares with), else right before the joints are read, so the plan starts from the stand he is in after any recovery.
-            sag_check = sag_check_before_send(robot)
+            sag_check = sag_check_before_send(robot, restand=restand)
             last_check[0] = time.monotonic()
             if sag_check["outcome"] == "fell":
                 print("he has fallen (pre-throw sag check): nothing was sent")
@@ -347,7 +349,7 @@ def play(a, script: dict, overrides: dict, link=None, robot=None, looker=None, r
             if not a.from_rest and not a.attention and not a.pick and (last_check[0] is None or time.monotonic() - last_check[0] >= SEND_CHECK_GAP_S):
                 # Right before EACH send, the resend included (owner, 2026-12-11: the lob went out 4 to 5 s after a check that passed, and again 3 to 4 s later when no K echo came: he sagged in between). With a pick-up the check ran before it
                 # (pickF's end pose is not the stand the check compares with), so a send after it is not checked here.
-                rec = sag_check_before_send(robot)
+                rec = sag_check_before_send(robot, restand=restand)
                 last_check[0] = time.monotonic()
                 rec["before_send"] = len(send_checks) + 1
                 send_checks.append(rec)

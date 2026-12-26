@@ -34,6 +34,10 @@ Registered exceptions:
   - The request: "approved" to the second-shot sag fix list (throw straight after the line-up, bookkeeping after the lob), 2026-12-11.
   - The code: `behavior/basket_run.py` (`run_after_throw_jobs`, `read_pack_ahead`, `RealEnv.read_pack_ahead`), `goals/basket.py` (`throw_first`, `defer_after_throw`) and `goals/runner.py` (`_after_throw`), all tagged `MODE-SPECIFIC(basket_run.py, 2026-12-11)`.
   - The scope: in the basket goal, when another attempt follows at once, the pack-gate reads are taken before the last line-up, and the spoken result, the owner-verdict step and the standing-still pause run after the lob is sent instead of between the aligned picture and the lob. The pack gate's own rule is unchanged: a low pack still stops him between attempts.
+- The basket goal's follow-up throw without the lie-down (2026-12-26, this mode only):
+  - The request: "don't have him sit down before he takes the follow up shot, just have him take the shot quicker so the servos don't sag."
+  - The code: `behavior/basket_run.py` (`_attempt_once`, `RealEnv.throw`), tagged `MODE-SPECIFIC(basket_run.py, 2026-12-26)`; `behavior/scripted_skill.py` takes it as `restand=False`.
+  - The scope: a throw whose attempt began with the puck already in the claw goes out from the line-up, whatever the age of the stand. The sag check still runs, and legs that have given way are still recovered. Every other scripted skill, and the round's first throw, keep the 8 second rule. `G2_FOLLOWUP_RESTAND=1` puts the lie-down back.
 - The exploration's clear-path check and go-around (2026-12-17, this mode only):
   - The request: "we can also try to bake in some turn around a skinny object and resume course if you think that is doable ... limit these to exploration mode for now."
   - The code: `behavior/driver.py` (`_clear_path_check`, `_go_around`), tagged `MODE-SPECIFIC(behavior/driver.py, 2026-12-17)`.
