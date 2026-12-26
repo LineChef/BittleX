@@ -281,6 +281,16 @@ def basket_facts(rec: dict, cfg: dict) -> dict:
             "lineup_s": round(sum((s.get("move_s") or 0) + (s.get("look_s") or 0) for s in steps), 1) if steps else None, "lineup_steps": len(steps)}
 
 
+def lay_verdicts(journal: list) -> list:
+    """An attempt the owner marked wrong (`g2goal verdict GOAL N wrong`) is not counted anywhere on the page, as in the goals' own records; the newest verdict on an attempt wins."""
+    latest = {(r.get("goal"), r.get("session"), r.get("index")): r.get("verdict") for r in journal if r.get("kind") == "verdict"}
+    for r in journal:
+        if r.get("kind") == "attempt" and latest.get((r.get("goal"), r.get("session"), r.get("index"))) == "wrong":
+            out = r.get("outcome") or {}
+            r["outcome"] = {**out, "score": None, "success": False, "code": "marked_wrong", "text": "marked wrong, not counted. He had logged: " + (out.get("text") or out.get("code") or "?")}
+    return journal
+
+
 def history(journal: list, goal: str, upto: float, n: int = 8) -> list:
     """Successes and counted attempts of the goal's last n hardware sessions (gaps over 6 hours), newest last. Only the newest scoring rules: older scores do not compare."""
     rows = [r for r in journal if r.get("kind") == "attempt" and r.get("goal") == goal and (r.get("outcome") or {}).get("score") is not None and ts(r.get("time")) <= upto]
@@ -410,7 +420,7 @@ def goals(journal: list, a: float, b: float) -> list:
 
 def build(pull: str, at: str | None, fresh: dict | None = None) -> dict:
     mem_rows = jl(pick(pull, "memory_log.jsonl", f"{G2MEM}/goals/memory_log.jsonl"))
-    journal = jl(pick(pull, "goal_journal.jsonl", f"{G2MEM}/goals/goal_journal.jsonl"))
+    journal = lay_verdicts(jl(pick(pull, "goal_journal.jsonl", f"{G2MEM}/goals/goal_journal.jsonl")))
     cl = clusters([ts(r["t"]) for r in mem_rows if r.get("kind") == "sample"])
     if not cl:
         raise SystemExit("no memory-log samples: nothing to build a session from")
