@@ -2198,6 +2198,7 @@ class PictureSaver:
 
 CONFIRM_DIM_S = 1.2            # the wait before the second picture that confirms a ball only the loose "dim" pass found (the camera's frames are about 1 s old)
 CONFIRM_BEARING_DEG = 15.0     # the second picture must show it within this many degrees of where the first did
+EXPECTED_DIST_IN, EXPECTED_DIST_SHARE = 2.0, 0.3   # (owner approved 2026-12-26) a dim ball within CONFIRM_BEARING_DEG and this far (the larger of the two) of where the track has it needs no second picture: 3 to 4 s of standing saved each time
 
 
 SAME_SCENE_DIFF = 3.0          # mean grey-level difference (0-255, on a 24x24 thumbnail) under which two pictures from the same still pose are the same scene
@@ -2218,15 +2219,30 @@ def _same_scene(a, b) -> bool:
     return a is not None and b is not None and len(a) == len(b) and sum(abs(x - y) for x, y in zip(a, b)) / len(a) < SAME_SCENE_DIFF
 
 
-def confirm_ball(camera, ball: BallReading | None, sleep=time.sleep, trace: list | None = None) -> BallReading | None:
-    """A ball only the loose "dim" pass found (it also takes round green things on the floor, 2026-11-01) counts only when the next picture shows it again, within CONFIRM_BEARING_DEG.
-    Any other reading is returned as it is."""
+def as_expected(ball: BallReading, expected: tuple | None) -> bool:
+    """The reading is where the last pictures and his moves since say the ball is (`BallTrack.expected`)."""
+    if expected is None or getattr(ball, "touches_edge", False):
+        return False
+    dist, bearing = expected
+    return abs(ball.bearing_deg - bearing) <= CONFIRM_BEARING_DEG and abs(ball.distance_in - dist) <= max(EXPECTED_DIST_IN, EXPECTED_DIST_SHARE * dist)
+
+
+def confirm_ball(camera, ball: BallReading | None, sleep=time.sleep, trace: list | None = None, expected: tuple | None = None) -> BallReading | None:
+    """A ball only the loose "dim" pass found (it also takes round green things on the floor, 2026-11-01) counts only when the next picture shows it again, within CONFIRM_BEARING_DEG,
+    or when it is where the ball is `expected` (distance, bearing: the chase's track; a first sighting has none). Any other reading is returned as it is."""
     if ball is None or getattr(ball, "via", "normal") != "dim":
         return ball
+    if as_expected(ball, expected):
+        log.info("dim ball where it was expected (%.1f in %+.0f deg, expected %.1f in %+.0f deg): no second picture", ball.distance_in, ball.bearing_deg, *expected)
+        if trace is not None:
+            trace.append({"kind": "dim_expected", "ball": _ball_dict(ball), "expected": [round(expected[0], 1), round(expected[1], 1)]})
+        return ball
+    t0 = time.monotonic()
     sleep(CONFIRM_DIM_S)
     jpeg = quick_look(camera)
     again = find_ball(jpeg) if jpeg else None
     ok = again is not None and abs(again.bearing_deg - ball.bearing_deg) <= CONFIRM_BEARING_DEG
+    log.info("dim ball: the second picture says %s, %.1f s", "yes" if ok else "no", time.monotonic() - t0)
     if trace is not None:
         trace.append({"kind": "dim_confirm", "ok": ok, "first": _ball_dict(ball), "second": _ball_dict(again)})
     return again if ok else None
@@ -2540,7 +2556,7 @@ def _chase_loop(robot: Robot, camera: Camera, stop: Callable[[], bool], *, plann
                 say(f"[{steps}] no picture from the camera: looking again")
                 note(kind="no_picture")
                 continue
-            ball = timed("confirm", confirm_ball, camera, timed("find", bf_find_ball_or_color, jpeg, planner.ball_color), sleep, trace)         # a ball only the loose pass found needs a second picture (user, 2026-11-01: false balls)
+            ball = timed("confirm", confirm_ball, camera, timed("find", bf_find_ball_or_color, jpeg, planner.ball_color), sleep, trace, planner.track.expected())         # a ball only the loose pass found needs a second picture (user, 2026-11-01: false balls)
             if ball is None:
                 miss_log.note_miss(jpeg, "chase_look")
             if saver is not None:

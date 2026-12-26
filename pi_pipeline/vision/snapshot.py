@@ -226,6 +226,7 @@ class CameraSnapshotter:
         self._sensor_opt, self._ae_bump, self._timeout_s = sensor_opt, ae_bump, timeout_s
         self._factory, self._sleep, self._clock = serial_factory, sleep, clock
         self._reask_s = reask_s                            # (0.9, was 1.5: the camera port's readline waits up to 1 s, so the first check came at 2 to 2.5 s and 13 pictures in two drill trials took 2.95 s instead of 0.47 s, 2026-11-27; a normal answer takes 0.5 s, so a check at about 1 s re-asks only a dropped request) no picture this long after a request: ask once more (the module drops the first request after a pause, and the second answers in about half a second: a full 8 s wait per picture left G2 standing 21 s in one look, 2026-11-25); 0 = never re-ask
+        self._discard_s = 0.0                              # how long the last thrown-away picture took, for the next picture's time line
         self.still_timeout_s: float | None = None          # a caller that takes quick pictures between moves sets how long the stillness wait may last (None: the waiter's own 6 s)
         self._wait_still = wait_still                       # optional callable() -> bool | None: wait until G2's body has stopped swaying (the IMU), right before the shot
         self._ser = None
@@ -491,10 +492,12 @@ class CameraSnapshotter:
     def discard_one(self) -> None:
         """Throw away one picture (no save, no click). The Grove module answers a request with the picture it took at the PREVIOUS request (2026-11-01, claw pictures at every wait up to
         4 s: the first look after an arm move showed the pose before it, the second the new one), so a look that must show what is in front of G2 now asks twice and keeps the second. Never raises."""
+        t0 = self._clock()
         try:
             with self._lock:
                 self._open()
                 self._grab_one()
+            self._discard_s = self._clock() - t0
         except Exception:  # noqa: BLE001
             log.debug("discarding one picture failed", exc_info=True)
             self._ser = None
@@ -516,23 +519,33 @@ class CameraSnapshotter:
     def snapshot(self) -> Snapshot | None:
         """One picture (re-taken in better light if the first is badly exposed), or None if the camera is unavailable or does not answer
         in time. Never raises."""
+        t0, parts = self._clock(), {}
+
+        def lap(name: str) -> None:
+            parts[name] = self._clock() - t0 - sum(parts.values())
+        discard, self._discard_s = self._discard_s, 0.0
         try:
             with self._lock:
                 self._open()
                 # warm up right before the shot (not on the wake word): settle the exposure if the light was not measured recently
                 if self._exposure_check and self._clock() - self._metered_at > self._meter_every_s:
                     self._meter()
+                lap("meter")
                 if self._wait_still is not None:
                     try:
                         self._wait_still(self.still_timeout_s) if self.still_timeout_s else self._wait_still()
                     except Exception:  # noqa: BLE001 -- never stop a picture
                         log.debug("wait for stillness failed", exc_info=True)
+                lap("still")
                 snap = self._grab_one()
+                lap("grab")
                 if snap is None:
                     return None
                 if self._exposure_check:
                     snap = self._balance_exposure(snap)
                     self._metered_at = self._clock()
+                lap("exposure")
+                log.info("picture time: thrown away %.1f, meter %.1f, still %.1f, grab %.1f, exposure %.1f s", discard, parts["meter"], parts["still"], parts["grab"], parts["exposure"])      # where a slow picture's time goes (owner approved 2026-12-26: he stands meanwhile)
                 log.info("camera snapshot: %dx%d, %d bytes, %d detections", snap.width, snap.height, len(snap.jpeg), len(snap.detections))
                 from . import picture_tilt                              # every picture in every mode says how far it is rolled: a tilted picture is a sag hint (owner, 2026-11-10)
                 self.last_tilt = picture_tilt.estimate(snap.jpeg)

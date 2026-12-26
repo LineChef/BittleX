@@ -1588,6 +1588,24 @@ def test_a_ball_only_the_dim_pass_found_needs_a_second_picture():
     assert bc.confirm_ball(FakeCamera([again]), dim, sleep=lambda s: None) is not None
 
 
+def test_a_dim_ball_where_the_track_has_it_needs_no_second_picture():
+    """2026-12-26: three second pictures of a backlit ball he had just seen cost 10.5 s of standing."""
+    from pi_pipeline.vision.ball_finder import BallReading
+    dim = BallReading(100.0, 120.0, 400, 22, 22, 22.0, 10.0, 5.0, False, via="dim")
+    cam = FakeCamera([picture()])                                                             # a second picture would show nothing and drop the ball
+    tr = []
+    assert bc.confirm_ball(cam, dim, sleep=lambda s: None, trace=tr, expected=(11.0, -4.0)) is dim and tr[0]["kind"] == "dim_expected"
+    for exp in (None, (11.0, 25.0), (18.0, 5.0)):                                             # a first sighting, off to the side, much nearer than expected
+        assert bc.confirm_ball(FakeCamera([picture()]), dim, sleep=lambda s: None, expected=exp) is None
+    t = bc._new_track()
+    assert t.expected() is None
+    t.see(BallReading(100.0, 120.0, 400, 22, 22, 22.0, 10.0, 0.0, False))
+    t.walked(4.0)
+    assert t.expected() == (pytest.approx(6.0), pytest.approx(0.0))
+    t.clear()
+    assert t.expected() is None                                                               # a search forgets it: the next dim ball is confirmed
+
+
 def test_a_look_drops_the_old_frame_the_module_answers_with():
     class Cam:
         def __init__(self):

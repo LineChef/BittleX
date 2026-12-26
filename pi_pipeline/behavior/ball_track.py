@@ -54,6 +54,10 @@ class BallTrack:
     def bearing(self) -> float | None:
         return math.degrees(math.atan2(self.x, self.y)) if self.valid else None
 
+    def expected(self) -> tuple[float, float] | None:
+        """(distance in, bearing deg) where the ball should be now, or None when the track is not to be used."""
+        return (math.hypot(self.x, self.y), self.bearing()) if self.valid else None
+
     def see(self, ball):
         """A new picture's reading in, the reading to decide on out: the camera's own when it is good (and the track is refreshed from it), the tracked bearing when it is blind and there is a valid track."""
         self.used_estimate = False
