@@ -10,6 +10,7 @@ import pytest
 sys.path.insert(0, str(Path(__file__).resolve().parent))
 from test_g2_bridge import NODE, TOOLS  # noqa: E402
 from test_g2_owed import A, R, aside, any_change, lock, plant, trained, w  # noqa: E402,F401
+import g2_review_server as SV  # noqa: E402
 
 
 def test_a_locked_folder_is_refused_in_the_exact_words(w, lock):  # noqa: F811
@@ -21,7 +22,7 @@ def test_a_locked_folder_is_refused_in_the_exact_words(w, lock):  # noqa: F811
 
 
 def test_a_refusal_that_ends_in_nothing_was_changed_is_a_sentence():
-    assert R._error_words(R.Refusal("your record is damaged, so nothing was changed")) == "your record is damaged, so nothing was changed."
+    assert SV._error_words(R.base.Refusal("your record is damaged, so nothing was changed")) == "your record is damaged, so nothing was changed."
 
 
 def test_no_copy_from_g2_takes_a_link():

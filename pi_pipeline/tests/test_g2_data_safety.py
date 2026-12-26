@@ -72,15 +72,15 @@ def test_one_bad_details_file_neither_stops_the_filter_nor_joins_training(w):
     ids, rels = named_day(w)
     set_side(w, rels[0], detections=[{"label": "box", "score": None}])
     set_side(w, rels[1], detections=[{"label": "person", "score": 0.9}])
-    assert {r: v["status"] for r, v in R.curation_verdicts().items()} == {rels[0]: "unchecked", rels[1]: "people", rels[2]: R.curation_verdicts()[rels[2]]["status"]}
-    assert R.curation_verdicts()[rels[2]]["status"] in ("kept", "weak")
+    assert {r: v["status"] for r, v in R.base.curation_verdicts().items()} == {rels[0]: "unchecked", rels[1]: "people", rels[2]: R.base.curation_verdicts()[rels[2]]["status"]}
+    assert R.base.curation_verdicts()[rels[2]]["status"] in ("kept", "weak")
     assert "could not check 1 picture" in w.page.data()["filter"] and "could not check 1 picture" in w.app.overview()["pictures"]["filter"]
     r = w.page.review(w.outing()["id"])
     assert r["add"] == 1 and len(r["not_added"]) == 2 and "could not check" in r["filter"]
     out = w.confirm()
     assert out["added"] == 1 and set(w.record()) == {rels[2]}
     assert w.states()[ids[0]] == "named" and w.agree() == 1                   # the one that could not be judged still waits
-    with pytest.raises(R.Refusal if False else ValueError, match="details file"):
+    with pytest.raises(R.base.Refusal if False else ValueError, match="details file"):
         w.app.promote_pictures([rels[0]])
     assert set(w.record()) == {rels[2]}
 
@@ -90,13 +90,13 @@ def test_a_details_file_that_cannot_be_read_keeps_its_picture_out(w, text):
     ids, rels = named_day(w, n=2)
     side(w, rels[0]).write_text(text)
     assert L.details_problem(w.cache / rels[0]) == L.UNREADABLE
-    assert R.curation_verdicts()[rels[0]]["status"] == "unchecked" and R.curation_verdicts()[rels[1]]["status"] in ("kept", "weak")
+    assert R.base.curation_verdicts()[rels[0]]["status"] == "unchecked" and R.base.curation_verdicts()[rels[1]]["status"] in ("kept", "weak")
 
 
 def test_the_picture_s_own_person_detection_counts_whatever_the_filter_says(w, monkeypatch):
     ids, rels = named_day(w, n=1)
     set_side(w, rels[0], detections=[{"label": "person", "score": 0.9}])
-    monkeypatch.setattr(R, "curation_verdicts", lambda: {rels[0]: {"status": "kept", "reason": ""}})
+    monkeypatch.setattr(R.base, "curation_verdicts", lambda: {rels[0]: {"status": "kept", "reason": ""}})
     with pytest.raises(ValueError, match="person"):
         w.app.promote_pictures(rels)
     assert w.page.review(w.outing()["id"])["add"] == 0 and w.training() == []
@@ -108,8 +108,8 @@ def test_without_the_filter_s_libraries_nothing_is_added_and_the_page_says_why(w
     for name in [m for m in sys.modules if m == missing or m.startswith(missing + ".") or m in ("curate_exploration", "curate_captures")]:
         monkeypatch.delitem(sys.modules, name)
     monkeypatch.setitem(sys.modules, missing, None)
-    monkeypatch.setattr(R, "_curation_cache", {"key": None, "rows": {}})
-    assert R.curation_verdicts() == {}
+    monkeypatch.setattr(R.base, "_curation_cache", {"key": None, "rows": {}})
+    assert R.base.curation_verdicts() == {}
     for words in (w.page.data()["filter"], w.app.overview()["pictures"]["filter"], w.page.review(w.outing()["id"])["filter"]):
         assert "could not run" in words and "Pillow and numpy" in words and "no picture can be added" in words
     r = w.page.review(w.outing()["id"])
@@ -169,7 +169,7 @@ def test_tags_and_verdicts_survive_damage_and_undo(w):
     assert (w.cache / "rooms.json").read_text() == good[:-3]
     (w.cache / "rooms.json").write_text(good)
     w.page.undo(said["action"])                                              # still there once the file reads again
-    assert set(R.read_rooms().values()) == {"den"} and w.states()[ids[0]] == "unnamed"
+    assert set(R.base.read_rooms().values()) == {"den"} and w.states()[ids[0]] == "unnamed"
 
 
 @pytest.mark.parametrize("record", ["rooms.json", "guess_verdicts.json", "labeling.json", "promoted.json"])

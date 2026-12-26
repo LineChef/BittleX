@@ -272,15 +272,16 @@ def review(tmp_path, monkeypatch):
 
 
 def test_python_messages_are_not_passed_to_the_page(review):
+    import g2_review_server as SV
     R, _ = review
-    assert R._error_words(R.Refusal("give a name")) == "give a name"
+    assert SV._error_words(R.base.Refusal("give a name")) == "give a name"
     sys.path.insert(0, str(TOOLS))
     import g2_goal_edits
     with pytest.raises(ValueError) as refused:
         g2_goal_edits.argv_for({"op": "format_disk"})
-    assert R._error_words(refused.value) == "unknown edit 'format_disk'"
+    assert SV._error_words(refused.value) == "unknown edit 'format_disk'"
     for e in (ValueError("invalid literal for int() with base 10: 'a secret line'"), KeyError("a secret key")):
-        assert "secret" not in R._error_words(e)
+        assert "secret" not in SV._error_words(e)
 
 
 def test_every_answer_refuses_to_be_framed(review):

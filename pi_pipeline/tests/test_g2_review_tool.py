@@ -167,31 +167,31 @@ def test_a_picture_without_its_end_marker_is_reported_as_cut_off(tmp_path):
     whole.write_bytes(b"\xff\xd8\xff\xe0data\xff\xd9")
     cut.write_bytes(b"\xff\xd8\xff\xe0data")
     padded.write_bytes(b"\xff\xd8\xff\xe0data" + b"\x00" * 40)                                   # the camera pads a short buffer with zeros
-    assert mod.picture_is_cut_off(whole) is False and mod.picture_is_cut_off(cut) is True and mod.picture_is_cut_off(padded) is True
-    assert mod.picture_is_cut_off(tmp_path / "missing.jpg") is None
+    assert mod.base.picture_is_cut_off(whole) is False and mod.base.picture_is_cut_off(cut) is True and mod.base.picture_is_cut_off(padded) is True
+    assert mod.base.picture_is_cut_off(tmp_path / "missing.jpg") is None
 
 
 def test_marking_a_picture_as_a_person_is_remembered_beside_the_pictures_and_is_reversible(tmp_path, monkeypatch):
-    monkeypatch.setattr(G, "CACHE", tmp_path)
+    monkeypatch.setattr(G.base, "CACHE", tmp_path)
     app = G.App(G.Remote("pi", runner=FakePi()))
     rel = "survey/20261007/after_bow_1.jpg"
     assert app.mark_people([rel], True) == {"marked": [rel], "unmarked": []}
-    assert json.loads((tmp_path / "people.json").read_text()) == [rel] and G.read_people_marks() == {rel}
-    assert app.mark_people([rel], False) == {"marked": [], "unmarked": [rel]} and G.read_people_marks() == set()
+    assert json.loads((tmp_path / "people.json").read_text()) == [rel] and G.base.read_people_marks() == {rel}
+    assert app.mark_people([rel], False) == {"marked": [], "unmarked": [rel]} and G.base.read_people_marks() == set()
     with pytest.raises(ValueError):
         app.mark_people(["../../etc/passwd.jpg"], True)                                              # paths are checked like every other picture action
 
 
 def test_a_verdict_on_g2s_guess_is_remembered_by_file_name_and_can_be_cleared(tmp_path, monkeypatch):
-    monkeypatch.setattr(G, "CACHE", tmp_path)
+    monkeypatch.setattr(G.base, "CACHE", tmp_path)
     app = G.App(G.Remote("pi", runner=FakePi()))
     rel = "survey/20261007/after_bow_1.jpg"
     app.mark_guesses([rel], "wrong")
-    assert G.read_guess_verdicts() == {"after_bow_1.jpg": "wrong"}
+    assert G.base.read_guess_verdicts() == {"after_bow_1.jpg": "wrong"}
     app.mark_guesses(["named/mug/after_bow_1.jpg"], "right")                                   # accepting moves the picture: the verdict follows the file name
-    assert G.read_guess_verdicts() == {"after_bow_1.jpg": "right"}
+    assert G.base.read_guess_verdicts() == {"after_bow_1.jpg": "right"}
     app.mark_guesses([rel], None)
-    assert G.read_guess_verdicts() == {}
+    assert G.base.read_guess_verdicts() == {}
     with pytest.raises(ValueError):
         app.mark_guesses(["../../etc/passwd.jpg"], "wrong")
 
@@ -208,7 +208,7 @@ def test_the_records_are_counted_in_the_database(tmp_path):
 
 
 def test_the_walls_tab_lists_recognition_shots_with_their_labels_and_the_roam_ring_apart_from_the_object_pictures(tmp_path, monkeypatch):
-    monkeypatch.setattr(G, "WALL_CACHE", tmp_path)
+    monkeypatch.setattr(G.base, "WALL_CACHE", tmp_path)
     (tmp_path / "ring").mkdir()
     for n in ("shot_003.jpg", "shot_009.jpg"):
         (tmp_path / n).write_bytes(b"\xff\xd8\xff")
@@ -240,9 +240,9 @@ def test_the_filter_marks_bad_and_duplicate_pictures_automatically_and_only_labe
     from PIL import Image
     from tools import g2_review as gr
     cache = tmp_path / "explore"
-    monkeypatch.setattr(gr, "CACHE", cache)
-    monkeypatch.setattr(gr, "PROMOTED", tmp_path / "training_data" / "exploration" / "promoted")
-    gr._curation_cache.update(key=None, rows={})
+    monkeypatch.setattr(gr.base, "CACHE", cache)
+    monkeypatch.setattr(gr.base, "PROMOTED", tmp_path / "training_data" / "exploration" / "promoted")
+    gr.base._curation_cache.update(key=None, rows={})
 
     def jpg(path, base, noise=0):
         import random
@@ -258,7 +258,7 @@ def test_the_filter_marks_bad_and_duplicate_pictures_automatically_and_only_labe
     jpg(cache / "survey/20261010/after_bow_a.jpg", 110, 1)
     jpg(cache / "survey/20261010/after_bow_dark.jpg", 4, 2)               # far too dark: filtered
     jpg(cache / "named/mug/mug_a.jpg", 120, 3)
-    v = gr.curation_verdicts()
+    v = gr.base.curation_verdicts()
     assert v["survey/20261010/after_bow_dark.jpg"]["status"] == "rejected"
     assert v["survey/20261010/after_bow_a.jpg"]["status"] in ("kept", "weak") and v["named/mug/mug_a.jpg"]["status"] in ("kept", "weak")
     app = gr.App.__new__(gr.App)
@@ -269,9 +269,9 @@ def test_the_filter_marks_bad_and_duplicate_pictures_automatically_and_only_labe
     out = app.promote_pictures(["named/mug/mug_a.jpg"])
     assert calls == [["pi_pipeline.vision.promoted_loader", "add", "named/mug/mug_a.jpg"]]          # promotion queues the picture for the robot's gallery
     assert out["promoted"] == ["named/mug/mug_a.jpg"] and out["gallery"]["deferred"] is False and (tmp_path / "training_data/exploration/promoted/mug/mug_a.jpg").exists()
-    assert gr.read_promoted() == {"named/mug/mug_a.jpg": "exploration/promoted/mug/mug_a.jpg"}
+    assert gr.base.read_promoted() == {"named/mug/mug_a.jpg": "exploration/promoted/mug/mug_a.jpg"}
     assert app.promote_pictures(["named/mug/mug_a.jpg"], False) == {"unpromoted": ["named/mug/mug_a.jpg"]} and len(calls) == 1      # taking it out does not touch the gallery
-    assert gr.read_promoted() == {} and not (tmp_path / "training_data/exploration/promoted/mug/mug_a.jpg").exists()
+    assert gr.base.read_promoted() == {} and not (tmp_path / "training_data/exploration/promoted/mug/mug_a.jpg").exists()
 
 
 def test_a_wrong_detector_tag_you_removed_no_longer_sets_the_picture_aside_as_a_person(tmp_path, monkeypatch):
@@ -280,8 +280,8 @@ def test_a_wrong_detector_tag_you_removed_no_longer_sets_the_picture_aside_as_a_
     from PIL import Image
     from tools import g2_review as gr
     cache = tmp_path / "explore"
-    monkeypatch.setattr(gr, "CACHE", cache)
-    gr._curation_cache.update(key=None, rows={})
+    monkeypatch.setattr(gr.base, "CACHE", cache)
+    gr.base._curation_cache.update(key=None, rows={})
     path = cache / "survey/20261010/after_bow_x.jpg"
     path.parent.mkdir(parents=True)
     im = Image.new("RGB", (96, 96))
@@ -293,12 +293,12 @@ def test_a_wrong_detector_tag_you_removed_no_longer_sets_the_picture_aside_as_a_
     path.write_bytes(buf.getvalue())
     side = path.with_suffix(".json")
     side.write_text(json.dumps({"pose": "after_bow", "time": "2026-10-10 18:00:00", "detections": [{"label": "person", "score": 0.9}]}))
-    assert gr.curation_verdicts()["survey/20261010/after_bow_x.jpg"]["status"] == "people"
+    assert gr.base.curation_verdicts()["survey/20261010/after_bow_x.jpg"]["status"] == "people"
     side.write_text(json.dumps({"pose": "after_bow", "time": "2026-10-10 18:00:00", "detections": [{"label": "person", "score": 0.9}], "dismissed_labels": ["person"]}))
     import os
     import time
     os.utime(side, (time.time() + 5, time.time() + 5))
-    assert gr.curation_verdicts()["survey/20261010/after_bow_x.jpg"]["status"] in ("kept", "weak")      # the removed tag no longer counts; the record stays in the sidecar
+    assert gr.base.curation_verdicts()["survey/20261010/after_bow_x.jpg"]["status"] in ("kept", "weak")      # the removed tag no longer counts; the record stays in the sidecar
 
 
 def test_opening_the_pictures_view_adds_nothing_to_training(tmp_path, monkeypatch):
@@ -308,9 +308,9 @@ def test_opening_the_pictures_view_adds_nothing_to_training(tmp_path, monkeypatc
     from PIL import Image
     from tools import g2_review as gr
     cache = tmp_path / "explore"
-    monkeypatch.setattr(gr, "CACHE", cache)
-    monkeypatch.setattr(gr, "PROMOTED", tmp_path / "training_data" / "exploration" / "promoted")
-    gr._curation_cache.update(key=None, rows={})
+    monkeypatch.setattr(gr.base, "CACHE", cache)
+    monkeypatch.setattr(gr.base, "PROMOTED", tmp_path / "training_data" / "exploration" / "promoted")
+    gr.base._curation_cache.update(key=None, rows={})
 
     def jpg(path, base, seed):
         r = random.Random(seed)
@@ -329,7 +329,7 @@ def test_opening_the_pictures_view_adds_nothing_to_training(tmp_path, monkeypatc
     app.remote = type("R", (), {"pictures": lambda self, *a: [dict(i) for i in items], "call": lambda self, args: calls.append(args) or {"loaded": [], "deferred": False}})()
     out = app.pictures()
     out = app.pictures()
-    assert calls == [] and gr.read_promoted() == {} and not (tmp_path / "training_data").exists()          # nothing joins training by looking
+    assert calls == [] and gr.base.read_promoted() == {} and not (tmp_path / "training_data").exists()          # nothing joins training by looking
     assert [p["promoted"] for p in out] == [False, False] and [p["queue"] for p in out] == [None, "unnamed"]      # one named before is listed as not in training, not as work
 
 
@@ -353,7 +353,7 @@ def test_wall_pictures_can_be_trashed_restored_and_roam_pictures_labelled_with_t
     (wc / "ring").mkdir(parents=True)
     (wc / "ring" / "wall_20261010_170000_near.jpg").write_bytes(b"y")
     (wc / "wall_dryrun.jsonl").write_text(json.dumps({"pic": "wall_20261010_170000_near.jpg", "state": "near", "nearest_in": 9.7, "group_in": [9.7], "turn": "right"}) + "\n")
-    monkeypatch.setattr(gr, "WALL_CACHE", wc)
+    monkeypatch.setattr(gr.base, "WALL_CACHE", wc)
     app = gr.App.__new__(gr.App)
     row = [r for r in app.walls() if r["src"] == "roam"][0]
     assert row["label"] == "roam: near" and not row["labelled"] and row["estimate"]["nearest_in"] == 9.7
@@ -390,15 +390,15 @@ def test_wall_trash_is_emptied_too(tmp_path, monkeypatch):
 def test_rooms_are_set_by_file_name_survive_naming_can_be_cleared_and_undone(tmp_path, monkeypatch):
     """B11 place memory: the room of a picture is kept on the Mac by file name, so moving the picture into an object's folder keeps it."""
     from tools import g2_review as gr
-    monkeypatch.setattr(gr, "CACHE", tmp_path)
+    monkeypatch.setattr(gr.base, "CACHE", tmp_path)
     app = gr.App.__new__(gr.App)
     out = app.set_rooms({"survey/20261010/after_bow_1.jpg": " Kitchen ", "named/oven/after_bow_2.jpg": "kitchen"})
     assert out == {"set": 2, "previous": {"survey/20261010/after_bow_1.jpg": "", "named/oven/after_bow_2.jpg": ""}}
-    assert gr.read_rooms() == {"after_bow_1.jpg": "kitchen", "after_bow_2.jpg": "kitchen"}
+    assert gr.base.read_rooms() == {"after_bow_1.jpg": "kitchen", "after_bow_2.jpg": "kitchen"}
     back = app.set_rooms({"survey/20261010/after_bow_1.jpg": ""})                  # clear
-    assert back["previous"] == {"survey/20261010/after_bow_1.jpg": "kitchen"} and "after_bow_1.jpg" not in gr.read_rooms()
+    assert back["previous"] == {"survey/20261010/after_bow_1.jpg": "kitchen"} and "after_bow_1.jpg" not in gr.base.read_rooms()
     app.set_rooms(back["previous"])                                                # undo
-    assert gr.read_rooms()["after_bow_1.jpg"] == "kitchen"
+    assert gr.base.read_rooms()["after_bow_1.jpg"] == "kitchen"
     with pytest.raises(ValueError):
         app.set_rooms({"looks/20261010/look_1.jpg": "kitchen"})
     with pytest.raises(ValueError):
@@ -607,7 +607,7 @@ def V_SYNC_TASKS():
 def test_the_rooms_tab_lists_every_tagged_picture_and_a_picture_can_be_moved_to_another_room(tmp_path, monkeypatch):
     """The Rooms tab shows all of a room's tagged pictures (not the first 8), so a mislabelled one can be found; moving or clearing one is the same set_rooms call as the Pictures tab's Room button."""
     from tools import g2_review as gr
-    monkeypatch.setattr(gr, "CACHE", tmp_path)
+    monkeypatch.setattr(gr.base, "CACHE", tmp_path)
     monkeypatch.setenv("HOME", str(tmp_path))
     app = gr.App.__new__(gr.App)
     pics = [{"path": f"survey/20261010/p_{i}.jpg", "name": f"p_{i}", "pose": None, "group": "survey"} for i in range(12)]
@@ -636,3 +636,31 @@ def test_each_sync_step_reports_how_long_it_took(tmp_path):
     path.write_text(json.dumps({"running": True, "step": "pictures", "step_started": 990.0, "index": 3, "total": 4, "done": ["edits", "goals"], "times": {"edits": 2.5, "goals": 61.0}}))
     assert G.App.sync_times(str(path)) == {"edits": 2.5, "goals": 61.0}
     assert G.App.sync_progress(str(path), 1000.0)["times"] == {"edits": 2.5, "goals": 61.0}
+
+
+def test_the_filter_runs_in_the_pipelines_python_when_this_one_lacks_its_libraries(tmp_path, monkeypatch):
+    """The Mac's own python3 has no Pillow or numpy: the page could then add no picture to training, and the sync could not tidy the galleries (2026-12-26)."""
+    from PIL import Image
+    from tools import g2_review as gr
+    base = gr.base
+    f = base.CACHE / "survey" / "20261220" / "after_bow_1.jpg"
+    f.parent.mkdir(parents=True)
+    Image.effect_noise((64, 64), 60).convert("RGB").save(f)
+    monkeypatch.setattr(base, "_curation_cache", {"key": None, "rows": {}})
+    here = base.curation_verdicts()
+    assert list(here) == ["survey/20261220/after_bow_1.jpg"] and base._filter_problem == ""
+    monkeypatch.setattr(base, "_curation_cache", {"key": None, "rows": {}})
+    monkeypatch.setitem(sys.modules, "curate_exploration", None)                 # this Python cannot load it
+    assert base.curation_verdicts() == {} and "Pillow" in base._filter_problem
+    monkeypatch.setattr(base, "FILTER_PYTHON", Path(sys.executable))
+    assert base.curation_verdicts() == here and base._filter_problem == ""
+    monkeypatch.setattr(base, "_curation_cache", {"key": None, "rows": {}})
+    monkeypatch.setattr(base, "FILTER_CALL", "raise ModuleNotFoundError('numpy')")
+    assert base.curation_verdicts() == {} and "Pillow" in base._filter_problem
+    sync = (Path(gr.__file__).parent / "g2_sync.sh").read_text()
+    assert '"$py" "$ROOT/tools/g2_groom.py" --session' in sync
+
+
+def test_no_test_sees_the_real_folders(tmp_path):
+    import g2_review_base as base
+    assert all(str(p).startswith(str(tmp_path)) for p in (base.CACHE, base.WALL_CACHE, base.PICS_ROOT, base.RECOG_ROOT, base.PROMOTED))

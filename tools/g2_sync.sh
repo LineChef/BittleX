@@ -160,7 +160,8 @@ do_task() {
       python3 "$ROOT/tools/g2_cal_verify.py" --quiet --root "$MEM/g2_pictures/recognition_sets" || say "A RECOGNITION SET DIFFERS from its pinned copy: run python3 tools/g2_cal_verify.py --root ~/Desktop/G2Memory/g2_pictures/recognition_sets"
       true ;;
     memorydb) G2_PI="$G2_PI" bash "$ROOT/tools/g2_memory_backup.sh" && prune_memorydb ;;
-    groom)    python3 "$ROOT/tools/g2_groom.py" --session ;;
+    groom)    local py="$ROOT/pi_pipeline/.venv/bin/python"; [ -x "$py" ] || py=python3       # it needs numpy and Pillow, which the Mac's own python3 may not have
+              "$py" "$ROOT/tools/g2_groom.py" --session ;;
     charts)   python3 "$ROOT/tools/gen_goal_charts.py" ;;
     logs)
       mkdir -p "$MEM/logs/diag"

@@ -22,7 +22,9 @@ terms=".gitprivacy-terms"
 if [ -f "$terms" ]; then
   pattern="$(grep -vE '^\s*(#|$)' "$terms" | paste -sd'|' -)"
   if [ -n "$pattern" ]; then
-    n="$(git diff --cached | grep -ciwE "$pattern" || true)"
+    # words the pre-commit hook excuses (pytest's own marker and the like) are excused here too, with the pattern read from the hook, so the two cannot drift apart
+    excuse="$(sed -nE 's/^safe_scrub\(\) \{ sed -E "([^"]*)"; \}$/\1/p' tools/githooks/pre-commit)"
+    n="$(git diff --cached | sed -E "${excuse:-s/^//}" | grep -ciwE "$pattern" || true)"
     if [ "${n:-0}" = "0" ]; then echo "PASS  staged diff: no private terms (count 0)"; else echo "FAIL  staged diff: $n line(s) match the privacy terms"; fail=1; fi
   fi
 else echo "note: no .gitprivacy-terms, the privacy count was skipped"; fi

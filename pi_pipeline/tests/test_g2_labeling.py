@@ -54,9 +54,9 @@ class World:
         monkeypatch.setenv("HOME", str(tmp))
         monkeypatch.setenv("G2_REVIEW_DIR", str(self.mem))
         monkeypatch.delenv("G2_GOALS_DIR", raising=False)
-        monkeypatch.setattr(R, "CACHE", self.cache)
-        monkeypatch.setattr(R, "PROMOTED", self.promoted)
-        monkeypatch.setattr(R, "_curation_cache", {"key": None, "rows": {}})
+        monkeypatch.setattr(R.base, "CACHE", self.cache)
+        monkeypatch.setattr(R.base, "PROMOTED", self.promoted)
+        monkeypatch.setattr(R.base, "_curation_cache", {"key": None, "rows": {}})
         self.cache.mkdir(parents=True)
         self.robot = Robot()
         self.sent = []
@@ -96,7 +96,7 @@ class World:
         return sorted(str(f.relative_to(self.promoted)) for f in self.promoted.rglob("*") if f.is_file()) if self.promoted.exists() else []
 
     def record(self):
-        return R.read_promoted()
+        return R.base.read_promoted()
 
     def confirm(self, i=0):
         o = self.outing(i)
@@ -336,10 +336,10 @@ def test_a_guess_is_recorded_right_or_wrong_and_undo_takes_back_only_its_own_act
         side.write_text(json.dumps({**json.loads(side.read_text()), "guess": {"label": "lamp", "score": 0.9}}))
     first = w.page.name([a], "lamp")
     second = w.page.name([b], "mug")
-    assert first["wrong"] == "" and second["wrong"] == "lamp" and R.read_guess_verdicts() == {a: "right", b: "wrong"}
+    assert first["wrong"] == "" and second["wrong"] == "lamp" and R.base.read_guess_verdicts() == {a: "right", b: "wrong"}
     w.page.name([c], "cat")
     w.page.undo(first["action"])                                                    # an earlier one, by picture
-    assert w.states() == {a: "unnamed", b: "named", c: "named"} and R.read_guess_verdicts() == {b: "wrong"} and w.agree() == 3
+    assert w.states() == {a: "unnamed", b: "named", c: "named"} and R.base.read_guess_verdicts() == {b: "wrong"} and w.agree() == 3
     assert json.loads((w.cache / "survey/20261220" / (a[:-3] + "json")).read_text())["name"] is None
 
 
@@ -348,13 +348,13 @@ def test_the_room_is_set_once_for_the_outing_and_a_new_room_is_offered_afterward
     w.day(1, day="19")
     act = w.page.room(w.outing()["id"], "  Play  Room ")["action"]
     assert w.outing()["room"] == "play room" and "play room" in w.page.data()["rooms"] and w.outing(1)["room"] == ""
-    assert {R.read_rooms()[i] for i in ids} == {"play room"}
+    assert {R.base.read_rooms()[i] for i in ids} == {"play room"}
     w.page.undo(act)
-    assert w.outing()["room"] == "" and "play room" not in w.page.data()["rooms"] and R.read_rooms() == {}
+    assert w.outing()["room"] == "" and "play room" not in w.page.data()["rooms"] and R.base.read_rooms() == {}
     w.page.room(w.outing()["id"], "den")
     w.page.name([ids[0]], "mug")
     w.confirm()
-    assert R.read_rooms()[ids[0]] == "den" and "den" in w.page.data()["rooms"]
+    assert R.base.read_rooms()[ids[0]] == "den" and "den" in w.page.data()["rooms"]
 
 
 def test_set_aside_twins_stay_aside_when_the_better_one_is_named_or_deleted(w):
@@ -429,7 +429,7 @@ def test_the_screen_is_in_the_page_and_builds_no_html_from_text():
     page = R.PAGE
     assert "/*LABEL_UI*/" not in page and "/*LABEL_CSS*/" not in page and "window.labelView=" in page and ".labcols" in page
     assert "innerHTML" not in (TOOLS / "g2_label_ui.js").read_text()
-    assert "_auto_promote" not in (TOOLS / "g2_review.py").read_text()
+    assert "_auto_promote" not in "\n".join(f.read_text() for f in sorted(TOOLS.glob("g2_review*.py")))
 
 
 # ---- the two edit queues

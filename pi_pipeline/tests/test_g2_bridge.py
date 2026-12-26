@@ -133,8 +133,8 @@ def home(tmp_path, monkeypatch):
 
 def _review(home, monkeypatch):
     R = _load("g2_review_bridge", TOOLS / "g2_review.py")
-    monkeypatch.setattr(R, "PROMOTED", home / "training" / "exploration" / "promoted")
-    monkeypatch.setattr(R, "_curation_cache", {"key": None, "rows": {}})
+    monkeypatch.setattr(R.base, "PROMOTED", home / "training" / "exploration" / "promoted")
+    monkeypatch.setattr(R.base, "_curation_cache", {"key": None, "rows": {}})
 
     def no_pi(args):
         raise AssertionError("the first screen must not call the Pi")

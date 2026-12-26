@@ -47,7 +47,7 @@ def tree(tmp_path):
 def test_the_tab_separates_the_objects_and_splits_the_cylinder_and_basket_pictures(tmp_path):
     rv = load("g2_review")
     tree(tmp_path)
-    sets = rv.calibration_sets(tmp_path)
+    sets = rv.base.calibration_sets(tmp_path)
     by = {}
     for s in sets:
         by.setdefault(s["object"], {})[s["title"]] = len(s["items"])
@@ -65,10 +65,10 @@ def test_a_recognition_set_in_the_wall_cache_is_not_listed_twice_once_it_is_a_ha
     rv = load("g2_review")
     jpg(tmp_path / "wall" / "shot_051.jpg")
     (tmp_path / "wall" / "labels.json").write_text(json.dumps({"shot_051": {"label": "cylinder_A", "set": "recog"}}))
-    assert [s["key"] for s in rv.calibration_sets(tmp_path)] == ["wall/recog#Flat on the floor, face A (distance series)"]
+    assert [s["key"] for s in rv.base.calibration_sets(tmp_path)] == ["wall/recog#Flat on the floor, face A (distance series)"]
     jpg(tmp_path / "recognition_sets" / "cylinder_basket" / "shot_051.jpg")
     (tmp_path / "recognition_sets" / "cylinder_basket" / "labels.json").write_text(json.dumps({"shot_051": {"label": "cylinder_A"}}))
-    assert [s["key"] for s in rv.calibration_sets(tmp_path)] == ["recognition_sets/cylinder_basket#Flat on the floor, face A (distance series)"]
+    assert [s["key"] for s in rv.base.calibration_sets(tmp_path)] == ["recognition_sets/cylinder_basket#Flat on the floor, face A (distance series)"]
 
 
 def test_only_calibration_pictures_are_served(tmp_path):
@@ -77,10 +77,10 @@ def test_only_calibration_pictures_are_served(tmp_path):
     ok = ("wall/shot_100.jpg", "claw/20261101_150353/a.jpg", "recognition_sets/cylinder_basket/shot_001.jpg", "explore/named/greenball/session_1_greenball_r01_6in_c_0.jpg",
           "explore/named/greenball-noball/session_1_greenball_r01_6in_c_0.jpg")
     for good in ok:
-        assert rv.cal_image_ok(good, tmp_path) is not None, good
+        assert rv.base.cal_image_ok(good, tmp_path) is not None, good
     for bad in ("people/p.jpg", "explore/named/greenball/greenball_chase_20261108_083818.jpg", "explore/named/chair/session_1_chair_a.jpg", "recognition_sets/../people/p.jpg",
                 "explore/named/greenball/../chair/session_1_chair_a.jpg", "recognition_sets/cylinder_basket/shot_001.png", "../x.jpg", ""):
-        assert rv.cal_image_ok(bad, tmp_path) is None, bad
+        assert rv.base.cal_image_ok(bad, tmp_path) is None, bad
 
 
 def test_the_groom_refuses_a_recognition_set_and_the_ball_sessions_and_the_verifier_catches_a_changed_picture(tmp_path):
@@ -107,18 +107,18 @@ def test_the_tub_set_has_its_own_object_and_sections_never_lumped_under_the_cyli
         jpg(tub / f"shot_{i:03d}.jpg")
         labels[f"shot_{i:03d}"] = {"label": label, "distance_in": 16}
     (tub / "labels.json").write_text(json.dumps(labels))
-    sets = rv.calibration_sets(tmp_path)
+    sets = rv.base.calibration_sets(tmp_path)
     assert {s["object"] for s in sets} == {"Tub"}
     assert {s["title"]: len(s["items"]) for s in sets} == {"16 in series: empty tub (12 to 22 in, and 16 in left and right)": 2, "16 in: puck inside the tub": 1, "16 in: puck outside the tub or out of view": 2,
                                                           "8 in: empty tub": 1, "8 in: puck inside the tub": 2, "8 in: puck outside the tub": 1, "Other pictures": 1}
     assert all(s["protected"] and "clear tub" in s["note"] for s in sets)
-    assert rv.cal_image_ok("recognition_sets/tub/shot_000.jpg", tmp_path) is not None
+    assert rv.base.cal_image_ok("recognition_sets/tub/shot_000.jpg", tmp_path) is not None
 
 
 def test_the_claw_pan_pictures_are_titled_by_what_the_test_was_and_when(tmp_path):
     rv = load("g2_review")
     for d in ("20261101_150353", "sit_20261101", "two_20261101_151514"):
         jpg(tmp_path / "claw" / d / "a.jpg")
-    titles = {s["key"]: s["title"] for s in rv.calibration_sets(tmp_path)}
+    titles = {s["key"]: s["title"] for s in rv.base.calibration_sets(tmp_path)}
     assert titles == {"claw/20261101_150353": "Claw pan sign test (straight, pan + and pan -), 2026-11-01 3:03 PM", "claw/sit_20261101": "Claw pan sign test from the sit pose (home, pan +35 and -35), 2026-11-01",
                       "claw/two_20261101_151514": "Claw pan -35 repeat, 2026-11-01 3:15 PM"}

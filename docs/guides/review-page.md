@@ -24,7 +24,7 @@ Works without it:
 Prerequisites
 -------------
 
-- A dev machine (the page is not run on the Pi) with Python 3. The page uses the standard library only, so nothing is installed.
+- A dev machine (the page is not run on the Pi) with Python 3. The page itself uses the standard library only. The filter that checks new pictures before they can join training needs Pillow and numpy, so the page runs that filter with the Python in `pi_pipeline/.venv`; without it no picture can be added.
 - The shell helpers loaded: `source tools/g2_aliases.sh`.
 - `G2_PI` set to `user@host` of the Pi, and SSH and `rsync` working to it. The page reads its own copy of G2's data, so it opens with the Pi off, but syncing needs the Pi.
 - A first pull of the Pi's data (`g2pics pull`).

@@ -67,7 +67,7 @@ The capture, curate, promote and upload flow: [`docs/guides/train-vision-model.m
 - [`person_filter.py`](person_filter.py): Finds people in pictures locally so they stay out of the object library.
 - [`curate_exploration.py`](curate_exploration.py): Curates the pictures G2 saved while exploring.
 - [`g2_curate_auto.sh`](g2_curate_auto.sh): Keeps that exploration library curated without being asked.
-- [`g2_review.py`](g2_review.py): The review page behind `g2pics` and `g2pimem`: name pictures, edit facts, undo wrong tags, with a Trash and Undo.
+- [`g2_review.py`](g2_review.py): The review page behind `g2pics` and `g2pimem`: name pictures, edit facts, undo wrong tags, with a Trash and Undo. Its code is in `g2_review_*.py`; [`g2_review_map.md`](g2_review_map.md) says which file does what, and how to change it safely.
 - [`label_objects.py`](label_objects.py): Reviews and labels the object-recognition gallery.
 - [`eval_embedder.py`](eval_embedder.py), [`eval_rooms.py`](eval_rooms.py): Measure how well an embedder tells G2's pictures and rooms apart.
 - [`vision_diag.py`](vision_diag.py): Runs the on-device detector through aggressive post-filtering to diagnose it.

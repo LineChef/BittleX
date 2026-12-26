@@ -44,3 +44,14 @@ def test_inline_scripts_and_pytest_get_readable_names():
     assert sa.shape("python3 - <<'EOF'\nprint(1)\nEOF") == "python inline script"
     assert sa.shape("pi_pipeline/.venv/bin/pytest -n auto") == "pytest"
     assert sa.shape("timeout 60 bash tools/g2_sync.sh run") == "tools/g2_sync.sh run"
+
+
+def test_the_commit_checks_excuse_the_same_words_as_the_hook():
+    """The check script reads the hook's own list of excused words; if the hook's line changes shape, nothing would be excused and every test file would be stopped (2026-12-25)."""
+    import re
+    import subprocess
+    from pathlib import Path
+    tools = Path(__file__).resolve().parents[2] / "tools"
+    line = next(row for row in (tools / "g2_precommit_checks.sh").read_text().splitlines() if row.strip().startswith("excuse="))
+    out = subprocess.run(["bash", "-c", line.strip() + '; echo "+@pytest.mark.skipif(x) and a name" | sed -E "$excuse"'], capture_output=True, text=True, cwd=tools.parent)
+    assert out.returncode == 0 and re.fullmatch(r"\+@\.skipif\(x\) and a name\n", out.stdout), out

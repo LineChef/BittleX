@@ -194,7 +194,7 @@ def test_the_copies_from_g2_bring_everything_of_his_and_no_record_of_this_mac(tm
 
 
 def test_every_copy_command_leaves_the_records_out():
-    for name in ("g2_review.py", "g2_curate_auto.sh", "g2_aliases.sh", "g2_sync.sh"):
+    for name in (*(f.name for f in sorted(TOOLS.glob("g2_review*.py"))), "g2_curate_auto.sh", "g2_aliases.sh", "g2_sync.sh"):
         for line in (TOOLS / name).read_text().splitlines():
             if "rsync -a" in line and (".local/share/g2/explore_pictures/" in line or "g2_wall_pics/" in line):
                 assert "--exclude='/*.*'" in line or '"--exclude=/*.*"' in line or "*FROM_G2" in line or "*opts" in line, (name, line)
@@ -208,7 +208,7 @@ def test_a_bad_list_is_set_aside_once_and_changes_go_on(w, text):
     trained(w, 1)
     owed_file(w).write_text(text)
     any_change(w)
-    assert R.read_rooms() and len(aside(w)) == 1 and A.owed(w.cache) == [] and notice(w)
+    assert R.base.read_rooms() and len(aside(w)) == 1 and A.owed(w.cache) == [] and notice(w)
     w.app.set_rooms({w.spare: "den"})
     assert not notice(w)
 

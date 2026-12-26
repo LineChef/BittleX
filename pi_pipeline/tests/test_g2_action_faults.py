@@ -13,6 +13,7 @@ import pytest
 
 sys.path.insert(0, str(Path(__file__).resolve().parent))
 from test_g2_labeling import L, Q, R  # noqa: E402
+import g2_review_server as SV  # noqa: E402
 from test_g2_recognition import CLEAR, FAR, NEAR, W, Walls  # noqa: E402
 
 EXPLORE, WALL = "pi_pipeline.vision.exploration_pictures", "pi_pipeline.vision.wall_pictures"
@@ -348,7 +349,7 @@ def _holds(w, action, stuck, before, out, error):
         honest(w, before, after, out, error)
     left = L.g2_action.owed(w.cache)
     if left:
-        assert "did not finish" in R.filter_words() or not stuck and "did not finish" in L.g2_action.unfinished(w.cache), "a step is owed and the page does not say so"
+        assert "did not finish" in R.base.filter_words() or not stuck and "did not finish" in L.g2_action.unfinished(w.cache), "a step is owed and the page does not say so"
         w.app.review_apply()                                    # the next change (this one changes nothing of its own: G2 is off)
         assert L.g2_action.owed(w.cache) == [], "the next change did not finish what was owed"
         after = w.state()
@@ -608,7 +609,7 @@ def test_the_words_for_damaged_labels_and_for_a_missing_library(s):
     (s.cache / "rooms.json").write_text("{")
     with pytest.raises(ValueError, match="your room labels on this Mac are damaged"):
         s.page.name([s.u], "cup")
-    assert R._error_words(ModuleNotFoundError("x", name="numpy")) == "numpy, which this needs, could not be loaded on this Mac"
+    assert SV._error_words(ModuleNotFoundError("x", name="numpy")) == "numpy, which this needs, could not be loaded on this Mac"
 
 
 def test_the_filter_warning_names_the_picture_and_recognition_shows_it(s):

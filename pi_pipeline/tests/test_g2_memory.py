@@ -18,7 +18,7 @@ FACTS = ["The floor is wood.", "The mat is blue.", "The tub holds the puck."]
 @pytest.fixture
 def m(tmp_path, monkeypatch):
     w = World(tmp_path, monkeypatch)
-    monkeypatch.setattr(R, "WALL_CACHE", w.mem / "g2_pictures" / "walls" / "raw")
+    monkeypatch.setattr(R.base, "WALL_CACHE", w.mem / "g2_pictures" / "walls" / "raw")
     (w.mem / "memory-backups").mkdir(parents=True)
     store = Store(str(w.mem / "memory-backups" / "g2_memory-20261220-000000.db"))
     for text in FACTS:
@@ -156,7 +156,7 @@ def test_a_failed_sync_step_says_why(m):
 
 
 def test_the_old_pages_own_endpoints_are_gone():
-    text = (TOOLS / "g2_review.py").read_text()
+    text = "\n".join(f.read_text() for f in sorted(TOOLS.glob("g2_review*.py")))
     assert not [p for p in ("/api/counts", "/api/pictures/trash\"", "/api/observations/add", "/api/pictures/sync") if p in text]
 
 

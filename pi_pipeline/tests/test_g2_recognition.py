@@ -23,8 +23,8 @@ ROAM = "20261220100000"
 class Walls(World):
     def __init__(self, tmp, monkeypatch):
         self.wall = tmp / "Desktop" / "G2Memory" / "g2_pictures" / "wall"
-        monkeypatch.setattr(R, "WALL_CACHE", self.wall)
-        monkeypatch.setattr(R, "PICS_ROOT", self.wall.parent)
+        monkeypatch.setattr(R.base, "WALL_CACHE", self.wall)
+        monkeypatch.setattr(R.base, "PICS_ROOT", self.wall.parent)
         super().__init__(tmp, monkeypatch)
         monkeypatch.setattr(Q, "_ssh", lambda *a, **k: (255, "ssh: connect to host timed out"))      # G2 is off for every test here
         (self.wall / "ring").mkdir(parents=True)

@@ -4,8 +4,10 @@ from __future__ import annotations
 import atexit
 import os
 import shutil
+import sys
 import tempfile
 import types
+from pathlib import Path
 
 # Before anything from pi_pipeline is imported (config.py loads the repo .env at import, without overriding what is already set): the whole run gets its own home folder
 # and memory paths, so no test can write to the developer's real data. 2026-11-01: a run wrote a fake exploration into ~/Desktop/G2Memory/memory/experiences.jsonl,
@@ -227,3 +229,18 @@ def _no_attachment(monkeypatch, tmp_path):
     """Tests run with attachment none unless they set one: the machine's G2_ATTACHMENT and ~/.local/share/g2/attachment.json are ignored."""
     monkeypatch.delenv("G2_ATTACHMENT", raising=False)
     monkeypatch.setenv("G2_ATTACHMENT_FILE", str(tmp_path / "attachment.json"))
+
+
+@pytest.fixture(autouse=True)
+def _review_page_folders(tmp_path, monkeypatch):
+    """The review page's folders (tools/g2_review_base.py) are in the test's own folder. The module is loaded once for all tests, so without this a test that only sets HOME would share
+    one folder with the others, and the training folder would be the real one. A test that wants others sets them itself."""
+    tools = Path(__file__).resolve().parents[2] / "tools"
+    if str(tools) not in sys.path:
+        monkeypatch.syspath_prepend(str(tools))
+    import g2_review_base as base
+    pics = tmp_path / "Desktop" / "G2Memory" / "g2_pictures"
+    for name, folder in (("CACHE", pics / "explore"), ("WALL_CACHE", pics / "wall"), ("PICS_ROOT", pics), ("RECOG_ROOT", pics / "recognition_sets"),
+                         ("PROMOTED", tmp_path / "training_data" / "exploration" / "promoted")):
+        monkeypatch.setattr(base, name, folder)
+    monkeypatch.setattr(base, "FILTER_PYTHON", tmp_path / "no-python")            # a test that hides the filter's libraries must not find them in the real pipeline folder

@@ -27,7 +27,7 @@ class Two:
     def __init__(self, tmp_path, monkeypatch, seed: int):
         self.w = World(tmp_path, monkeypatch)
         self.wall = self.w.mem / "g2_pictures" / "walls" / "raw"
-        monkeypatch.setattr(R, "WALL_CACHE", self.wall)
+        monkeypatch.setattr(R.base, "WALL_CACHE", self.wall)
         self.app, self.rng = self.w.app, random.Random(seed)
         (self.w.mem / "memory-backups").mkdir(parents=True)
         Store(str(self.w.mem / "memory-backups" / "g2_memory-20261220-000001.db")).close()

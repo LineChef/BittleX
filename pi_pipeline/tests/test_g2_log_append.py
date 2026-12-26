@@ -32,7 +32,7 @@ def test_a_first_sync_a_missing_pi_file_and_a_copy_cut_mid_line(tmp_path):
 
 def test_the_sync_and_the_review_page_append_the_wall_log_rather_than_copy_over_it():
     sync = (TOOLS / "g2_sync.sh").read_text()
-    review = (TOOLS / "g2_review.py").read_text()
+    review = "\n".join(f.read_text() for f in sorted(TOOLS.glob("g2_review*.py")))
     assert "g2_log_append.py" in sync and '"$MEM/g2_pictures/wall/wall_dryrun.jsonl" 2>/dev/null' not in sync
     assert "g2_log_append" in review and 'wall_dryrun.jsonl", str(WALL_CACHE / "wall_dryrun.jsonl")]' not in review
     assert subprocess.run(["bash", "-n", str(TOOLS / "g2_sync.sh")]).returncode == 0
