@@ -453,3 +453,93 @@ out.text=$('#list').textContent;out.drawn=drawn.length;
 """)
     assert out == {"text": "", "drawn": 0}
 
+
+
+# ---- the goal rows
+ROWS = r"""
+const rows=()=>$('#bridge').all().filter(n=>n.tagName==='BUTTON'&&n.attrs.class==='row');
+const cls=(n,c)=>n.all().find(k=>(k.attrs.class||'').split(' ').includes(c));
+const text=(n,c)=>{const k=cls(n,c);return k?k.textContent:null};
+const panel=()=>$('#bridge').all().find(n=>(n.attrs.class||'').includes('area-goals'));
+"""
+
+
+def _row_goal(gid, *blocks, title=None, outcome="fell"):
+    """A goal's numbers as the server makes them. Each block is (succeeded, attempts), oldest first."""
+    results = [(i + 1) * good // size > i * good // size for good, size in blocks for i in range(size)]
+    attempts = [{"raw_time": "%06d" % i, "counted": True, "success": ok, "outcome": "made" if ok else outcome} for i, ok in enumerate(results)]
+    return O.goal_numbers({"id": gid, "title": title or gid, "attempts": attempts})
+
+
+def _rows(tmp_path, goals, body="", **more):
+    over = json.loads(json.dumps(OVERVIEW))
+    over["goals"] = {**over["goals"], "goals": goals, **more}
+    return _node(tmp_path, "const over=" + json.dumps(over) + ";" + PAGE_HELPERS + ROWS + r"""
+window.bridge.show();await answer('/api/overview',over);
+out.rows=rows().map(r=>({said:r.attrs['aria-label'],key:r.dataset.key,name:text(r,'name'),figure:text(r,'figure'),subs:r.all().filter(k=>(k.attrs.class||'').startsWith('sub ')).map(k=>k.textContent),
+ change:text(r,'change'),colour:cls(r,'change').attrs.class,line:cls(r,'line').textContent,drawn:!!cls(r,'trendline'),tally:text(r,'tally'),ten:text(r,'ten'),all:text(r,'all'),fail:text(r,'fail')}));
+out.panel=panel().textContent;
+""" + body)
+
+
+@pytest.mark.skipif(not NODE, reason="node is not installed")
+def test_a_goal_row_says_what_its_number_of_attempts_allows(tmp_path):
+    goals = [_row_goal("none"), _row_goal("one", (0, 1)), _row_goal("fifty", (50, 50)), _row_goal("short", (38, 99 - 50), (1, 50)), _row_goal("trend", (11, 50), (21, 50))]
+    rows = _rows(tmp_path, goals)["rows"]
+    none, one, fifty, short, trend = rows
+    assert (none["figure"], none["subs"], none["change"], none["line"], none["tally"], none["all"], none["fail"]) == (
+        "–", ["no attempts yet", "No attempts yet", "100 attempts to go", "100 attempts to go"], "No trend yet", "No line yet", None, "All time succeeded: –", "–")
+    assert none["said"] == "none. No attempts yet. No trend yet, 100 attempts to go. Key 1."
+    assert (one["figure"], one["subs"]) == ("0 of 1", ["all so far", "succeeded so far", "99 attempts to go", "99 attempts to go"])
+    assert one["said"] == ("one. Succeeded 0 times in 1 attempt. No trend yet, 99 attempts to go. Last 1 attempt: 0 succeeded. All time: 0 of 1 succeeded. "
+                           "Most common failure in the last 50: Fell over, 1 time. Key 2.")
+    assert (fifty["figure"], fifty["subs"][:3], fifty["all"], fifty["fail"], fifty["tally"]) == (
+        "50 of 50", ["no % yet", "succeeded so far", "50 attempts to go"], "All time succeeded: 50 of 50", "Most common failure, last 50: No failures", "Succeeded: 10 of last 10 · 50 of all 50")
+    assert "Succeeded 50 times in 50 attempts." in fifty["said"] and "No failures in the last 50." in fifty["said"]
+    assert (short["subs"][:3], short["drawn"]) == (["no % yet", "succeeded, last 50", "1 attempt to go"], False)
+    assert "Succeeded 1 time in the last 50 attempts. No trend yet, 1 attempt to go." in short["said"]
+    assert (trend["figure"], trend["subs"], trend["change"], trend["colour"], trend["drawn"], trend["line"]) == (
+        "42%", ["21 of 50", "21 of last 50 succeeded", "was 22%", "from 22% in the 50 before"], "▲ Up 20 points", "change good", True, "")
+    assert (trend["all"], trend["ten"], trend["tally"]) == ("All time succeeded: 32%of 100", "Last 10 succeeded: 5 of 10", "Succeeded: 5 of last 10 · 32% of all 100")
+    assert trend["said"] == ("trend. Succeeded in 42% of the last 50 attempts, 21 of 50. Up 20 points from 22% in the 50 before. Last 10 attempts: 5 succeeded. All time: 32 of 100 succeeded. "
+                             "Most common failure in the last 50: Fell over, 29 times. Trend line, succeeded in the previous 50 attempts: from 22% to 42%. Key 5.")
+
+
+@pytest.mark.skipif(not NODE, reason="node is not installed")
+def test_a_change_is_said_in_words_down_level_by_one_point_and_at_0_and_100_percent(tmp_path):
+    goals = [_row_goal("down", (40, 50), (33, 50)), _row_goal("level", (0, 50), (0, 50)), _row_goal("full", (50, 50), (50, 50))]
+    goals.append({**goals[0], "id": "one_point", "trend": {"now": 66, "was": 65, "points": 1}})
+    down, level, full, one = _rows(tmp_path, goals)["rows"]
+    assert (down["change"], down["colour"]) == ("▼ Down 14 points", "change bad") and "Down 14 points from 80% in the 50 before." in down["said"]
+    assert (level["figure"], level["change"], level["colour"], level["all"]) == ("0%", "= No change", "change muted", "All time succeeded: 0%of 100")
+    assert "No change from the 50 before, 0%." in level["said"] and "from 0% to 0%." in level["said"]
+    assert (full["figure"], full["all"], full["fail"]) == ("100%", "All time succeeded: 100%of 100", "Most common failure, last 50: No failures")
+    assert one["change"] == "▲ Up 1 point" and "Up 1 point from 65%" in one["said"]
+
+
+@pytest.mark.skipif(not NODE, reason="node is not installed")
+def test_rows_take_the_goals_in_order_with_keys_to_9_and_names_as_text(tmp_path):
+    goals = [_row_goal("ball_punt", title="Punt the ball"), _row_goal("odd", title="<b>x</b>")] + [_row_goal("g%d" % i) for i in range(10)]
+    out = _rows(tmp_path, goals, r"""
+out.hints=rows().map(r=>r.all().filter(n=>n.tagName==='KBD').map(n=>n.textContent).join(''));
+out.head=panel().all().filter(n=>n.tagName==='KBD').slice(0,2).map(n=>n.textContent);
+out.bold=rows()[1].all().filter(n=>n.tagName==='B').map(n=>n.textContent);
+out.ids=window.bridge.goalIds();
+out.opened=[];
+for(let k=1;k<=9;k++){const r=rows()[k-1];r.on.click({});out.opened.push([tab,location.hash]);go('bridge');out.opened[k-1].push((document.activeElement||{dataset:{}}).dataset.key);await answer('/api/overview',over);calls.length=0}
+""")
+    rows = out["rows"]
+    assert [r["name"] for r in rows[:3]] == ["1Ball punt", "2<b>x</b>", "3g0"] and rows[1]["said"].startswith("<b>x</b>. ") and out["bold"][0] == "<b>x</b>"
+    assert out["hints"] == [str(i) for i in range(1, 10)] + ["", "", ""] and out["head"] == ["1", "9"]
+    assert " Key 9." in rows[8]["said"] and "Key" not in rows[9]["said"]
+    assert out["ids"][:9] == [r["key"][2:] for r in rows[:9]]          # a number key opens the goal whose row shows that number
+    assert [o[2] for o in out["opened"]] == [r["key"] for r in rows[:9]] and all(o[0] == "goals" for o in out["opened"])
+    assert "Succeeded: a counted attempt recorded as a success." in out["panel"] and "Most common failure, last 50" in out["panel"]
+
+
+@pytest.mark.skipif(not NODE, reason="node is not installed")
+def test_the_goals_panel_says_when_there_are_no_goals_to_show(tmp_path):
+    empty = _rows(tmp_path, [], empty=True)
+    broken = _rows(tmp_path, [], error="the journal could not be read")
+    assert empty["rows"] == broken["rows"] == [] and "No goal data copied from G2 yet." in empty["panel"]
+    assert "Goals could not be read." in broken["panel"] and "Open →" in broken["panel"] and "Succeeded:" not in broken["panel"] + empty["panel"]

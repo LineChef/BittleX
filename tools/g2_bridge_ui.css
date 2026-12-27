@@ -45,7 +45,7 @@ html{scroll-padding-top:calc(var(--headh,56px) + 10px)}                /* --head
 #bridge .good{color:var(--good)}#bridge .bad{color:var(--bad)}
 #bridge .right{text-align:right}
 
-.board{display:grid;gap:12px;grid-template-columns:270px minmax(0,1fr) 290px;grid-template-rows:auto auto;grid-template-areas:"need goals rec" "need falls mem"}
+.board{display:grid;gap:12px;grid-template-columns:270px minmax(0,1fr) 290px;grid-template-rows:auto auto auto;grid-template-areas:"need goals goals" "need falls rec" "need falls mem"}
 .area-need{grid-area:need}.area-goals{grid-area:goals}.area-falls{grid-area:falls}.area-rec{grid-area:rec}.area-mem{grid-area:mem}
 #bridge .need{display:flex;gap:12px;align-items:center;padding:12px}
 #bridge .need.first{border-color:var(--accent);box-shadow:0 0 22px var(--glow),inset 4px 0 var(--accent)}
@@ -53,9 +53,50 @@ html{scroll-padding-top:calc(var(--headh,56px) + 10px)}                /* --head
 .count{font-weight:750;font-size:22px;min-width:2.2em;text-align:right}
 .need.low .count{font-size:17px;color:var(--muted)}
 .dials{display:grid;gap:8px;margin-top:10px}
-#bridge .dial{display:flex;min-width:0;flex-direction:column;align-items:center;text-align:center;gap:5px;padding:10px 4px;background:var(--bg)}
 .dial .trend{min-height:26px;display:flex;align-items:center}
 .dial .fail{border-top:1px solid var(--line);padding-top:6px;width:100%}
+/* the goals on the Bridge: a small card for each goal in a narrow panel, a row in columns in a wider one (by the panel's own width) */
+#bridge .area-goals{align-self:start;padding-top:12px;padding-bottom:12px;container-type:inline-size}
+#bridge .area-goals>.b-row{margin-bottom:6px}
+#bridge .area-goals .fnote{margin:6px 0 0;font-size:12px}
+#bridge .area-goals .rows{display:flex;flex-direction:column;gap:4px}
+#bridge .area-goals .cols{display:none}
+#bridge .area-goals .c{display:flex;flex-direction:column;min-width:0;justify-content:center;line-height:1.25}
+#bridge .area-goals .sub{font-size:12px;color:var(--muted)}
+#bridge .area-goals .wide{display:none}
+#bridge .area-goals .name{grid-area:name;flex-direction:row;gap:8px;align-items:center;justify-content:flex-start;font-size:15px}
+#bridge .area-goals .name b{min-width:0;overflow-wrap:anywhere}
+#bridge .area-goals .rate{grid-area:rate}#bridge .area-goals .chg{grid-area:chg}#bridge .area-goals .line{grid-area:line}#bridge .area-goals .ten{grid-area:ten}#bridge .area-goals .all{grid-area:all}#bridge .area-goals .fail{grid-area:fail}
+#bridge .area-goals .figure{font-size:20px;line-height:1.1}#bridge .area-goals .figure.few{font-size:16px}
+#bridge .area-goals .change{font-size:13px;font-weight:700}#bridge .area-goals .change.none{font-weight:400}
+#bridge .area-goals .lbl{color:var(--muted);font-size:12px}
+#bridge .area-goals .trendline{display:block;overflow:visible;margin:3px;width:90px;height:22px}
+#bridge .area-goals button.row{display:grid;gap:4px 10px;width:100%;background:var(--bg);padding:8px 10px;grid-template-columns:minmax(0,1fr) minmax(0,1fr) auto;grid-template-areas:"name name line" "rate chg chg" "tally tally tally" "fail fail fail"}
+#bridge .area-goals .tally{grid-area:tally;font-size:13px}
+#bridge .area-goals button.row>.ten,#bridge .area-goals button.row>.all,#bridge .area-goals button.row>.none0{display:none}
+#bridge .area-goals .line{align-items:flex-end}
+#bridge .area-goals .ten,#bridge .area-goals .all,#bridge .area-goals .fail{flex-direction:row;flex-wrap:wrap;gap:0 5px;justify-content:flex-start;align-items:baseline;font-size:13px}
+@container (min-width:620px){
+ #bridge .area-goals .cols,#bridge .area-goals button.row{grid-template-columns:minmax(0,1.15fr) 4.5rem 7.5rem 4rem 4rem 4rem minmax(0,1fr);column-gap:6px}
+ #bridge .area-goals .cols{display:grid;padding:0 9px;font-size:12px;line-height:1.25;color:var(--muted);align-items:end}
+ #bridge .area-goals button.row{grid-template-areas:"name rate chg line ten all fail";padding:4px 8px;min-height:48px}
+ #bridge .area-goals .lbl,#bridge .area-goals .sub.narrow,#bridge .area-goals button.row>.tally{display:none}
+ #bridge .area-goals button.row>.ten,#bridge .area-goals button.row>.all,#bridge .area-goals button.row>.none0{display:flex}
+ #bridge .area-goals .sub.wide{display:inline}
+ #bridge .area-goals .line{align-items:flex-start}
+ #bridge .area-goals .trendline{width:58px;height:26px}
+ #bridge .area-goals .ten,#bridge .area-goals .all,#bridge .area-goals .fail{flex-direction:column;flex-wrap:nowrap;justify-content:center;align-items:flex-start}
+}
+@container (min-width:720px){
+ #bridge .area-goals .cols,#bridge .area-goals button.row{grid-template-columns:minmax(0,1fr) 5rem 7.75rem 4.5rem 4rem 4rem minmax(0,1.2fr);column-gap:8px}
+ #bridge .area-goals .trendline{width:66px}
+}
+@container (min-width:880px){
+ #bridge .area-goals .cols,#bridge .area-goals button.row{grid-template-columns:minmax(0,1.1fr) 7rem 7.5rem 7.5rem 4.5rem 4.5rem minmax(0,1.4fr);column-gap:12px}
+ #bridge .area-goals .cols{padding:0 11px}
+ #bridge .area-goals button.row{padding:4px 10px}
+ #bridge .area-goals .trendline{width:114px}
+}
 #bridge .area-falls{display:flex;flex-direction:column}
 .falls{display:grid;grid-template-columns:80px repeat(var(--weeks),minmax(0,1fr)) 34px;gap:3px 4px;align-items:end;font-size:12px;margin-top:6px}
 .falls .wk{text-align:center;font-size:11px;line-height:1.2;padding:0 3px}
@@ -144,7 +185,7 @@ dialog li{display:flex;gap:6px;align-items:center;margin:3px 0}
 /* the message with Undo sits inside the open dialog, so that it is neither dimmed nor out of reach */
 dialog .toast button{background:var(--bg);color:var(--text)}
 .hbar.against{grid-template-columns:86px 1fr 64px}.hbar.against .t{height:20px}
-.hbar.tried{grid-template-columns:minmax(90px,1fr) 2fr 90px}
+.hbar.tried{grid-template-columns:minmax(90px,1fr) 2fr 8.75rem}
 dialog .setting{display:flex;flex-wrap:wrap;gap:8px;align-items:center;margin:3px 0}
 dialog .setting button{display:flex;gap:10px;align-items:center}
 dialog .opened{border:1px solid var(--line);border-radius:10px;padding:6px 8px}
@@ -204,8 +245,6 @@ dialog .memrow{flex-wrap:nowrap;border-bottom:1px solid var(--line);padding:5px 
  #bridge .area-need{flex-direction:row;flex-wrap:wrap}
  #bridge .area-need>:is(h2,p){flex-basis:100%}
  #bridge .need{flex:1 1 180px}
- #bridge .dials{display:flex;flex-wrap:wrap}
- #bridge .dial{flex:1 1 170px}
 }
 @media (max-width:639px){
  .top{position:static;padding:8px 12px}
@@ -214,7 +253,6 @@ dialog .memrow{flex-wrap:nowrap;border-bottom:1px solid var(--line);padding:5px 
  #bridge{padding:12px}
  #bridge .panel{padding:12px}
  .board{grid-template-columns:minmax(0,1fr);grid-template-areas:"need" "goals" "falls" "rec" "mem"}
- #bridge .dial{flex-basis:140px}
  #bridge .need{flex-basis:100%}
  .falls{grid-template-columns:74px repeat(var(--weeks),minmax(0,1fr)) 28px;gap:3px 2px}
  .falls .wk{padding:0}

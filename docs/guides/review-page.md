@@ -52,13 +52,13 @@ The Bridge
 The first screen shows one summary per area. Opening it changes no file and does not call the Pi. The one exception is the wake word check, which asks the Pi whether it is paused.
 
 - Needs you: new pictures to label with the number of outings (an outing ends after a gap of more than 30 minutes) and the near-duplicates set aside, G2's suggestions, lessons to review, edits waiting to be sent, and as a lower item the wall pictures from roams to label or confirm. A line with nothing in it is not shown.
-- Goals: per goal the last 50 counted attempts against the 50 before, the all-time rate, a small trend line, the last 10 and the most common failure. A goal with under 100 counted attempts says there are too few for a trend and has no line or arrow.
+- Goals: one short row per goal, in columns: how often it succeeded in the last 50 counted attempts, the change from the 50 before, a trend line, the last 10, the all-time figure and the most common failure in the last 50. A goal with under 100 counted attempts says how many are still needed for a trend, shows counts instead of percentages, and has no line or arrow. Where the panel is narrow, each goal is a small card.
 - Falls by week: falls among the counted attempts, by goal and week (weeks start on Monday, the newest 8 are listed).
 - Recognition: the number of object names, pictures labeled and to label, and the most pictured objects.
 - Memory: facts, conversations and observations.
 - The header: whether the copy from G2 is current, old or failed (a shape and words as well as a color) and edits waiting (both open Sync), the Trash, the wake word when it is off, and a warning when G2 ran out of memory.
 
-A panel or a number opens the view it summarizes. "Find anything" (Command-K) reaches every view, goal, object, room and fact, and can start "Add fact". Keys 1 to 5 open a goal. Esc goes back to the Bridge. A goal has one name everywhere on the page: its short one while it keeps the title it came with, the new one once it is renamed; "Find anything" also matches its full title. If one source of data cannot be read, its panel says so and the others still show.
+A panel or a number opens the view it summarizes. "Find anything" (Command-K) reaches every view, goal, object, room and fact, and can start "Add fact". Keys 1 to 9 open a goal; each row shows its number. Esc goes back to the Bridge. A goal has one name everywhere on the page: its short one while it keeps the title it came with, the new one once it is renamed; "Find anything" also matches its full title. If one source of data cannot be read, its panel says so and the others still show.
 
 The views
 ---------
@@ -115,7 +115,7 @@ The labels are in `g2_pictures/wall/roam_labels.json`, one entry per picture: `l
 The goals
 ---------
 
-A goal's dial on the Bridge, its number key or "Find anything" opens the goal. `/#goals` (or `g2pics --tab goals`) lists the goals, with what belongs to no single goal below them: lesson review, edits waiting to be sent, curation notes, other lessons and edits already sent to G2.
+A goal's row on the Bridge, its number key or "Find anything" opens the goal. `/#goals` (or `g2pics --tab goals`) lists the goals, with what belongs to no single goal below them: lesson review, edits waiting to be sent, curation notes, other lessons and edits already sent to G2.
 
 A goal's view leads with the last 50 counted attempts against the 50 before, with the last 10 and the all-time rate beside them; under 100 counted attempts it shows no trend. Then come why attempts fail, the success rate over all counted attempts with hardware and floor changes marked, and the last 10 attempts.
 

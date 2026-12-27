@@ -424,7 +424,7 @@ def lesson_review(journal: list[dict], lessons: list[dict], titles: dict, cond_o
         alts = {k: v for k, v in rec.items() if k != json.dumps(val) and v[1] >= ALT_MIN_N}
         best_alt = max(alts.items(), key=lambda kv: kv[1][0] / kv[1][1]) if alts else None
         lo, hi = wilson(h, n)
-        rng = f"{h} of {n} good (between {round(lo * 100)}% and {round(hi * 100)}% likely)"
+        rng = f"{h} of {n} succeeded (between {round(lo * 100)}% and {round(hi * 100)}% likely)"
         if n == 0:
             row.update(verdict="delete", why="none of the attempts behind it still count (retracted, or from an older scoring version)")
         elif backing["action"] == "undo":

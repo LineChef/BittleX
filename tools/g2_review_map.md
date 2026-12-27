@@ -22,7 +22,7 @@ What the actions lean on:
 - `g2_filelock.py`: locks and whole-file writes.
 - `g2_overview.py`, `g2_recognition.py`, `g2_goals_view.py`: read-only numbers.
 
-The screens, one script each: `g2_bridge_ui.js`, `g2_goals_ui.js`, `g2_label_ui.js`, `g2_wall_ui.js`, `g2_recog_ui.js`, `g2_memory_ui.js`, `g2_sync_ui.js` (Sync and Trash). `g2_views_ui.js` moves between them.
+The screens, one script each: `g2_bridge_ui.js`, `g2_goals_ui.js`, `g2_label_ui.js`, `g2_wall_ui.js`, `g2_recog_ui.js`, `g2_memory_ui.js`, `g2_sync_ui.js` (Sync and Trash). `g2_views_ui.js` moves between them. The Bridge draws each goal as a row, while the Goals list (`g2_goals_ui.js`) still draws dials; the dial code is in the same file, `g2_bridge_ui.js`.
 
 ## Rules for changing data
 

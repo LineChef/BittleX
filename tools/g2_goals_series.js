@@ -1,5 +1,5 @@
 /* The line over every counted attempt of a goal (inserted into tools/g2_review.py's page at start-up, before the goal views). goalSeries() is plain arithmetic on the attempts of one goal (also run in node
-   by the tests); goalChart() draws it: the share good out of the previous 50 attempts, a tick per attempt, and where the floor, the hardware or the attachment changed, in words. */
+   by the tests); goalChart() draws it: the share of the previous 50 attempts that succeeded, a tick per attempt, and where the floor, the hardware or the attachment changed, in words. */
 (function(){
 const BLOCK=50;
 const MONTHS=["Jan","Feb","Mar","Apr","May","Jun","Jul","Aug","Sep","Oct","Nov","Dec"];
@@ -24,7 +24,7 @@ function goalChart(series,W=520){
  const NS="http://www.w3.org/2000/svg";
  const mk=(tag,at,text)=>{const e=document.createElementNS(NS,tag);for(const k in at)e.setAttribute(k,at[k]);if(text!==undefined)e.textContent=text;return e};
  const x=i=>L+(i/Math.max(1,N-1))*(W-L-R),y=q=>T+(1-q)*(H-T-B),end=p[N-1].share,wide=Math.max(1,(W-L-R)/N);
- const svg=mk("svg",{viewBox:"0 0 "+W+" "+H,width:"100%",role:"img","aria-label":"All "+N+" counted attempts, "+day(p[0].raw_time)+" to "+day(p[N-1].raw_time)+": share good of the previous 50, ending at "+Math.round(end*100)+" percent"});
+ const svg=mk("svg",{viewBox:"0 0 "+W+" "+H,width:"100%",role:"img","aria-label":"All "+N+" counted attempts, "+day(p[0].raw_time)+" to "+day(p[N-1].raw_time)+": share of the previous 50 that succeeded, ending at "+Math.round(end*100)+" percent"});
  const put=(tag,at,text)=>svg.appendChild(mk(tag,at,text));
  for(const q of [0,.25,.5,.75,1]){put("line",{x1:L,x2:W-R,y1:y(q),y2:y(q),stroke:"var(--line)"});put("text",{x:L-6,y:y(q)+4,"text-anchor":"end"},q*100+"%")}
  p.forEach((pt,i)=>put("rect",{x:x(i)-wide/2,y:pt.success?H-36:H-29,width:wide,height:7,fill:pt.success?"var(--good)":"var(--bad)"}));

@@ -77,34 +77,84 @@ function change(g){const t=g.trend;
  if(!g.counted)return{cls:"muted",text:"No trend"};
  if(!t)return{cls:"muted",text:"Too few for a trend"};
  return{cls:t.points>0?"good":t.points<0?"bad":"muted",text:t.points===0?"= No change":(t.points>0?"▲ Up ":"▼ Down ")+Math.abs(t.points)+" points"}}
-const headline=g=>!g.counted?"No attempts yet":g.last50[1]>=50?g.last50[0]+" of last 50 good":g.good+" of "+g.counted+" good";
+const headline=g=>!g.counted?"No attempts yet":g.last50[1]>=50?g.last50[0]+" of last 50 succeeded":g.good+" of "+g.counted+" succeeded";
 function ring(g,size){
  const few=!g.trend,good=few?g.good:g.last50[0],of=few?g.counted:g.last50[1],frac=of?good/of:0,r=size/2-7,len=2*Math.PI*r,c=size/2;
- return s("svg",{width:size,height:size,viewBox:"0 0 "+size+" "+size,role:"img","aria-label":g.title+": "+good+" of "+of+" good"+(few?"":", all time "+pct(g.good,g.counted)+" percent")},
+ return s("svg",{width:size,height:size,viewBox:"0 0 "+size+" "+size,role:"img","aria-label":g.title+": "+good+" of "+of+" succeeded"+(few?"":", all time "+pct(g.good,g.counted)+" percent")},
   s("circle",{cx:c,cy:c,r,fill:"none",stroke:"var(--line)","stroke-width":9,"stroke-dasharray":few?"3 4":null}),
   frac?s("circle",{cx:c,cy:c,r,fill:"none",stroke:"var(--accent)","stroke-width":9,"stroke-dasharray":len*frac+" "+len,transform:"rotate(-90 "+c+" "+c+")"}):null,
   s("text",{x:c,y:c+2,"text-anchor":"middle",class:"v",style:"font-size:"+size*0.21+"px"},!of?"–":few?good+"/"+of:pct(good,of)+"%"),
-  of?s("text",{x:c,y:c+size*0.19,"text-anchor":"middle",style:"font-size:"+Math.max(10,size*0.11)+"px"},few?"good":"all time "+pct(g.good,g.counted)+"%"):null)}
-/* The share good of the previous 50 attempts over time, 0 to 100% for every goal so they compare honestly. Only for a goal with a trend. */
+  of?s("text",{x:c,y:c+size*0.19,"text-anchor":"middle",style:"font-size:"+Math.max(10,size*0.11)+"px"},few?"succeeded":"all time "+pct(g.good,g.counted)+"%"):null)}
+/* The share of the previous 50 attempts that succeeded, over time, from the 50th attempt on. A trend line runs from 0 to 100% for every goal so they compare honestly. */
+function shares(series){let sum=0;return series.map((v,i)=>{sum+=v;if(i>=50)sum-=series[i-50];return sum/Math.min(50,i+1)}).slice(49)}
+// the line in a goal's dial, only for a goal with a trend
 function sparkline(g,W,H){
  if(!g.trend)return null;
- let sum=0;const all=g.series.map((v,i)=>{sum+=v;if(i>=50)sum-=g.series[i-50];return sum/Math.min(50,i+1)}),p=all.slice(49);
+ const p=shares(g.series);
  const x=i=>3+i/Math.max(1,p.length-1)*(W-6),y=q=>2+(1-q)*(H-4);
- return s("svg",{width:W,height:H,viewBox:"0 0 "+W+" "+H,role:"img","aria-label":"Trend: share good of the previous 50 went from "+Math.round(p[0]*100)+" to "+Math.round(p[p.length-1]*100)+" percent"},
+ return s("svg",{width:W,height:H,viewBox:"0 0 "+W+" "+H,role:"img","aria-label":"Trend: share of the previous 50 that succeeded went from "+Math.round(p[0]*100)+" to "+Math.round(p[p.length-1]*100)+" percent"},
   s("line",{x1:0,x2:W,y1:y(0.5),y2:y(0.5),stroke:"var(--line)","stroke-dasharray":"2 3"}),
   s("polyline",{points:p.map((q,i)=>x(i)+","+y(q)).join(" "),fill:"none",stroke:"var(--accent)","stroke-width":1.8,"stroke-linejoin":"round"}),
   s("circle",{cx:x(p.length-1),cy:y(p[p.length-1]),r:2.8,fill:"var(--accent)"}))}
 const tall=()=>window.innerHeight>=860;
-// one goal as a dial: its share of good attempts, the change, the trend line, the last 10 and the most common failure
+// one goal as a dial: its share of attempts that succeeded, the change, the trend line, the last 10 and the most common failure
 function dial(x,key,onclick){const c=change(x);return h("button",{class:"dial","data-key":key,onclick},
    h("b",{},short(x)),ring(x,tall()?132:96),h("span",{class:"small"},headline(x)),h("span",{class:"small "+c.cls},c.text),
    h("span",{class:"trend"},sparkline(x,104,tall()?48:26)||h("span",{class:"small muted"},"no trend line yet")),
    h("span",{class:"small muted"},x.counted?"Last 10: "+x.last10[0]+" of "+x.last10[1]:""),h("span",{class:"small fail"},x.fail?"Most often: "+word(x.fail[0])+" ×"+x.fail[1]:x.counted?"No failures lately":""))}
+// ---- the goals on the Bridge: one short row each, the same figure always in the same column (the Goals list draws the dials above)
+const COLS=["Goal","Succeeded, last 50","Change from the 50 before","Trend","Last 10 succeeded","All time succeeded","Most common failure, last 50"];
+function rowWords(g){
+ const n=g.counted,t=g.trend,ok=g.good,last=g.last50[0],toGo=plural(100-n,"attempt")+" to go";
+ return{figure:!n?"–":t?t.now+"%":last+" of "+g.last50[1],
+  wide:!n?"no attempts yet":t?last+" of 50":n<50?"all so far":"no % yet",
+  narrow:!n?"No attempts yet":t?last+" of last 50 succeeded":n>50?"succeeded, last 50":"succeeded so far",
+  change:!t?"No trend yet":t.points===0?"= No change":(t.points>0?"▲ Up ":"▼ Down ")+plural(Math.abs(t.points),"point"),
+  cls:!t?"muted none":t.points>0?"good":t.points<0?"bad":"muted",
+  was:t?"was "+t.was+"%":toGo,wasNarrow:t?"from "+t.was+"% in the 50 before":toGo,
+  ten:n?g.last10[0]+" of "+g.last10[1]:"–",
+  all:!n?"–":t?pct(ok,n)+"%":ok+" of "+n,allSub:t?"of "+n.toLocaleString("en-US"):"",
+  fail:!n?"–":g.fail?word(g.fail[0])+" ×"+g.fail[1]:"No failures"}}
+// what a screen reader says for a whole row
+function rowLabel(g,i){
+ const n=g.counted,t=g.trend,last=g.last50[0],p=[short(g)];
+ if(!n)p.push("No attempts yet","No trend yet, 100 attempts to go");
+ else{
+  p.push(t?"Succeeded in "+t.now+"% of the last 50 attempts, "+last+" of 50":"Succeeded "+plural(last,"time")+" in "+(n>50?"the last 50 attempts":plural(n,"attempt")));
+  p.push(!t?"No trend yet, "+plural(100-n,"attempt")+" to go":(t.points?(t.points>0?"Up ":"Down ")+plural(Math.abs(t.points),"point")+" from "+t.was+"% in the 50 before":"No change from the 50 before, "+t.was+"%"));
+  p.push("Last "+plural(g.last10[1],"attempt")+": "+g.last10[0]+" succeeded");
+  p.push("All time: "+g.good+" of "+n+" succeeded");
+  p.push(g.fail?"Most common failure in the last 50: "+word(g.fail[0])+", "+plural(g.fail[1],"time"):"No failures in the last 50")}
+ if(t){const q=shares(g.series);p.push("Trend line, succeeded in the previous 50 attempts: from "+Math.round(100*q[0])+"% to "+Math.round(100*q[q.length-1])+"%")}
+ return p.join(". ")+"."+(i<9?" Key "+(i+1)+".":"")}
+// the line stretches to its column, so it needs no redrawing; the dot is a line of no length, which stays round
+function rowLine(g){
+ const p=shares(g.series),x=i=>i/Math.max(1,p.length-1)*100,y=q=>(1-q)*100,end={x1:x(p.length-1),x2:x(p.length-1),y1:y(p[p.length-1]),y2:y(p[p.length-1])};
+ const keep={"vector-effect":"non-scaling-stroke",fill:"none"};
+ return s("svg",{class:"trendline",viewBox:"0 0 100 100",preserveAspectRatio:"none","aria-hidden":"true"},
+  s("line",{x1:0,x2:100,y1:50,y2:50,stroke:"var(--line)","stroke-dasharray":"2 3",...keep}),
+  s("polyline",{points:p.map((q,i)=>x(i)+","+y(q)).join(" "),stroke:"var(--accent)","stroke-width":1.8,"stroke-linejoin":"round",...keep}),
+  s("line",{class:"end",...end,stroke:"var(--accent)","stroke-width":5.6,"stroke-linecap":"round",...keep}))}
+function goalRow(g,i){
+ const w=rowWords(g),n=g.counted;
+ const cell=(cls,label,...kids)=>h("span",{class:"c "+cls},label?h("span",{class:"lbl"},label+" "):null,kids);
+ const sub=(wide,narrow)=>[h("span",{class:"sub wide"},wide),h("span",{class:"sub narrow"},narrow)];
+ return h("button",{class:"row","data-key":"g-"+g.id,"aria-label":rowLabel(g,i),onclick:()=>go("goals",{goal:g.id})},
+  h("span",{class:"c name"},i<9?kbd(String(i+1)):null,h("b",{},short(g))),
+  cell("rate",null,h("b",{class:"figure"+(g.trend?"":" few")},w.figure),sub(w.wide,w.narrow)),
+  cell("chg",null,h("span",{class:"change "+w.cls},w.change),sub(w.was,w.wasNarrow)),
+  h("span",{class:"c line"},g.trend?rowLine(g):h("span",{class:"sub"},"No line yet")),
+  n?h("span",{class:"c tally"},h("span",{},h("span",{class:"lbl"},"Succeeded: "),g.last10[0]+" of last "+g.last10[1]+" · "+(g.trend?w.all:g.good)+" of all "+n.toLocaleString("en-US"))):null,
+  cell("ten","Last 10 succeeded:",h("span",{},w.ten)),
+  cell("all","All time succeeded:",h("span",{},w.all),w.allSub?h("span",{class:"sub"},w.allSub):null),
+  n?cell("fail","Most common failure, last 50:",h("span",{},w.fail)):h("span",{class:"c fail none0"},"–"))}
 function goalsPanel(){
  const g=over.goals,n=g.error?0:g.goals.length;
  return h("section",{class:"panel area-goals","aria-label":"Goals"},
-  h("div",{class:"b-row between"},h("h2",{},"Goals · last 50 attempts"),n?h("span",{class:"small muted"},"keys ",kbd("1"),"–",kbd(String(Math.min(9,n)))):h("button",{"data-key":"goals",onclick:()=>go("goals")},"Open →")),
-  g.error?failed("Goals",g):g.empty?h("p",{class:"muted"},"No goal data copied from G2 yet."):h("div",{class:"dials",style:"grid-template-columns:repeat("+Math.max(1,Math.min(5,n))+",minmax(0,1fr))"},g.goals.map(x=>dial(x,"g-"+x.id,()=>go("goals",{goal:x.id})))))}
+  h("div",{class:"b-row between"},h("h2",{},"Goals"),n?h("span",{class:"small muted"},"keys ",kbd("1"),"–",kbd(String(Math.min(9,n)))):h("button",{"data-key":"goals",onclick:()=>go("goals")},"Open →")),
+  g.error?failed("Goals",g):g.empty?h("p",{class:"muted"},"No goal data copied from G2 yet."):[
+   h("div",{class:"rows"},h("div",{class:"cols","aria-hidden":"true"},COLS.map(c=>h("span",{},c))),g.goals.map(goalRow)),
+   h("p",{class:"muted fnote"},"Succeeded: a counted attempt recorded as a success. Trend lines run from 0% to 100%; the dashed line is 50%.")])}
 
 function fallsPanel(){
  const g=over.goals,box=h("section",{class:"panel area-falls","aria-label":"Falls by week"});

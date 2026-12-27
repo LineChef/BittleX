@@ -140,7 +140,7 @@ function attemptDialog(goalId,key){openDialog(()=>{
  const sc=scopeOf(a)||undefined,canWrong=a.number&&!a.retracted&&!q.length,canRight=a.number&&a.retracted&&!a.retired&&!q.length;
  const rescore=(verdict,why)=>queue({op:"verdict",goal:g.id,number:a.number,verdict,note:why||undefined,scope:sc},"attempt "+a.time+" was scored "+verdict);
  return{title:shortName(g)+", "+a.time,body:h("div",{class:"col"},
-  h("p",{},h("b",{},a.success?"✓ Good: ":"✕ Not good: ",a.outcome?word(a.outcome):ended(a.ended)||word()),h("br"),a.seconds?"Took "+Math.round(a.seconds)+" s":null,
+  h("p",{},h("b",{},!a.counted||a.retracted?"– ":a.success?"✓ Succeeded: ":"✕ Did not succeed: ",a.outcome?word(a.outcome):ended(a.ended)||word()),h("br"),a.seconds?"Took "+Math.round(a.seconds)+" s":null,
    a.ended&&a.ended!==a.outcome?[h("br"),"Ended: "+ended(a.ended)]:null),
   a.retracted?h("p",{class:"warn"},"Retracted: it was scored wrong and is not counted."):a.counted?null:h("p",{class:"warn"},"Not counted."),
   a.text?h("p",{class:"muted"},"G2 wrote: "+a.text.replace(/\s*\(confirm by eye.*\)$/,"")):null,
@@ -227,7 +227,7 @@ function settingRow(g,k){
  const tries=L?L.tried:[];
  return h("div",{class:"opened"},head,waiting(q),
   withoutPin(g,k.name),
-  tries.length?tries.map(t=>h("div",{class:"hbar tried"},h("span",{},knobVal(g,k.name,t.value)),h("span",{class:"t","aria-hidden":"true"},h("span",{class:"f",style:"width:"+(t.tries?100*t.good/t.tries:0)+"%"})),h("span",{class:"small"},t.good+" of "+t.tries+" good"))):k.gone?null:h("p",{class:"muted small"},stateLost()?"What he tried could not be read.":"Not tried yet."),
+  tries.length?tries.map(t=>h("div",{class:"hbar tried"},h("span",{},knobVal(g,k.name,t.value)),h("span",{class:"t","aria-hidden":"true"},h("span",{class:"f",style:"width:"+(t.tries?100*t.good/t.tries:0)+"%"})),h("span",{class:"small"},t.good+" of "+t.tries+" succeeded"))):k.gone?null:h("p",{class:"muted small"},stateLost()?"What he tried could not be read.":"Not tried yet."),
   k.gone?h("p",{class:"muted small"},"G2 no longer has this setting, so it cannot be pinned, limited, undone or forgotten. “Forget what it learned” in Goal setup still clears it."):[
   h("div",{class:"b-row"},h("button",{"data-key":"pin-"+k.name,onclick:()=>pinForm(g,k)},pin?"Change pin":"Pin"),
    k.kind==="float"||k.kind==="int"?h("button",{"data-key":"lim-"+k.name,onclick:()=>limitForm(g,k)},lim?"Change limit":"Limit"):null),
@@ -356,11 +356,11 @@ function listView(){
   hist.length?fold("sent","Edits sent to G2 ("+hist.length+")",hist.map(x=>h("div",{class:"small muted"},x.time+" · "+(x.ok?"done":"FAILED")+" · "+x.text+(x.ok?"":" — "+x.answer)))):null)}
 
 // ---- one goal
-const squares=(list,mini)=>h("div",{class:"squares",role:"img","aria-label":list.filter(a=>a.success).length+" of "+list.length+" good, oldest first"},list.map(a=>h("span",{class:"sq"+(a.success?" ok":"")+(mini?" mini":""),"aria-hidden":"true"},a.success?"✓":"✕")));
+const squares=(list,mini)=>h("div",{class:"squares",role:"img","aria-label":list.filter(a=>a.success).length+" of "+list.length+" succeeded, oldest first"},list.map(a=>h("span",{class:"sq"+(a.success?" ok":"")+(mini?" mini":""),"aria-hidden":"true"},a.success?"✓":"✕")));
 function changeOf(n){const t=n.trend;return !t?null:{cls:t.points>0?"good":t.points<0?"bad":"muted",text:t.points===0?"= No change":(t.points>0?"▲ Up ":"▼ Down ")+Math.abs(t.points)+" points"}}
 function leadPanel(g,a){
  const n=g.numbers,c=changeOf(n),box=h("section",{class:"panel"});
- if(!c)add(box,[h("h2",{},"No trend yet"),h("p",{class:"big"},n.counted?n.good+" of "+n.counted+" good":"No counted attempts yet"),
+ if(!c)add(box,[h("h2",{},"No trend yet"),h("p",{class:"big"},n.counted?n.good+" of "+n.counted+" succeeded":"No counted attempts yet"),
   n.counted?h("p",{},"Too few attempts for a trend: "+n.counted+" counted, and two sets of 50 are needed."):null,
   n.counted?[squares(a,n.counted>20),h("p",{class:"muted small"},"Every counted attempt, oldest first.")]:null]);
  else add(box,[h("h2",{},"Last 50 attempts against the 50 before"),h("div",{class:"big change "+c.cls},c.text),
@@ -378,7 +378,7 @@ function chartPanel(g){
  const draw=to=>{const W=Math.round(Math.max(300,Math.min(520,to||520)));if(W===wide)return;wide=W;const svg=window.goalChart(series,W);chart.replaceChildren(svg);marks.hidden=!svg.unlabeled};
  draw();if(window.ResizeObserver)new ResizeObserver(()=>draw(chart.clientWidth)).observe(chart);
  return h("section",{class:"panel"},h("h2",{},"All "+series.n+" counted attempts"),
-  h("p",{class:"muted small"},"Oldest to newest, spaced by attempt, not by day. Line: good out of the previous 50 (dashed while there are fewer). Ticks: each attempt, high is good."),
+  h("p",{class:"muted small"},"Oldest to newest, spaced by attempt, not by day. Line: share of the previous 50 that succeeded (dashed while there are fewer). Ticks: each attempt, high means it succeeded."),
   chart,
   h("p",{class:"muted small"},"Now: "+(window.conditionWords(newest.conditions)||"conditions not recorded")+"."),
   marks)}
@@ -403,7 +403,7 @@ const resultWords=a=>a.outcome?word(a.outcome):ended(a.ended)||word();
 function attemptRow(g,a){
  const q=verdictsFor(g,a);
  return h("div",{},h("button",{class:"attempt"+(a.retracted?" gone":""),"data-key":"att-"+attemptKey(a),onclick:()=>attemptDialog(g.id,attemptKey(a))},
-  h("span",{class:"sq"+(a.success&&a.counted?" ok":"")+(a.counted?"":" none"),role:"img","aria-label":!a.counted?"not counted":a.success?"good":"not good"},!a.counted?"–":a.success?"✓":"✕"),
+  h("span",{class:"sq"+(a.success&&a.counted?" ok":"")+(a.counted?"":" none"),role:"img","aria-label":!a.counted?"not counted":a.success?"succeeded":"did not succeed"},!a.counted?"–":a.success?"✓":"✕"),
   h("span",{class:"muted"},a.time),h("span",{},resultWords(a),a.retracted?h("span",{class:"tag"},"Retracted"):a.counted?null:h("span",{class:"tag"},"Not counted"))),waiting(q))}
 function goalView(g){
  const a=counted(g),newest=g.attempts[0],n=g.numbers;
@@ -425,7 +425,7 @@ function goalView(g){
    g.attempts.length?g.attempts.slice(0,10).map(x=>attemptRow(g,x)):h("p",{class:"muted"},"No attempts yet.")))}
 
 // ---- all attempts of a goal, by session
-const RESULTS=[["all","All",()=>true],["good","Good",a=>a.counted&&a.success],["bad","Not good",a=>a.counted&&!a.success],["uncounted","Not counted",a=>!a.counted]];
+const RESULTS=[["all","All",()=>true],["good","Succeeded",a=>a.counted&&a.success],["bad","Did not succeed",a=>a.counted&&!a.success],["uncounted","Not counted",a=>!a.counted]];
 const conditionsOf=g=>[...new Map(g.attempts.map(a=>[condOf(a.conditions||{}),window.conditionWords(a.conditions)||"Not recorded"]))];
 // the attempts that pass the filters, grouped by session, the newest session first
 function sessionsOf(g,f){
@@ -437,7 +437,7 @@ function sessionsOf(g,f){
  return [...out].map(([id,rows])=>({id,rows,all:every.get(id),end:(g.sessions||[]).find(x=>x.session===id)})).sort((a,b)=>String(b.all[0].raw_time||"").localeCompare(String(a.all[0].raw_time||"")))}
 function sessionHead(x){
  const n=x.all.filter(a=>a.counted),e=x.end;
- return[e?e.time:x.all[0].time,n.length?n.filter(a=>a.success).length+" of "+n.length+" good":"none counted",e&&e.minutes!==undefined&&e.minutes!==null?e.minutes.toFixed(1)+" min":null,e&&e.why?"ended: "+ended(e.why).replace(/^./,c=>c.toLowerCase())+(["target","owner_make"].includes(e.why)&&x.all.some(a=>a.retracted)?", before rescoring":""):null].filter(Boolean).join(" · ")}
+ return[e?e.time:x.all[0].time,n.length?n.filter(a=>a.success).length+" of "+n.length+" succeeded":"none counted",e&&e.minutes!==undefined&&e.minutes!==null?e.minutes.toFixed(1)+" min":null,e&&e.why?"ended: "+ended(e.why).replace(/^./,c=>c.toLowerCase())+(["target","owner_make"].includes(e.why)&&x.all.some(a=>a.retracted)?", before rescoring":""):null].filter(Boolean).join(" · ")}
 function allView(g){
  const f=filters["f-"+g.id]=filters["f-"+g.id]||{result:"all",cond:"all",q:"",shown:SESSIONS};
  const results=h("div",{class:"col"}),chips=h("div",{class:"b-row",role:"group","aria-label":"Result"});

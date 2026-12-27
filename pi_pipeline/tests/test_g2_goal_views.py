@@ -157,9 +157,9 @@ await press('r-all');const c=find('cond');c.value=c.kids[c.kids.length-1].attrs.
 c.value='all';c.on.change();const f=find('afilter');f.value='fell over';f.on.input();out.text=rows();
 """)
     assert out["recent"] == 10 and out["rows"] <= 31 and out["sessions"] == 10                          # never a row per attempt at once
-    assert out["first"] == "Nov 1, 3:44 PM · 1 of 2 good · 12.4 min · ended: fell over"                    # counted from the attempts, the newest session first
+    assert out["first"] == "Nov 1, 3:44 PM · 1 of 2 succeeded · 12.4 min · ended: fell over"                    # counted from the attempts, the newest session first
     assert out["older"][1] == 20
-    assert out["good"][0] == 10 and out["uncounted"] == [1, "Nov 1, 3:44 PM · 1 of 2 good · 12.4 min · ended: fell over"]
+    assert out["good"][0] == 10 and out["uncounted"] == [1, "Nov 1, 3:44 PM · 1 of 2 succeeded · 12.4 min · ended: fell over"]
     assert out["tile"] == [1, 1] and out["text"] == 1
 
 
@@ -417,7 +417,7 @@ def test_a_worked_on_setting_that_is_no_longer_defined_is_shown_without_actions(
 await open(DATA);await press('settings');await press('set-chase_wall_in');out.text=top().textContent;
 out.keys=top().all().map(n=>n.dataset.key).filter(k=>k&&k.endsWith('chase_wall_in'));
 """)
-    assert "Wall distance while chasing" in out["text"] and "2 of 3 good" in out["text"] and "no longer has this setting" in out["text"]
+    assert "Wall distance while chasing" in out["text"] and "2 of 3 succeeded" in out["text"] and "no longer has this setting" in out["text"]
     assert out["keys"] == ["set-chase_wall_in"]
 
 
@@ -570,7 +570,7 @@ top().close();await press('settings');out.again=top().textContent;
     assert "Learned on hardwood floor, hardware of Nov 3" in out["first"]
     assert out["options"] == ["Hardwood floor, hardware of Nov 3 (latest session)", "Tile floor, hardware of Nov 3", "Hardwood floor, hardware of Oct 24"]
     assert "in every set? This covers every floor and hardware (3 sets), not only the one on screen." in out["undo"] and "on every floor and hardware (3 sets)" in out["forget"]
-    assert "Learned on tile floor, hardware of Nov 3" in out["tile"] and "20 of 80 good" in out["tile"] and "You are looking at another set" in out["tile"]
+    assert "Learned on tile floor, hardware of Nov 3" in out["tile"] and "20 of 80 succeeded" in out["tile"] and "You are looking at another set" in out["tile"]
     assert "Learned on hardwood floor, hardware of Oct 24" in out["old"] and "★ Wall distance while chasing" in out["old"]
     assert "Learned on hardwood floor, hardware of Nov 3" in out["again"]
 
@@ -580,3 +580,65 @@ def test_with_one_set_there_is_no_list_to_pick_from(tmp_path):
     d, _g = _built(tmp_path, {NEW: _set("wall_turn_in", 1, wall_turn_in=(36, 4, 1))})
     out = _node(tmp_path, d, "await open(DATA,{goal:'walls'});await press('settings');out.text=top().textContent;out.pick=!!find('learnset',top());await press('set-wall_turn_in');await press('forget-wall_turn_in');out.forget=top().textContent;")
     assert "Learned on hardwood floor, hardware of Nov 3" in out["text"] and not out["pick"] and "(1 value tried)" in out["forget"]
+
+
+# ---- the Goals list keeps its dials as they were, whatever the Bridge draws
+LIST_DIALS = r"""
+const ser=n=>n.tagName==='#TEXT'?n.textContent:'<'+n.tagName.toLowerCase()+Object.entries(n.attrs).map(([k,v])=>' '+k+'='+JSON.stringify(k==='points'?require('crypto').createHash('sha1').update(v).digest('hex').slice(0,12):v)).join('')+(n.className?' class='+n.className:'')+'>'+n._text+n.kids.map(ser).join('')+'</'+n.tagName.toLowerCase()+'>';
+await open(DATA,{});out.dials=$('#list').all().filter(n=>n.attrs.class==='dial').map(ser);
+"""
+
+
+def _dial_goals():
+    """A goal in each state a dial has: none, a few, over 50, and a trend up, down and level."""
+    def attempts(*blocks):
+        results = [(i + 1) * good // size > i * good // size for good, size in blocks for i in range(size)]
+        return [_attempt(i, ok, outcome=None if ok else "fell") for i, ok in enumerate(results)]
+
+    states = [("none", []), ("few", attempts((8, 13))), ("over", attempts((51, 72))), ("up", attempts((8, 20), (11, 50), (21, 50))),
+              ("down", attempts((40, 50), (33, 50))), ("same", attempts((50, 50), (50, 50)))]
+    data = _data([])
+    base = data["goals"][0]
+    data["goals"] = [{**base, "id": gid, "title": "Goal " + gid, "attempts": a, "counted": len(a)} for gid, a in states]
+    return O.add_numbers(data)
+
+
+DIALS = [
+    '<button class="dial" data-key="g-none"><b>Goal none</b><svg width="132" height="132" viewBox="0 0 132 132" role="img" aria-label="Goal none: 0 of 0 succeeded"><circle cx="66" cy="66" r="59" fill="none" stroke="var(--line)" stroke-width="9" stroke-dasharray="3 4"></circle><text x="66" y="68" text-anchor="middle" class="v" style="font-size:27.72px">–</text></svg><span class="small">No attempts yet</span><span class="small muted">No trend</span><span class="trend"><span class="small muted">no trend line yet</span></span><span class="small muted"></span><span class="small fail"></span></button>',
+    '<button class="dial" data-key="g-few"><b>Goal few</b><svg width="132" height="132" viewBox="0 0 132 132" role="img" aria-label="Goal few: 8 of 13 succeeded"><circle cx="66" cy="66" r="59" fill="none" stroke="var(--line)" stroke-width="9" stroke-dasharray="3 4"></circle><circle cx="66" cy="66" r="59" fill="none" stroke="var(--accent)" stroke-width="9" stroke-dasharray="228.1279588452896 370.7079331235956" transform="rotate(-90 66 66)"></circle><text x="66" y="68" text-anchor="middle" class="v" style="font-size:27.72px">8/13</text><text x="66" y="91.08" text-anchor="middle" style="font-size:14.52px">succeeded</text></svg><span class="small">8 of 13 succeeded</span><span class="small muted">Too few for a trend</span><span class="trend"><span class="small muted">no trend line yet</span></span><span class="small muted">Last 10: 7 of 10</span><span class="small fail">Most often: Fell over ×5</span></button>',
+    '<button class="dial" data-key="g-over"><b>Goal over</b><svg width="132" height="132" viewBox="0 0 132 132" role="img" aria-label="Goal over: 51 of 72 succeeded"><circle cx="66" cy="66" r="59" fill="none" stroke="var(--line)" stroke-width="9" stroke-dasharray="3 4"></circle><circle cx="66" cy="66" r="59" fill="none" stroke="var(--accent)" stroke-width="9" stroke-dasharray="262.5847859625469 370.7079331235956" transform="rotate(-90 66 66)"></circle><text x="66" y="68" text-anchor="middle" class="v" style="font-size:27.72px">51/72</text><text x="66" y="91.08" text-anchor="middle" style="font-size:14.52px">succeeded</text></svg><span class="small">36 of last 50 succeeded</span><span class="small muted">Too few for a trend</span><span class="trend"><span class="small muted">no trend line yet</span></span><span class="small muted">Last 10: 8 of 10</span><span class="small fail">Most often: Fell over ×14</span></button>',
+    '<button class="dial" data-key="g-up"><b>Goal up</b><svg width="132" height="132" viewBox="0 0 132 132" role="img" aria-label="Goal up: 21 of 50 succeeded, all time 33 percent"><circle cx="66" cy="66" r="59" fill="none" stroke="var(--line)" stroke-width="9"></circle><circle cx="66" cy="66" r="59" fill="none" stroke="var(--accent)" stroke-width="9" stroke-dasharray="155.69733191191014 370.7079331235956" transform="rotate(-90 66 66)"></circle><text x="66" y="68" text-anchor="middle" class="v" style="font-size:27.72px">42%</text><text x="66" y="91.08" text-anchor="middle" style="font-size:14.52px">all time 33%</text></svg><span class="small">21 of last 50 succeeded</span><span class="small good">▲ Up 20 points</span><span class="trend"><svg width="104" height="48" viewBox="0 0 104 48" role="img" aria-label="Trend: share of the previous 50 that succeeded went from 28 to 42 percent"><line x1="0" x2="104" y1="24" y2="24" stroke="var(--line)" stroke-dasharray="2 3"></line><polyline points="d6a2bc636151" fill="none" stroke="var(--accent)" stroke-width="1.8" stroke-linejoin="round"></polyline><circle cx="101" cy="27.520000000000003" r="2.8" fill="var(--accent)"></circle></svg></span><span class="small muted">Last 10: 5 of 10</span><span class="small fail">Most often: Fell over ×29</span></button>',
+    '<button class="dial" data-key="g-down"><b>Goal down</b><svg width="132" height="132" viewBox="0 0 132 132" role="img" aria-label="Goal down: 33 of 50 succeeded, all time 73 percent"><circle cx="66" cy="66" r="59" fill="none" stroke="var(--line)" stroke-width="9"></circle><circle cx="66" cy="66" r="59" fill="none" stroke="var(--accent)" stroke-width="9" stroke-dasharray="244.6672358615731 370.7079331235956" transform="rotate(-90 66 66)"></circle><text x="66" y="68" text-anchor="middle" class="v" style="font-size:27.72px">66%</text><text x="66" y="91.08" text-anchor="middle" style="font-size:14.52px">all time 73%</text></svg><span class="small">33 of last 50 succeeded</span><span class="small bad">▼ Down 14 points</span><span class="trend"><svg width="104" height="48" viewBox="0 0 104 48" role="img" aria-label="Trend: share of the previous 50 that succeeded went from 80 to 66 percent"><line x1="0" x2="104" y1="24" y2="24" stroke="var(--line)" stroke-dasharray="2 3"></line><polyline points="dfafbb6a3f80" fill="none" stroke="var(--accent)" stroke-width="1.8" stroke-linejoin="round"></polyline><circle cx="101" cy="16.96" r="2.8" fill="var(--accent)"></circle></svg></span><span class="small muted">Last 10: 7 of 10</span><span class="small fail">Most often: Fell over ×17</span></button>',
+    '<button class="dial" data-key="g-same"><b>Goal same</b><svg width="132" height="132" viewBox="0 0 132 132" role="img" aria-label="Goal same: 50 of 50 succeeded, all time 100 percent"><circle cx="66" cy="66" r="59" fill="none" stroke="var(--line)" stroke-width="9"></circle><circle cx="66" cy="66" r="59" fill="none" stroke="var(--accent)" stroke-width="9" stroke-dasharray="370.7079331235956 370.7079331235956" transform="rotate(-90 66 66)"></circle><text x="66" y="68" text-anchor="middle" class="v" style="font-size:27.72px">100%</text><text x="66" y="91.08" text-anchor="middle" style="font-size:14.52px">all time 100%</text></svg><span class="small">50 of last 50 succeeded</span><span class="small muted">= No change</span><span class="trend"><svg width="104" height="48" viewBox="0 0 104 48" role="img" aria-label="Trend: share of the previous 50 that succeeded went from 100 to 100 percent"><line x1="0" x2="104" y1="24" y2="24" stroke="var(--line)" stroke-dasharray="2 3"></line><polyline points="bd967c7ecb7c" fill="none" stroke="var(--accent)" stroke-width="1.8" stroke-linejoin="round"></polyline><circle cx="101" cy="2" r="2.8" fill="var(--accent)"></circle></svg></span><span class="small muted">Last 10: 10 of 10</span><span class="small fail">No failures lately</span></button>',
+]
+
+
+@needs_node
+def test_the_goals_list_draws_its_dials_as_before(tmp_path):
+    assert _node(tmp_path, _dial_goals(), LIST_DIALS)["dials"] == DIALS
+
+
+@needs_node
+def test_no_goal_screen_says_good_and_only_a_counted_attempt_gets_a_verdict(tmp_path):
+    data = _dial_goals()
+    up = next(g for g in data["goals"] if g["id"] == "up")
+    up["attempts"] += [_attempt(900, True, number=False), _attempt(901, False, number=False), _attempt(902, True, retracted=True, counted=False)]
+    up["attempts"].sort(key=lambda a: a["raw_time"], reverse=True)
+    out = _node(tmp_path, data, r"""
+const shown=()=>all().flatMap(n=>[n._text,n.attrs['aria-label'],n.attrs.title,n.attrs.placeholder]).filter(Boolean);
+out.said=[];const keep=()=>out.said.push(...shown());
+await open(DATA,{});keep();
+for(const g of DATA.goals){await open(DATA,{goal:g.id});keep()}
+await open(DATA,{goal:'up',all:true});for(const k of ['good','bad','uncounted','all']){await press('r-'+k);keep()}
+out.verdicts={};await open(DATA,{goal:'up'});
+const ten=DATA.goals.find(g=>g.id==='up').attempts.slice(0,10);
+for(const [name,a] of Object.entries({yes:ten.find(a=>a.success&&a.counted&&a.time!=='t900'),no:ten.find(a=>!a.success&&a.counted),uncountedYes:ten.find(a=>a.time==='t900'),uncountedNo:ten.find(a=>a.time==='t901'),retracted:ten.find(a=>a.retracted)})){
+ await press('att-'+[a.session,a.raw_time,a.number].join('|'));keep();out.verdicts[name]=top().all().find(n=>n.tagName==='B').textContent;clean()}
+await open(DATA,{goal:'up'});await press('settings');keep();await press('set-punch_lunge_s');keep();clean();
+""")
+    assert [s for s in out["said"] if re.search(r"\bgood\b", s, re.I)] == []
+    assert any("succeeded" in s for s in out["said"]) and "Did not succeed" in out["said"]
+    v = out["verdicts"]
+    assert v["yes"].startswith("✓ Succeeded: ") and v["no"].startswith("✕ Did not succeed: ")
+    for name in ("uncountedYes", "uncountedNo", "retracted"):
+        assert v[name].startswith("– ") and "ucceed" not in v[name], name

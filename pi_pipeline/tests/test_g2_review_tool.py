@@ -536,6 +536,7 @@ def test_lessons_are_judged_on_the_evidence_not_the_wording():
     j = _journal_with({"a": (12, 16), "b": (3, 12)}) + [_decision(1, "a", note="A works best.")]
     r = V.lesson_review(j, [{"id": 1, "lesson": "Punt: A works best."}], titles, cond, now)[0]
     assert r["verdict"] == "keep" and r["n"] == 16 and "simulations" in r["why"]
+    assert "12 of 16 succeeded (between " in r["why"] and " good" not in r["why"]
     # contradicted: the kept value 'a' did 3 of 12, the alternative 'b' 11 of 14
     j = _journal_with({"a": (3, 12), "b": (11, 14)}) + [_decision(1, "a", note="A works best.")]
     assert V.lesson_review(j, [{"id": 1, "lesson": "Punt: A works best."}], titles, cond, now)[0]["verdict"] == "delete"
