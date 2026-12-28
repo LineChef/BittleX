@@ -16,6 +16,7 @@
  "guides/punt": "Punt test",
  "guides/goals": "Running goals",
  "guides/review-page": "Review page (g2pics)",
+ "guides/session-dashboard": "Session dashboard",
  "guides/shell-helpers": "Shell helpers",
  "guides/swappable-llm": "Swappable LLM",
  "guides/api-setup": "Claude API setup",
