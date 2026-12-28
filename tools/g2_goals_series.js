@@ -19,6 +19,7 @@ function goalSeries(attempts){
  return {points,n:a.length,changes}}
 
 // W: how wide the chart is drawn, in its own units; as wide as its box up to 520, so that the words are never smaller than 12px
+let fills=0;
 function goalChart(series,W=520){
  const H=224,L=38,R=46,T=12,B=46,p=series.points,N=series.n;
  const NS="http://www.w3.org/2000/svg";
@@ -26,6 +27,10 @@ function goalChart(series,W=520){
  const x=i=>L+(i/Math.max(1,N-1))*(W-L-R),y=q=>T+(1-q)*(H-T-B),end=p[N-1].share,wide=Math.max(1,(W-L-R)/N);
  const svg=mk("svg",{viewBox:"0 0 "+W+" "+H,width:"100%",role:"img","aria-label":"All "+N+" counted attempts, "+day(p[0].raw_time)+" to "+day(p[N-1].raw_time)+": share of the previous 50 that succeeded, ending at "+Math.round(end*100)+" percent"});
  const put=(tag,at,text)=>svg.appendChild(mk(tag,at,text));
+ // a soft fill under the line, drawn first so that the 50% line and the rest lie over it
+ const fill="goalfill"+(++fills),fade=put("defs",{}).appendChild(mk("linearGradient",{id:fill,x1:0,y1:0,x2:0,y2:1}));
+ for(const [at,o] of[[0,.4],[1,0]])fade.appendChild(mk("stop",{offset:at,"stop-color":"var(--accent)","stop-opacity":o}));
+ put("polygon",{points:x(0)+","+y(0)+" "+p.map((pt,i)=>x(i)+","+y(pt.share)).join(" ")+" "+x(N-1)+","+y(0),fill:"url(#"+fill+")"});
  for(const q of [0,.25,.5,.75,1]){put("line",{x1:L,x2:W-R,y1:y(q),y2:y(q),stroke:"var(--line)"});put("text",{x:L-6,y:y(q)+4,"text-anchor":"end"},q*100+"%")}
  p.forEach((pt,i)=>put("rect",{x:x(i)-wide/2,y:pt.success?H-36:H-29,width:wide,height:7,fill:pt.success?"var(--good)":"var(--bad)"}));
  for(const [i,anchor] of[[0,"start"],[Math.floor(N/2),"middle"],[N-1,"end"]])if(W>=400||anchor!=="middle")put("text",{x:x(i),y:H-6,"text-anchor":anchor},day(p[i].raw_time));

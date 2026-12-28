@@ -5,6 +5,7 @@
 .recog .queuecard .grow{flex:1;min-width:0}
 .recog .count{font-weight:750;font-size:22px;min-width:2.2em;text-align:right}
 .hbar.labeledbar{grid-template-columns:70px 1fr 40px}
+.hbar.labeledbar .f{background:var(--violet,#b9a6ff)}
 .lab input.find{max-width:240px}
 .tiles{display:grid;grid-template-columns:repeat(auto-fill,minmax(min(148px,100%),1fr));gap:7px}
 .lab .tile{display:flex;flex-direction:column;gap:4px}
@@ -12,7 +13,7 @@
 .tile span.r>span{min-width:0;overflow-wrap:anywhere}
 .tile span.r>b{flex:none}
 .tile .t{display:block;width:100%;height:6px;background:var(--bg);border-radius:3px}
-.tile .f{display:block;height:6px;background:var(--accent);border-radius:3px}
+.tile .f{display:block;height:6px;background:var(--violet,#b9a6ff);border-radius:3px}
 .quiet{display:flex;justify-content:space-between;gap:10px;flex-wrap:wrap}
 .roomline{display:flex;gap:8px;align-items:center;flex-wrap:wrap}
 .cards{display:grid;grid-template-columns:repeat(auto-fit,minmax(min(190px,100%),1fr));gap:9px}
@@ -68,7 +69,7 @@ dialog.editing .big-img{max-height:30vh}
 dialog .dlgfoot{position:sticky;bottom:-18px;background:var(--panel);padding:8px 0}
 dialog .toast{position:sticky;bottom:40px;z-index:2}
 @media (max-width:639px){dialog .toast{bottom:44px}}
-dialog button.primary:disabled{background:transparent;border-color:var(--line)}
+dialog button.primary:disabled{background:transparent;border-color:var(--line);color:var(--muted)}
 @media (max-height:700px){
  dialog{max-height:96vh}
  dialog.pset{margin-top:2vh}
@@ -92,3 +93,7 @@ dialog button.primary:disabled{background:transparent;border-color:var(--line)}
  .setmain{max-height:44vh}
  .setside{max-height:none;overflow:visible}
 }
+
+.recog .panel{box-shadow:inset 0 1px rgba(255,255,255,.07),0 10px 30px rgba(0,0,0,.28)}
+.recog .count,.recog .panel .big{font-family:var(--num,inherit)}
+.recog .panel .big{font-size:36px;line-height:1}

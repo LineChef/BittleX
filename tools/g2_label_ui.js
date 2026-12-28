@@ -96,7 +96,7 @@ function buildOuting(o){
  const key=(...k)=>h("span",{},...k);
  parts.main.replaceChildren(h("div",{class:"labcols"},
   h("div",{class:"col"},
-   h("div",{class:"b-row between"},h("div",{},parts.title,parts.sub),h("div",{class:"b-row"},h("button",{onclick:selectAll},"Select all unnamed ",kbd("A")),parts.aside,wallButton())),
+   h("div",{class:"b-row between"},h("div",{class:"areatitle t-recognition"},window.areaIcon?window.areaIcon("recognition"):null,h("div",{},parts.title,parts.sub)),h("div",{class:"b-row"},h("button",{onclick:selectAll},"Select all unnamed ",kbd("A")),parts.aside,wallButton())),
    parts.grid,
    h("div",{class:"keys"},key("Click or drag across pictures to select"),key(kbd("←"),kbd("↑"),kbd("↓"),kbd("→")," move"),key(kbd("Space")," select"),key(kbd("⇧"),"+click or arrows: a run"),
     key(kbd("1"),"–",kbd("9")," quick name"),key(kbd("G")," take G2's guess"),key(kbd("P")," person"),key(kbd("⌫")," delete"),key(kbd("Z")," undo"),key(kbd("↩")," type a name, or restore"),
@@ -249,13 +249,20 @@ function recount(){const o=outing();o.waiting=o.pictures.filter(p=>p.state!=="go
 function after(t,moveOn){recount();if(moveOn)advance(t);drawStrip();update();focusCard()}
 const none=()=>toast("Choose a picture that is not deleted first.");
 const ids=t=>t.map(p=>p.id);
+// the captions that just took a name flash, since the cursor has already moved on; a deleted picture fades to its faint state
+const flash=t=>{if(window.motion)for(const p of t){const c=cards.get(p.id);if(c)window.motion.play(c.querySelector(".cap"),[{backgroundColor:"rgba(98,212,255,.55)",offset:0}],250)}};
+const fadeOut=t=>{if(window.motion)for(const p of t){const c=cards.get(p.id);if(c)window.motion.play(c.querySelector("img"),[{opacity:1},{opacity:.18}],180)}};
+// the tick draws itself on the first drawing of a finished panel; a redraw while it draws carries on from there
+function tick(d){const sign=h("span",{class:"tick"},"✓");const since=d.ticked===undefined?0:Date.now()-d.ticked;if(d.ticked===undefined)d.ticked=Date.now();
+ if(window.motion&&since<350)window.motion.play(sign,[{clipPath:"inset(0 100% 0 0)"},{clipPath:"inset(0 0 0 0)"}],{duration:350,delay:-since});return sign}
 function name(n,t){
  const moveOn=!t;t=t||targets();if(!t.length)return none();
  const nm=canonical(n)||n.trim().toLowerCase();
  for(const p of t){p.state="named";p.name=nm}
  if(!canonical(nm))D.names.push({name:nm,n:0});
  act("name",ids(t),"name",{ids:ids(t),name:nm},got=>"Named "+plural(got.count,"picture")+" “"+got.name+"”. Not in training until you confirm."+(got.wrong?" G2’s guess “"+got.wrong+"” is recorded as wrong.":""));
- if(moveOn)after(t,true);else{recount();drawStrip();update();focusCard()}}
+ if(moveOn)after(t,true);else{recount();drawStrip();update();focusCard()}
+ flash(t)}
 function acceptGuess(p){if(p&&p.state==="unnamed"&&p.guess){const was=mem(cur).cur;name(p.guess,[p]);mem(cur).cur=was;update();focusCard()}}
 function person(){
  const t=targets();if(!t.length)return none();
@@ -269,7 +276,7 @@ function remove(){
  lastDel=Date.now();
  for(const p of t){p.was=p.state;p.state="gone"}
  act("delete",ids(t),"delete",{ids:ids(t)},got=>plural(got.count,"picture")+" moved to Trash, with any training copy. What G2 already learned is not unlearned."+notDeleted(got));
- after(t,true)}
+ after(t,true);fadeOut(t)}
 function restore(p){
  p.state=p.was||"unnamed";mem(cur).cur=p.id;
  act("restore",[p.id],"restore",{ids:[p.id]},got=>got.training?"Restored, with its training copy.":"Restored. It is not in training.");
@@ -354,7 +361,8 @@ function drawDone(o,m){
  parts.id=null;cards.clear();
  const names=Object.entries(d.names).map(([k,v])=>v+" "+k).join(", ");
  parts.main.replaceChildren(h("div",{class:"panel done",role:"status"},
-  h("p",{class:"big"},d.added?"✓ "+plural(d.added,"picture")+" added to training":"✓ Confirmed. No pictures were added to training"),
+  window.g2Face?window.g2Face("large","ok"):null,
+  h("p",{class:"big"},tick(d),d.added?" "+plural(d.added,"picture")+" added to training":" Confirmed. No pictures were added to training"),
   h("p",{},(names?names+". ":"")+plural(d.person,"person picture")+" kept out, "+d.deleted+" in Trash, "+left+" still waiting here."),
   d.not_added.length?h("p",{class:"warnline"},"Not added: "+d.not_added.map(x=>x.name+" ("+x.why+")").join(", ")+"."):null,
   d.failed.length?h("p",{class:"bad",role:"alert"},plural(d.failed.length,"picture")+" could not be added and "+(d.failed.length===1?"is":"are")+" still waiting: "+d.failed.map(x=>x.name+" ("+x.why+")").join(", ")+"."):null,

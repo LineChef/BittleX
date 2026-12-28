@@ -21,8 +21,9 @@ What the actions lean on:
 - `g2_review_queue.py`, `g2_goal_edits.py`: edits waiting for G2.
 - `g2_filelock.py`: locks and whole-file writes.
 - `g2_overview.py`, `g2_recognition.py`, `g2_goals_view.py`: read-only numbers.
+- The first screen shows three waiting pictures, chosen by `newest_waiting` (`g2_overview.py`): the newest unnamed or named ones the filter passed, whose details file holds a camera result with no person in it.
 
-The screens, one script each: `g2_bridge_ui.js`, `g2_goals_ui.js`, `g2_label_ui.js`, `g2_wall_ui.js`, `g2_recog_ui.js`, `g2_memory_ui.js`, `g2_sync_ui.js` (Sync and Trash). `g2_views_ui.js` moves between them. The Bridge draws each goal as a row, while the Goals list (`g2_goals_ui.js`) still draws dials; the dial code is in the same file, `g2_bridge_ui.js`.
+The screens, one script each: `g2_bridge_ui.js`, `g2_goals_ui.js`, `g2_label_ui.js`, `g2_wall_ui.js`, `g2_recog_ui.js`, `g2_memory_ui.js`, `g2_sync_ui.js` (Sync and Trash). `g2_views_ui.js` moves between them. `g2_motion_ui.js` is put into the page first and is the only way a script starts motion (`window.motion`): nothing moves in a hidden tab or with reduced motion, an element is left as it would be without it, and every caller works without the file. Motion starts from an event (opened, changed), never because something was drawn again. The Bridge draws each goal as a row, while the Goals list (`g2_goals_ui.js`) still draws dials; the dial code is in the same file, `g2_bridge_ui.js`.
 
 ## Rules for changing data
 
@@ -52,7 +53,7 @@ The screens, one script each: `g2_bridge_ui.js`, `g2_goals_ui.js`, `g2_label_ui.
     - pictures and labeling: `test_g2_labeling.py`, `test_g2_action_faults.py`, `test_g2_data_safety.py`, `test_g2_picture_random.py`, `test_g2_owed.py`, `test_g2_leftovers.py`
     - walls and calibration: `test_g2_recognition.py`, `test_calibration_tab.py`
     - memory and the queue: `test_g2_memory.py`, `test_g2_memory_identity.py`, `test_g2_memory_random.py`, `test_g2_lost_answers.py`, `test_review_queue.py`
-    - screens and server: `test_g2_bridge.py`, `test_g2_goal_views.py`, `test_g2_review_tool.py`, `test_g2_facts_ui.py`
+    - screens and server: `test_g2_bridge.py`, `test_g2_goal_views.py`, `test_g2_review_tool.py`, `test_g2_facts_ui.py`, `test_g2_motion.py`
 - `World` in `test_g2_labeling.py` builds pictures, records and a stand-in for G2 in a temporary folder.
 - When this Mac and G2 must agree, add the case to the random-sequence tests (`test_g2_memory_random.py`, `test_g2_picture_random.py`). They find more than named cases do.
 - Before committing: the full suite in parallel and `ruff`, once.

@@ -76,6 +76,8 @@ def test_falls_are_counted_by_week_starting_monday():
     f = O.falls([a, b])
     assert f["weeks"] == ["2026-11-02", "2026-11-09", "2026-11-16", "2026-11-23"] and (f["total"], f["counted"]) == (4, 5)
     assert [(g["id"], g["by_week"], g["all"]) for g in f["goals"]] == [("a", [1, 1, 0, 0], 2), ("b", [0, 0, 0, 2], 2)]
+    assert f["by_week"] == [1, 1, 0, 2]                                      # all goals together
+    assert O.falls([a, b], weeks=2)["by_week"] == [0, 2] and O.falls([])["by_week"] == []
     short = O.falls([a, b], weeks=2)
     assert short["earlier"] == 2 and short["goals"][0] == {"id": "a", "title": "A", "by_week": [0, 0], "all": 2}
 
@@ -543,3 +545,199 @@ def test_the_goals_panel_says_when_there_are_no_goals_to_show(tmp_path):
     broken = _rows(tmp_path, [], error="the journal could not be read")
     assert empty["rows"] == broken["rows"] == [] and "No goal data copied from G2 yet." in empty["panel"]
     assert "Goals could not be read." in broken["panel"] and "Open →" in broken["panel"] and "Succeeded:" not in broken["panel"] + empty["panel"]
+
+
+@pytest.mark.parametrize("change", [{}, {"status": "rejected"}, {"status": "duplicate"}, {"status": "people"}, {"status": "unknown"}, {"status": "unchecked"}, {"queue": "person"},
+                                    {"queue": "aside"}, {"queue": None}, {"seen": "G2's camera saw a person in it"}, {"seen": "its details file could not be read"}])
+def test_a_preview_is_only_a_waiting_picture_that_passed_the_filter_and_shows_no_person(change):
+    p = {**_pic("a", "2026-12-01 10:00:00"), "queue": "unnamed", **change}
+    assert O.newest_waiting([p], lambda x: x.get("seen", "")) == ([] if change else [p["path"]])
+
+
+def test_the_previews_are_the_three_newest_waiting_named_or_weak_ones_included():
+    rows = [{**_pic(str(i), f"2026-12-0{i} 10:00:00"), "queue": "unnamed"} for i in range(1, 7)]
+    rows[5]["status"] = "rejected"
+    rows[4]["queue"], rows[3]["status"] = "named", "weak"
+    assert O.newest_waiting(rows, lambda p: "") == [rows[4]["path"], rows[3]["path"], rows[2]["path"]]
+
+
+def test_a_person_in_the_details_file_keeps_a_picture_off_the_first_screen(home, monkeypatch):
+    R, app = _review(home, monkeypatch)
+    monkeypatch.setattr(R.base, "curation_verdicts", lambda: {"survey/20261201/after_bow_1.jpg": {"status": "kept", "reason": ""}})
+    assert app.overview()["pictures"]["newest"] == ["survey/20261201/after_bow_1.jpg"]
+    side = home / "Desktop" / "G2Memory" / "g2_pictures" / "explore" / "survey" / "20261201" / "after_bow_1.json"
+    side.write_text(json.dumps({"time": "2026-12-01 10:00:00", "detections": [{"label": "person", "score": 0.9}]}))
+    assert app.overview()["pictures"]["newest"] == []
+
+
+PERSON = {"label": "person", "score": 0.9}
+
+
+@pytest.mark.parametrize("details, shown", [
+    ({"detections": []}, True),
+    ({"detections": [{"label": "dog", "score": 0.9}]}, True),
+    ({"detections": [PERSON], "dismissed_labels": ["person"]}, True),
+    ({"detections": [PERSON, {"label": "face", "score": 0.9}], "dismissed_labels": ["person"]}, False),
+    ({"detections": [PERSON]}, False),
+    (None, False),                                                       # no details file
+    ("{", False),
+    ([], False),
+    ({}, False),
+    ({"dismissed_labels": ["person"]}, False),                           # a tag dismissed on a picture that had no details
+    ({"detections": None}, False),
+    ({"detections": {}}, False),
+    ({"detections": [], "named_by": "ball_chase"}, False),
+    ({"detections": [], "named_by": "hand", "distance_in": 12.0}, False),
+    ({"detections": [], "named_by": "hand", "note": "added later"}, False),
+])
+def test_the_first_screen_shows_only_a_picture_the_camera_checked(home, monkeypatch, details, shown):
+    R, app = _review(home, monkeypatch)
+    rel = "survey/20261201/after_bow_1.jpg"
+    monkeypatch.setattr(R.base, "curation_verdicts", lambda: {rel: {"status": "kept", "reason": ""}})
+    side = home / "Desktop" / "G2Memory" / "g2_pictures" / "explore" / rel.replace(".jpg", ".json")
+    if details is None:
+        side.unlink()
+    else:
+        side.write_text(details if isinstance(details, str) else json.dumps(details))
+    assert app.overview()["pictures"]["newest"] == ([rel] if shown else [])
+
+
+@pytest.mark.skipif(not NODE, reason="node is not installed")
+def test_a_changed_number_is_pointed_out_and_the_start_up_plays_once(tmp_path):
+    out = _node(tmp_path, "const over=" + json.dumps(OVERVIEW) + ";" + r"""
+eval(fs.readFileSync(TOOLS+'/g2_motion_ui.js','utf8'));
+const played=[];N.prototype.animate=function(f,o){played.push(o.duration)};
+const some=N.prototype.querySelectorAll;N.prototype.querySelectorAll=function(q){return q==='.area-rec .hbar .f'?this.all().filter(n=>n.attrs.class==='f'):some.call(this,q)};
+const visit=async o=>{played.length=0;window.bridge.show();await answer('/api/overview',o);return[played.filter(d=>d===400).length,played.filter(d=>d===1200).length]};
+out.first=await visit(over);
+out.same=await visit(over);
+const more={...over,memory:{...over.memory,facts:7}};
+out.changed=await visit(more);
+out.unread=await visit({...more,memory:{error:'damaged'}});
+out.back=await visit(more);
+out.later=await visit(over);
+const left=n=>({...over,pictures:{...over.pictures,to_label:n}});
+out.gone=await visit(left(0));
+out.new=await visit(left(over.pictures.to_label+5));
+""")
+    assert out["first"] == [1, 0] and out["same"] == [0, 0] and out["changed"] == [0, 1]
+    assert out["unread"] == [0, 0] and out["back"] == [0, 0] and out["later"] == [0, 1]          # the last good number stayed remembered
+    assert out["gone"] == [0, 1] and out["new"] == [0, 1]          # a tile that comes back is new: only the pictures row is pointed out
+
+
+# ---- motion that starts from an event
+PLAYED = r"""
+eval(fs.readFileSync(TOOLS+'/g2_motion_ui.js','utf8'));
+const played=[];N.prototype.animate=function(f,o){const a={el:this,f,o,d:o.duration||o,cancel(){a.cancelled=true}};played.push(a);return a};
+const count=d=>played.filter(a=>a.d===d).length;
+"""
+
+
+# the walk is counted by its 37 keyframes (the glow on a changed number is as long); the stand-in element finds a part of the drawing by its class
+WALKER = r"""
+N.prototype.querySelector=function(q){return q.split(' ').reduce((n,c)=>n&&n.all().slice(1).find(k=>(k.attrs.class||'').split(' ').includes(c.slice(1))),this)||null};
+const walk=()=>played.filter(a=>a.f.length===37),walks=()=>walk().length;
+const idle_of=o=>({...o,pictures:{...o.pictures,to_label:0},walls:{unlabeled:0},goals:{...o.goals,suggestions:[],lessons:0},status:{...o.status,edits:{waiting:0}}});
+const drawing=()=>$('#bridge').all().find(n=>n.attrs.class==='g2l');
+"""
+
+
+@pytest.mark.skipif(not NODE, reason="node is not installed")
+def test_g2_walks_in_each_time_all_caught_up_is_reached_and_not_again_while_it_stays(tmp_path):
+    out = _node(tmp_path, "const over=" + json.dumps(OVERVIEW) + ";" + PLAYED + WALKER + r"""
+const idle={...over,pictures:{...over.pictures,to_label:0},walls:{unlabeled:0},goals:{...over.goals,suggestions:[],lessons:0},status:{...over.status,edits:{waiting:0}}};
+const visit=async o=>{played.length=0;window.bridge.show();await answer('/api/overview',o);return walks()};
+document.visibilityState='hidden';out.hidden=await visit(idle);
+document.visibilityState='visible';out.first=await visit(idle);
+out.again=await visit(idle);
+out.busy=await visit(over);
+out.unreadable=await visit({...idle,walls:{error:'damaged'}});
+out.back=await visit(idle);
+out.still=await visit({...idle,walls:{error:'damaged'}});
+out.same=await visit(idle);
+""")
+    assert out == {"hidden": 0, "first": 9, "again": 0, "busy": 0, "unreadable": 0, "back": 9, "still": 0, "same": 0}
+
+
+@pytest.mark.skipif(not NODE, reason="node is not installed")
+def test_the_walks_nine_parts_start_together_and_their_angles_are_the_designs(tmp_path):
+    out = _node(tmp_path, "const over=" + json.dumps(OVERVIEW) + ";" + PLAYED + WALKER + r"""
+window.bridge.show();await answer('/api/overview',idle_of(over));
+const g=drawing(),names=['','.nr','.nr .shin','.ff','.ff .shin','.nf','.nf .shin','.fr','.fr .shin'],at=[0,3,6,9,12,30,33,36];
+const of=name=>walk().find(a=>a.el===(name?g.querySelector(name):g));
+out.count=walks();out.found=names.filter(n=>of(n)).length;
+out.options=[...new Set(walk().map(a=>JSON.stringify(a.o)))];
+out.offsets=[...new Set(walk().map(a=>a.f.map(k=>k.offset).join()))].length;
+out.eased=walk().some(a=>a.f.some(k=>'easing' in k||'transform' in k));
+out.body=at.map(i=>{const k=of('').f[i],[x,y]=k.translate.split(' ').map(parseFloat);return[x,y,Math.round(k.opacity*100)/100]});
+out.angles=names.slice(1).map(n=>at.map(i=>parseFloat(of(n).f[i].rotate)));
+""")
+    assert out["count"] == out["found"] == 9 and out["options"] == ['{"duration":1200}'] and out["offsets"] == 1 and not out["eased"]
+    xs, ys = [-82.5, -75, -67.5, -60, -52.5, -7.5, -1.88, 0], [2.5, 1.7, 2.5, 1.7, 2.5, 2.5, 1.25, 0]
+    assert out["body"] == [list(k) for k in zip(xs, ys, [0, .33, .67, 1, 1, 1, 1, 1])]
+    assert out["angles"] == [
+        [21.09, 14.96, -12.70, 4.30, 21.09, -12.70, -1.05, 0], [-16.98, -38.78, -1.98, -10.34, -16.98, -1.98, -5.51, 0],
+        [40.35, 28.19, -29.98, 11.24, 40.35, -29.98, -0.03, 0], [-43.03, -69.75, 22.81, -24.47, -43.03, 22.81, -10.27, 0],
+        [-11.75, 4.54, 20.40, 15.52, -11.75, 20.40, 27.92, 0], [-5.82, -11.39, -15.04, -42.10, -5.82, -15.04, -40.29, 0],
+        [-27.23, 11.61, 38.02, 28.21, -27.23, 38.02, 48.90, 0], [19.02, -26.35, -41.84, -72.56, 19.02, -41.84, -76.39, 0]]
+
+
+@pytest.mark.skipif(not NODE, reason="node is not installed")
+def test_g2_stands_at_rest_with_reduced_motion_after_a_redraw_and_on_the_finished_panels(tmp_path):
+    out = _node(tmp_path, "const over=" + json.dumps(OVERVIEW) + ";" + PLAYED + WALKER + r"""
+const idle=idle_of(over),visit=async o=>{played.length=0;window.bridge.show();await answer('/api/overview',o);return walks()};
+window.matchMedia=()=>({matches:true});out.reduced=await visit(idle);out.reduced_drawn=!!drawing();
+window.matchMedia=()=>({matches:false});out.revisit=await visit(idle);
+await visit(over);out.walked=await visit(idle);
+const old=drawing();out.redraw=await visit(idle);
+out.fresh=drawing()!==old&&drawing().all().every(n=>!walk().some(a=>a.el===n)&&!n.attrs.style&&!n.attrs.transform);
+// the two labeling screens' finished panels, drawn by their own code
+global.toast=()=>{};
+const load=(file,name)=>eval(fs.readFileSync(TOOLS+file,'utf8').replace('window.'+name+'={show,key};','window.'+name+'={done:(o,m,main)=>{parts={main};D={outings:[o],roams:[o]};cur=o.id;drawDone(o,m)}};'));
+load('/g2_label_ui.js','labelView');load('/g2_wall_ui.js','wallView');
+const finished=(view,d)=>{played.length=0;const main=new N('div');window[view].done({id:'a',waiting:0},{done:d},main);const g=main.all().find(n=>n.attrs.class==='g2l');return[!!g&&!!g.querySelector('.nr .shin'),played.filter(a=>g.all().includes(a.el)).length]};
+out.pictures=finished('labelView',{names:{},added:1,person:0,deleted:0,not_added:[],failed:[],words:[],counts:{to_label:0}});
+out.walls=finished('wallView',{labeled:1,accepted:1,hand:0,person:0,deleted:0,counts:{to_label:0}});
+""")
+    assert out == {"reduced": 0, "reduced_drawn": True, "revisit": 0, "walked": 9, "redraw": 0, "fresh": True, "pictures": [True, 0], "walls": [True, 0]}
+
+
+@pytest.mark.skipif(not NODE, reason="node is not installed")
+def test_the_header_line_turns_green_only_when_a_sync_that_was_seen_ends_well(tmp_path):
+    out = _node(tmp_path, PLAYED + r"""
+const say=async sync=>{played.length=0;window.refreshHeader();await answer('/api/overview/status',{sync,edits:{waiting:0},trash:{items:0}});return count(1400)};
+const run={level:'ok',running:true,problems:[]},done=level=>({level,running:false,age_h:0,problems:[]});
+out.on_load=await say(done('ok'));
+await say(run);out.ended=await say(done('ok'));out.redrawn=await say(done('ok'));
+await say(run);out.failed=await say(done('bad'));out.after_failed=await say(done('ok'));
+await say(run);out.partly=await say(done('warn'));
+await say(run);out.unread=await say({error:'no answer'});out.then=await say(done('ok'));
+await say(run);document.visibilityState='hidden';out.hidden=await say(done('ok'));document.visibilityState='visible';out.seen_later=await say(done('ok'));
+await say(run);window.refreshHeader();await answer('/api/overview/status',{sync:done('ok'),edits:{waiting:0},trash:{items:0}});
+const line=played[played.length-1];await say(run);out.cancelled=!!line.cancelled;await say(done('bad'));
+""")
+    assert out == {"on_load": 0, "ended": 1, "redrawn": 0, "failed": 0, "after_failed": 0, "partly": 0, "unread": 0, "then": 1, "hidden": 0, "seen_later": 0, "cancelled": True}
+
+
+@pytest.mark.skipif(not NODE, reason="node is not installed")
+def test_recognition_bars_grow_when_it_is_opened_and_not_on_a_redraw(tmp_path):
+    out = _node(tmp_path, PLAYED + r"""
+global.TOKEN='t';
+global.toast=()=>{};window.labelParts={clock:()=>''};window.viewSeq=()=>1;
+N.prototype.querySelectorAll=function(q){return q==='.labeledbar .f,.tile .f'?this.all().filter(n=>n.attrs.class==='f'):[]};
+N.prototype.querySelector=()=>null;N.prototype.showModal=N.prototype.close=N.prototype.select=N.prototype.remove=()=>{};document.body=new N('body');Object.defineProperty(N.prototype,'isConnected',{get:()=>true,set:()=>{}});
+eval(fs.readFileSync(TOOLS+'/g2_recog_ui.js','utf8'));
+const got={pictures:{to_label:0,set_aside:0,outings:0,labeled:4,named_waiting:0,not_in_training:0,taken_out:0,objects:[{name:'cat',folder:'cat',n:4}]},walls:{to_label:0},rooms:[{name:'den',pictures:4,tagged:4,objects:{cat:4},saw:[],falls:0,bumps:0,sessions:1,goal_sessions:0,stops:0}],calibration:{error:'none'}};
+tab='recognition';
+const open=async()=>{played.length=0;const shown=window.recogView.show();await answer('/api/recognition',got);await shown;return count(400)};
+const all=()=>$('#list').all(),key=k=>all().find(n=>n.dataset.key===k);
+out.opened=await open();
+played.length=0;const find=all().find(n=>n.attrs.type==='search');find.value='ca';find.on.input();out.searched=count(400);
+played.length=0;key('room-den').on.click();out.room_picked=count(400);
+// a change redraws the whole screen with the answer read again
+played.length=0;key('rename').on.click();const d=document.body.kids[document.body.kids.length-1];d.all().find(n=>n.tagName==='INPUT').value='hall';d.all().find(n=>n.textContent==='Rename'&&n.tagName==='BUTTON').on.click();
+await answer('/api/recognition/rename-room',{room:'hall',count:4,action:'a1'});got.rooms[0].name='hall';await answer('/api/recognition',got);
+out.redrawn=!!key('room-hall');out.after_change=count(400);
+out.opened_again=await open();
+""")
+    assert out == {"opened": 2, "searched": 0, "room_picked": 0, "redrawn": True, "after_change": 0, "opened_again": 2}

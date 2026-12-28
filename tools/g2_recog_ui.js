@@ -64,10 +64,14 @@ async function show(){
  const opts=window.recogOpts||{};room=opts.room||"";query="";
  $("#list").replaceChildren(h("p",{class:"muted"},"Loading…"));
  await reload();if(!alive()||!D)return;
+ if(!opts.folder)growBars();                              // not when a dialog is about to cover them
  if(opts.folder)openObject(opts.folder,opts.as);
  if(opts.at==="walls"){await openWalls();if(alive())jump(parts.walls)}
  else if(opts.at==="calibration")jump(parts.cal);
  else if(opts.at==="rooms")jump(parts.roomsPanel)}
+// the bars grow when the screen is opened, never on its redraws; numbers, names and tracks are there from the start
+function growBars(){const m=window.motion;if(!m)return;
+ $("#list").querySelectorAll(".labeledbar .f,.tile .f").forEach((n,i)=>m.play(n,[{width:"0%"},{width:n.style.width}],{duration:400,delay:Math.min(i,7)*40,easing:"ease-out",fill:"backwards"}))}
 function jump(el){if(!el)return;el.scrollIntoView({block:"start"});const b=el.querySelector("button,input");if(b)b.focus({preventScroll:true})}
 async function reload(){
  const mine=++seq;let got;
@@ -86,7 +90,7 @@ function build(){
   rooms:h("div",{class:"cards"}),wallLine:h("div",{}),browse:h("div",{class:"col"}),cal:h("div",{class:"col tight"}),search};
  parts.roomsPanel=panel("Rooms",parts.rooms);
  parts.walls=panel("Walls and calibration",parts.wallLine,parts.browse,parts.cal);
- $("#list").replaceChildren(h("div",{class:"lab recog"},h("h1",{},"Recognition"),parts.top,
+ $("#list").replaceChildren(h("div",{class:"lab recog"},h("h1",{class:"areatitle t-recognition"},window.areaIcon?window.areaIcon("recognition"):null,"Recognition"),parts.top,
   h("section",{class:"panel col","aria-label":"Objects"},h("div",{class:"b-row between"},parts.tilesTitle,search),parts.roomLine,parts.tiles,parts.quiet),
   parts.roomsPanel,parts.walls))}
 function draw(){

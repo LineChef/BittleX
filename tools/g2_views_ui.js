@@ -31,6 +31,7 @@ function show(name,opts){opts=opts||{};
  const before=tab;
  for(const d of document.querySelectorAll("dialog[open]"))d.close();
  const within=name==="goals"&&before==="goals"&&loaded==="goals";      // from one goal view to another: the data read for this area is still the same
+ window.justOpened=name==="goals";          // the goal views draw their charts in once, when opened, and not when redrawn
  tab=name;seq++;if(!within){loaded=null;data=[]}
  window.goalRoute={goal:name==="goals"&&opts.goal||null,all:name==="goals"&&!!opts.all};
  window.recogOpts=name==="recognition"?opts:null;

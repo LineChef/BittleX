@@ -67,7 +67,7 @@ function build(){
  P.obsSearch=search("Filter observations","obsq","",v=>{filters.obsQ=v;drawObs()});
  P.talkBar.append(P.talkSearch);P.obsBar.append(P.obsSearch);
  const panel=(id,...kids)=>h("section",{class:"panel col",id},...kids);
- $("#list").replaceChildren(h("div",{class:"col memory"},h("h1",{},"Memory"),
+ $("#list").replaceChildren(h("div",{class:"col memory"},h("h1",{class:"areatitle t-memory"},window.areaIcon?window.areaIcon("memory"):null,"Memory"),
   panel(SECTIONS.facts,h("div",{class:"col"},P.factTitle,h("div",{class:"b-row"},P.search,P.chips,P.addBtn,P.full,P.tidy)),P.facts),
   h("div",{class:"goalgrid"},panel(SECTIONS.exchanges,h("div",{class:"b-row between"},P.talkTitle,P.noise),P.talkBar,P.talks),
    panel(SECTIONS.observations,h("div",{class:"b-row between"},P.obsTitle,P.obsTidy),P.obsBar,P.obs,P.obsFoot))));

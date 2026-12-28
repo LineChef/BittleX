@@ -1,8 +1,9 @@
 /* The Bridge, the header and Find anything (tools/g2_bridge_ui.js), inserted into the page of tools/g2_review.py. The colours are the variables set there, shared with the views.
    Everything is scoped to #bridge, the header or a dialog, so the views' own classes are not touched. */
-:root{--panel:#101a2d;--panel2:#16233b;--text:#ebf1ff;--on-accent:#04121c;--good:#6fe3a4;--bad:#ff9b94;--warn:#ffcc66;--glow:rgba(98,212,255,.14)}
+:root{--panel:#101a2d;--panel2:#16233b;--text:#ebf1ff;--on-accent:#04121c;--good:#6fe3a4;--bad:#ff9b94;--warn:#ffcc66;--glow:rgba(98,212,255,.14);--violet:#b9a6ff;--orchid:#f0a3dc;--num:"DIN Alternate",system-ui,-apple-system,sans-serif}
 [hidden]{display:none!important}
-body{background:radial-gradient(1200px 600px at 50% -200px,var(--glow),transparent 70%),var(--bg);background-attachment:fixed;min-height:100vh;font-size:14px;line-height:1.45;font-variant-numeric:tabular-nums}
+/* behind the panels: the glow at the top and a quiet grid of dots that fades out down the page */
+body{background:radial-gradient(1200px 600px at 50% -200px,var(--glow),transparent 70%),linear-gradient(180deg,transparent 30%,var(--bg)),radial-gradient(rgba(169,184,214,.13) 1px,transparent 1.4px) 0 0/24px 24px,var(--bg);background-attachment:fixed;min-height:100vh;font-size:14px;line-height:1.45;font-variant-numeric:tabular-nums}
 *{box-sizing:border-box}
 :focus-visible{outline:3px solid var(--warn);outline-offset:2px}
 #bridge,.top,dialog{color:var(--text)}
@@ -12,6 +13,12 @@ body{background:radial-gradient(1200px 600px at 50% -200px,var(--glow),transpare
 #bridge h2,dialog h3{margin:0;line-height:1.25}
 #bridge h2{font-size:13px;letter-spacing:.09em;text-transform:uppercase;color:var(--muted);font-weight:700}
 #bridge svg{display:block;max-width:100%}
+/* each area: its colour on the panel's upper edge, its icon and its bars */
+.area-goals,.areaicon.goals{--area:var(--accent)}.area-rec,.areaicon.recognition{--area:var(--violet)}.area-mem,.areaicon.memory{--area:var(--orchid)}
+#bridge .panel:is(.area-goals,.area-rec,.area-mem){border-top:2px solid var(--area)}
+#bridge h2{display:flex;align-items:center;gap:7px}
+.areaicon{color:var(--area);flex:none}
+.area-rec .hbar .f{background:var(--area)}
 #bridge svg text{fill:var(--muted);font:12px -apple-system,system-ui,sans-serif}
 #bridge svg text.v{fill:var(--text);font-weight:700}
 kbd{font:600 11.5px/1 ui-monospace,Menlo,monospace;border:1px solid var(--line);border-bottom-width:2px;border-radius:5px;padding:3px 5px;background:var(--bg);color:var(--text);white-space:nowrap}
@@ -19,7 +26,21 @@ kbd{font:600 11.5px/1 ui-monospace,Menlo,monospace;border:1px solid var(--line);
 .top{display:flex;align-items:center;gap:14px;padding:10px 20px;border-bottom:1px solid var(--line);min-height:56px;position:sticky;top:0;z-index:8;background:var(--bg)}
 html{scroll-padding-top:calc(var(--headh,56px) + 10px)}                /* --headh: the header's height while it stays at the top (tools/g2_bridge_ui.js) */
 #list [data-goal],#list summary{scroll-margin-top:8px}
-.brand{font-weight:800;font-size:18px;letter-spacing:.04em;white-space:nowrap}
+/* a sync is running: a soft light passes along the line under the header */
+.top.syncing::after{content:"";position:absolute;left:0;right:0;bottom:-1px;height:2px;pointer-events:none;background:linear-gradient(90deg,transparent,var(--accent),transparent) no-repeat;background-size:30% 100%;animation:pass 2.4s linear infinite}
+.top::before{content:"";position:absolute;left:0;right:0;bottom:-1px;height:2px;pointer-events:none;background:var(--good);transform-origin:left;transform:scaleX(1);opacity:0}   /* filled once when a sync ends well */
+@keyframes pass{from{background-position-x:-43%}to{background-position-x:143%}}
+.brand{display:inline-flex;align-items:center;gap:9px;font-family:var(--num);font-weight:800;font-size:20px;letter-spacing:.04em;white-space:nowrap}
+.g2{width:48px;height:36px;flex:none;margin:-4px 0}
+.g2l{width:96px;height:94px;flex:none;overflow:visible}          /* its knees swing out past its own box when it walks in */
+.g2l .leg,.g2l .shin{transform-box:view-box}          /* each leg turns at the hip, and its lower part at the knee */
+.g2l .nr{transform-origin:11px 56.5px}.g2l .nr .shin{transform-origin:5.5px 75.5px}
+.g2l .nf{transform-origin:64.5px 56.5px}.g2l .nf .shin{transform-origin:58.5px 75.5px}
+.g2l .fr{transform-origin:20px 53px}.g2l .fr .shin{transform-origin:21px 66px}
+.g2l .ff{transform-origin:56px 56px}.g2l .ff .shin{transform-origin:57px 68px}
+#bridge .caught{display:flex;flex-direction:column;align-items:center;gap:10px;text-align:center}
+#bridge .caught p{margin:0}
+#bridge .area-need:has(.caught){overflow:clip}
 .top button,.wake{white-space:nowrap}
 .headline{white-space:nowrap;overflow:hidden;text-overflow:ellipsis;min-width:0}
 /* the header stays one line: the trail to where you are gives way first */
@@ -41,17 +62,20 @@ html{scroll-padding-top:calc(var(--headh,56px) + 10px)}                /* --head
 #bridge .col.tight{gap:1px}
 #bridge .muted,.top .muted,dialog .muted{color:var(--muted)}
 #bridge .small,dialog .small{font-size:12.5px}
-#bridge .big{font-size:30px;font-weight:750;line-height:1.1}
+#bridge .big{font-family:var(--num);font-size:36px;font-weight:700;line-height:1}
 #bridge .good{color:var(--good)}#bridge .bad{color:var(--bad)}
 #bridge .right{text-align:right}
 
 .board{display:grid;gap:12px;grid-template-columns:270px minmax(0,1fr) 290px;grid-template-rows:auto auto auto;grid-template-areas:"need goals goals" "need falls rec" "need falls mem"}
 .area-need{grid-area:need}.area-goals{grid-area:goals}.area-falls{grid-area:falls}.area-rec{grid-area:rec}.area-mem{grid-area:mem}
 #bridge .need{display:flex;gap:12px;align-items:center;padding:12px}
-#bridge .need.first{border-color:var(--accent);box-shadow:0 0 22px var(--glow),inset 4px 0 var(--accent)}
+#bridge .need.first{border-color:var(--accent);box-shadow:inset 0 0 0 999px rgba(98,212,255,0),0 0 0 1px rgba(98,212,255,0),0 0 22px var(--glow),inset 4px 0 var(--accent)}
 #bridge .need.low{background:none;border-style:dashed}
-.count{font-weight:750;font-size:22px;min-width:2.2em;text-align:right}
-.need.low .count{font-size:17px;color:var(--muted)}
+#bridge .need.first{flex-wrap:wrap}#bridge .need.first>.col{flex:1}
+.shots{display:grid;grid-template-columns:repeat(3,minmax(0,1fr));gap:5px;width:100%}
+.shots img,.shots i{display:block;width:100%;aspect-ratio:4/3;object-fit:cover;border-radius:5px;border:1px solid var(--line)}
+.count{font-family:var(--num);font-weight:700;font-size:28px;line-height:1;min-width:1.7em;text-align:right}
+.need.low .count{font-size:22px;min-width:2.16em;color:var(--muted)}
 .dials{display:grid;gap:8px;margin-top:10px}
 .dial .trend{min-height:26px;display:flex;align-items:center}
 .dial .fail{border-top:1px solid var(--line);padding-top:6px;width:100%}
@@ -67,7 +91,7 @@ html{scroll-padding-top:calc(var(--headh,56px) + 10px)}                /* --head
 #bridge .area-goals .name{grid-area:name;flex-direction:row;gap:8px;align-items:center;justify-content:flex-start;font-size:15px}
 #bridge .area-goals .name b{min-width:0;overflow-wrap:anywhere}
 #bridge .area-goals .rate{grid-area:rate}#bridge .area-goals .chg{grid-area:chg}#bridge .area-goals .line{grid-area:line}#bridge .area-goals .ten{grid-area:ten}#bridge .area-goals .all{grid-area:all}#bridge .area-goals .fail{grid-area:fail}
-#bridge .area-goals .figure{font-size:20px;line-height:1.1}#bridge .area-goals .figure.few{font-size:16px}
+#bridge .area-goals .figure{font-family:var(--num);font-size:24px;line-height:22px}#bridge .area-goals .figure.few{font-size:20px}
 #bridge .area-goals .change{font-size:13px;font-weight:700}#bridge .area-goals .change.none{font-weight:400}
 #bridge .area-goals .lbl{color:var(--muted);font-size:12px}
 #bridge .area-goals .trendline{display:block;overflow:visible;margin:3px;width:90px;height:22px}
@@ -100,22 +124,49 @@ html{scroll-padding-top:calc(var(--headh,56px) + 10px)}                /* --head
 #bridge .area-falls{display:flex;flex-direction:column}
 .falls{display:grid;grid-template-columns:80px repeat(var(--weeks),minmax(0,1fr)) 34px;gap:3px 4px;align-items:end;font-size:12px;margin-top:6px}
 .falls .wk{text-align:center;font-size:11px;line-height:1.2;padding:0 3px}
-#bridge .falls button.link{font-size:12px;white-space:nowrap}
+#bridge .falls button.link{font-size:12px;line-height:1.2;min-width:0;overflow-wrap:anywhere}          /* a long name takes more lines, never the first week */
 .fc{display:flex;flex-direction:column;justify-content:flex-end;align-items:center;height:36px}
 .fc span{font-weight:700;line-height:1.2}
-.fc i{display:block;width:70%;background:var(--bad);border-radius:2px 2px 0 0}
+.fc i{transform-origin:bottom;display:block;width:70%;background:var(--bad);border-radius:2px 2px 0 0}
+.area-falls .tot .fc{height:auto}
+.tot .fc i{height:calc(var(--h)*56px);min-height:3px;background:linear-gradient(180deg,var(--bad),#c96a64)}
+.tot .fc i.none{min-height:1px;background:var(--line)}
+b.tot{align-self:end}
+.tot.lab{align-self:end;font-weight:700}
+.falls .rule{grid-column:1/-1;height:1px;background:var(--line);margin:4px 0}
+#bridge .falls>.last{align-self:stretch;background:rgba(98,212,255,.08);box-shadow:0 3px rgba(98,212,255,.08)}
+.falls>div.last{display:flex;flex-direction:column;justify-content:flex-end}.falls>div.fc.last{height:auto}
+.newest{display:block;color:var(--accent);font-weight:700}
+/* pointing at a week lights its column: heading, "All falls" and every goal's cell, which fill their rows so that the light has no gaps */
+.falls{isolation:isolate}
+.falls .rule{pointer-events:none}
+.falls>[data-w]{position:relative;align-self:stretch}
+.falls>.wk[data-w]:not(.last),.falls>div[data-w]{display:flex;flex-direction:column;justify-content:flex-end}
+.falls>div.fc[data-w]{height:auto;min-height:36px}
+.falls>[data-w]::before{content:"";position:absolute;z-index:-1;inset:0 -2px -3px;background:rgba(98,212,255,0);transition:background-color .12s ease-out}
+.falls>.tot[data-w]::before{bottom:-15px}                                 /* on across the dividing line */
+@media (hover:hover){.falls:has([data-w="0"]:hover)>[data-w="0"]::before,.falls:has([data-w="1"]:hover)>[data-w="1"]::before,.falls:has([data-w="2"]:hover)>[data-w="2"]::before,.falls:has([data-w="3"]:hover)>[data-w="3"]::before,.falls:has([data-w="4"]:hover)>[data-w="4"]::before,.falls:has([data-w="5"]:hover)>[data-w="5"]::before,.falls:has([data-w="6"]:hover)>[data-w="6"]::before,.falls:has([data-w="7"]:hover)>[data-w="7"]::before{background:rgba(98,212,255,.18);transition-duration:0s}}
 .hbar{display:grid;gap:8px;align-items:center;margin:2px 0}
 .hbar.objbar{grid-template-columns:100px 1fr 34px}
 .hbar .t{background:var(--bg);border-radius:4px;height:13px;overflow:hidden}
-.hbar .f{display:block;height:100%;background:var(--accent);border-radius:4px}
+.hbar .f{transform-origin:left;display:block;height:100%;background:var(--accent);border-radius:4px}
 .hbar b{text-align:right}
 #bridge .stat{background:none;border-color:transparent;padding:2px 4px;display:flex;flex-direction:column}
 #bridge .stats{margin:0 -5px}                                             /* the numbers line up with the heading, not with the button's padding */
-@media (min-height:860px){.dial .trend{min-height:48px}.area-falls .fc{height:46px}#bridge .board .need{padding:18px 12px}}
+@media (min-height:860px){.dial .trend{min-height:48px}.area-falls .fc{height:46px}.falls>div.fc[data-w]{min-height:46px}#bridge .board .need{padding:18px 12px}}
+#bridge .panel,#view.goalarea .panel{box-shadow:inset 0 1px rgba(255,255,255,.07),0 10px 30px rgba(0,0,0,.28)}
+#bridge .area-goals{background:linear-gradient(180deg,#1b2b49,var(--panel) 140px)}
+/* a button answers softly, and darkens at once when pressed */
+button{transition:background-color .12s,border-color .12s}
+button:active:not(:disabled){filter:brightness(.8);transition:none}
 @media (max-width:1100px){.board{grid-template-columns:270px minmax(0,1fr);grid-template-areas:"need goals" "need falls" "rec mem"}}
 .enter{animation:zoom .22s ease-out;transform-origin:top center}
 @keyframes zoom{from{opacity:.75;transform:scale(.985)}to{opacity:1;transform:none}}
-@media (prefers-reduced-motion:reduce){*{animation:none!important;transition:none!important;scroll-behavior:auto!important}}
+dialog[open]{animation:rise .16s ease-out}
+dialog[open]::backdrop{animation:dim .16s ease-out}
+@keyframes rise{from{opacity:0;transform:translateY(8px)}}
+@keyframes dim{from{opacity:0}}
+@media (prefers-reduced-motion:reduce){*{animation:none!important;transition:none!important;scroll-behavior:auto!important}dialog::backdrop{animation:none!important}.top.syncing::after{display:none}.falls>[data-w]::before{transition:none!important}}
 
 dialog{background:var(--panel);border:1px solid var(--accent);border-radius:16px;padding:18px 20px;width:min(620px,92vw);max-height:86vh;box-shadow:0 30px 90px rgba(0,0,0,.45)}
 dialog::backdrop{background:rgba(3,7,15,.66)}
@@ -138,7 +189,7 @@ dialog .sugg button[aria-selected=true]{background:var(--glow);border-color:var(
 dialog h4{margin:6px 0 0;font-size:13px;color:var(--muted)}
 .goalarea .muted{color:var(--muted)}
 .goalarea .small{font-size:12.5px}
-.goalarea .big{font-size:30px;font-weight:750;line-height:1.1}
+.goalarea .big{font-family:var(--num);font-size:30px;font-weight:750;line-height:1.1}
 :is(.goalarea,dialog) .good{color:var(--good)}:is(.goalarea,dialog) .bad{color:var(--bad)}:is(.goalarea,dialog) .warn{color:var(--warn)}
 #view.goalarea button{font:inherit;color:var(--text);cursor:pointer;background:var(--panel2);border:1px solid var(--line);border-radius:8px;padding:6px 12px;text-align:left}
 #view.goalarea button:hover{border-color:var(--accent)}
@@ -165,7 +216,7 @@ dialog li{display:flex;gap:6px;align-items:center;margin:3px 0}
 :is(.goalarea,dialog) .banner{border:1px solid var(--warn);border-left-width:6px;border-radius:12px;padding:10px 14px;background:var(--panel);display:flex;gap:14px;align-items:center;flex-wrap:wrap}
 .goalgrid{display:grid;grid-template-columns:repeat(auto-fit,minmax(min(380px,100%),1fr));gap:12px}
 .goal-list{grid-template-columns:repeat(auto-fill,minmax(min(210px,100%),1fr))}
-#view.goalarea button.dial{display:flex;flex-direction:column;align-items:center;text-align:center;gap:5px;min-width:0;padding:14px 8px;background:var(--bg)}
+#view.goalarea button.dial{display:flex;flex-direction:column;align-items:center;text-align:center;gap:5px;min-width:0;padding:14px 8px;background:linear-gradient(180deg,var(--panel2),var(--panel) 90px);box-shadow:inset 0 1px rgba(255,255,255,.07),0 10px 30px rgba(0,0,0,.28)}
 .goalarea svg{display:block;max-width:100%}
 .goalarea svg text{fill:var(--muted);font:12px -apple-system,system-ui,sans-serif}
 .goalarea svg text.v{fill:var(--text);font-weight:700}
@@ -219,6 +270,7 @@ dialog input[type=date],dialog label select,dialog label textarea,dialog label i
 dialog .sug{border:1px solid var(--line);border-radius:12px;padding:10px 12px;gap:6px}
 dialog .sug>*{overflow-wrap:anywhere}
 .progress{height:8px;background:var(--bg);border-radius:4px;margin:4px 0}
+.copying{color:var(--accent);font-weight:700}
 .progress i{display:block;height:8px;border-radius:4px;background:var(--accent)}
 dialog .edit{border-bottom:1px solid var(--line);padding:4px 0;flex-wrap:nowrap}
 .thumbs.trash{display:grid;grid-template-columns:repeat(auto-fill,minmax(130px,1fr));gap:8px}
@@ -247,8 +299,9 @@ dialog .memrow{flex-wrap:nowrap;border-bottom:1px solid var(--line);padding:5px 
  #bridge .need{flex:1 1 180px}
 }
 @media (max-width:639px){
- .top{position:static;padding:8px 12px}
- .brand{font-size:16px}
+ .top{position:relative;padding:8px 12px}
+ .brand{font-size:17px}
+ .g2{width:36px;height:27px;margin:0}
  .top .wide-only{display:none}
  #bridge{padding:12px}
  #bridge .panel{padding:12px}
@@ -256,6 +309,9 @@ dialog .memrow{flex-wrap:nowrap;border-bottom:1px solid var(--line);padding:5px 
  #bridge .need{flex-basis:100%}
  .falls{grid-template-columns:74px repeat(var(--weeks),minmax(0,1fr)) 28px;gap:3px 2px}
  .falls .wk{padding:0}
+ .falls>[data-w]::before{inset:0 -1px -3px}
+ .tot .fc i{height:calc(var(--h)*36px)}
+ .newest{display:none}
  #view.goalarea{padding:12px}
  #view.goalarea button.attempt{grid-template-columns:22px 110px minmax(0,1fr)}
  .hbar.why{grid-template-columns:minmax(90px,1fr) 1fr 30px}

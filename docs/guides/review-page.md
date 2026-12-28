@@ -103,7 +103,7 @@ The top says how many pictures wait to be labeled, how many object names and lab
 Narrow and low windows
 ----------------------
 
-A long dialog keeps its buttons and its message in view while it is scrolled, and a question opens with Cancel chosen. When the labeling screen is 899 pixels wide or less, the room, name and confirm controls sit in a panel at the bottom, with Person, Delete and Undo above the name buttons. In a window that is also 700 pixels high or less the panel is lower, so that pictures show above it, and Review and confirm comes first under the rooms. At 639 and less the panel follows the pictures instead of staying at the bottom. The page works down to a phone's width.
+A message with Undo shows a thin line that runs out in the time it stays. The page moves a little to answer you (a new message, a goal's charts, a picture that takes a name) and stays still when macOS is set to reduce motion. A long dialog keeps its buttons and its message in view while it is scrolled, and a question opens with Cancel chosen. When the labeling screen is 899 pixels wide or less, the room, name and confirm controls sit in a panel at the bottom, with Person, Delete and Undo above the name buttons. In a window that is also 700 pixels high or less the panel is lower, so that pictures show above it, and Review and confirm comes first under the rooms. At 639 and less the panel follows the pictures instead of staying at the bottom. The page works down to a phone's width.
 
 Labeling wall pictures
 ----------------------

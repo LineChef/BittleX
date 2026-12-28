@@ -274,7 +274,11 @@ class App(MemoryActions, WallActions, PictureActions, TrashActions):
             memory_items = len(self._peek(["trash"])[0]) if has_memory() else 0
             return memory_items + (len(self.remote.pictures("trash-list")) if pictures_there() else 0) + len(self.wall_trash())
 
-        return {"pictures": pictures, "walls": walls, "goals": goals, "memory": memory, "rooms": rooms, "sync": sync, "edits": edits, "trash": trash}
+        def problem(p: dict) -> str:
+            f = base.CACHE / p["path"]
+            return base.labeling().details_problem(f) or O.no_camera_result(f)
+
+        return {"pictures": pictures, "problem": problem, "walls": walls, "goals": goals, "memory": memory, "rooms": rooms, "sync": sync, "edits": edits, "trash": trash}
 
     def overview(self) -> dict:
         """The first screen (tools/g2_overview.py). Reads only."""

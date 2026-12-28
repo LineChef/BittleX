@@ -92,7 +92,7 @@ function buildRoam(r){
  const key=(...k)=>h("span",{},...k);
  parts.main.replaceChildren(h("div",{class:"labcols"},
   h("div",{class:"col"},
-   h("div",{class:"b-row between"},h("div",{},parts.title,parts.sub),h("div",{class:"b-row"},h("button",{onclick:selectAll},"Select all unlabeled ",kbd("A")),parts.objects)),
+   h("div",{class:"b-row between"},h("div",{class:"areatitle t-recognition"},window.areaIcon?window.areaIcon("recognition"):null,h("div",{},parts.title,parts.sub)),h("div",{class:"b-row"},h("button",{onclick:selectAll},"Select all unlabeled ",kbd("A")),parts.objects)),
    parts.grid,
    h("div",{class:"keys"},key("Click or drag across pictures to select"),key(kbd("←"),kbd("↑"),kbd("↓"),kbd("→")," move"),key(kbd("Space")," select"),key(kbd("⇧"),"+click or arrows: a run"),key(kbd("G")," accept"),
     key(kbd("N")," nothing"),key(kbd("1"),"–",kbd("5")," what"),key(kbd("T")," type"),key(kbd("D")," inches"),key(kbd("P")," person"),key(kbd("⌫")," delete"),key(kbd("Z")," undo"),key(kbd("V")," or double-click: enlarge"),key(kbd("Esc")," clear"))),
@@ -174,6 +174,12 @@ function act(what,ids,path,body,say){
 function distance(){const v=parts.dist.value.trim().replace(/\s*(in|inches|")$/i,"");if(!v)return null;const n=Number(v);return/^\d*\.?\d+$/.test(v)&&n>0&&n<600?n:NaN}
 const badDistance=()=>{parts.distHint.textContent="⚠ Type inches as a number (example: 12), or leave it blank.";parts.dist.focus()};
 const ids=t=>t.map(p=>p.id);
+// the captions that just took a name flash, since the cursor has already moved on; a deleted picture fades to its faint state
+const flash=t=>{if(window.motion)for(const p of t){const c=cards.get(p.id);if(c)window.motion.play(c.querySelector(".cap"),[{backgroundColor:"rgba(98,212,255,.55)",offset:0}],250)}};
+const fadeOut=t=>{if(window.motion)for(const p of t){const c=cards.get(p.id);if(c)window.motion.play(c.querySelector("img"),[{opacity:1},{opacity:.18}],180)}};
+// the tick draws itself on the first drawing of a finished panel; a redraw while it draws carries on from there
+function tick(d){const sign=h("span",{class:"tick"},"✓");const since=d.ticked===undefined?0:Date.now()-d.ticked;if(d.ticked===undefined)d.ticked=Date.now();
+ if(window.motion&&since<350)window.motion.play(sign,[{clipPath:"inset(0 100% 0 0)"},{clipPath:"inset(0 0 0 0)"}],{duration:350,delay:-since});return sign}
 function give(text){
  const t=targets();if(!t.length)return none();
  let what=String(text).trim().toLowerCase().replace(/\s+/g," ");if(!what)return;
@@ -181,7 +187,7 @@ function give(text){
  const n=what==="nothing"?null:distance();if(Number.isNaN(n))return badDistance();
  for(const p of t){const kept=p.state==="labeled"&&p.how==="hand"?p.distance_in:null;Object.assign(p,{state:"labeled",label:what,how:"hand",within_in:null,distance_in:what==="nothing"?null:n!==null?n:kept})}
  act("label",ids(t),"label",{ids:ids(t),what,distance_in:n},()=>"Saved "+plural(t.length,"picture")+": "+(t.length===1?labelText(t[0]):what+(n!==null?", "+n+" in":""))+". Not confirmed yet.");
- after(t,true)}
+ after(t,true);flash(t)}
 function accept(){
  const m=mem(cur),t=targets();
  if(m.sel.size>1)return toast("Accept works on one picture at a time. To label several, choose what they show.");
@@ -190,7 +196,7 @@ function accept(){
  if(parts.dist.value.trim())return toast("You typed a distance. Choose what it shows, or clear the box to accept.");
  const g=p.guess;Object.assign(p,{state:"labeled",label:g.what,how:"accepted",distance_in:g.distance_in,within_in:g.within_in});
  act("accept",[p.id],"accept",{ids:[p.id]},()=>"Accepted G2’s guess: "+guessText(g)+". Saved as accepted, not confirmed yet.");
- after(t,true)}
+ after(t,true);flash([p])}
 /* Return in the distance box: change the distance of pictures already labeled, otherwise go back and pick what it shows. */
 function enterDistance(){
  const n=distance();if(Number.isNaN(n))return badDistance();
@@ -212,7 +218,7 @@ function remove(){
  lastDel=Date.now();
  for(const p of t){p.was=p.state;p.state="gone"}
  act("delete",ids(t),"delete",{ids:ids(t)},got=>plural(got.count,"picture")+" moved to Trash. Restore brings it back as it was."+notDeleted(got));
- after(t,true)}
+ after(t,true);fadeOut(t)}
 function restore(p){
  p.state=p.was||(p.label?"labeled":"unlabeled");mem(cur).cur=p.id;
  act("restore",[p.id],"restore",{ids:[p.id]},()=>"Restored.");
@@ -276,7 +282,8 @@ function drawDone(r,m){
  const d=m.done,next=nextRoam(),left=r.waiting;
  parts.id=null;cards.clear();
  parts.main.replaceChildren(h("div",{class:"panel done",role:"status"},
-  h("p",{class:"big"},"✓ "+plural(d.labeled,"wall label")+" confirmed"),
+  window.g2Face?window.g2Face("large","ok"):null,
+  h("p",{class:"big"},tick(d)," "+plural(d.labeled,"wall label")+" confirmed"),
   h("p",{},plural(d.accepted,"accepted guess","accepted guesses")+", "+d.hand+" by hand, "+plural(d.person,"person picture")+" set apart, "+d.deleted+" in Trash, "+left+" still to label here."),
   h("p",{class:"muted"},plural(d.counts.to_label,"wall picture")+" left to label in all."),
   h("div",{class:"b-row center"},

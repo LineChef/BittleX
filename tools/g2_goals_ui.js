@@ -347,7 +347,7 @@ function staleNote(){const age=D.pulled_age_h;
 const fold=(key,title,rows)=>{const d=h("details",{class:"panel",open:!!filters[key]},h("summary",{"data-key":key},title),rows);d.addEventListener("toggle",()=>{filters[key]=d.open});return d};
 function listView(){
  const r=reviewRows(null),notes=(D.curation||"").split("\n").filter(x=>x.startsWith("- ")),all=pending(),other=D.other_lessons||[],hist=D.edit_history||[];
- return h("div",{class:"col"},h("div",{},h("h1",{},"Goals"),h("div",{class:"muted small"},newSetup()?"No goal data copied from G2 yet.":copiedAt(D.pulled))),staleNote(),
+ return h("div",{class:"col"},h("div",{},h("h1",{class:"areatitle t-goals"},window.areaIcon?window.areaIcon("goals"):null,"Goals"),h("div",{class:"muted small"},newSetup()?"No goal data copied from G2 yet.":copiedAt(D.pulled))),staleNote(),
   goals().length?h("div",{class:"dials goal-list"},goals().map(g=>window.bridge.dial({...g.numbers,title:shortName(g)},"g-"+g.id,()=>go("goals",{goal:g.id})))):newSetup()?null:h("p",{class:"muted"},"No goals."),
   r.rows.length?h("div",{class:"b-row"},h("button",{"data-key":"review",onclick:()=>reviewDialog()},r.open.length?"Lesson review · "+r.open.length+" to delete":"Lesson review")):null,
   all.length?fold("queued","Waiting to send ("+all.length+")",waiting(all,true)):null,
@@ -373,7 +373,7 @@ function chartPanel(g){
  if(g.numbers.counted<100)return null;
  const series=window.goalSeries(g.attempts),newest=counted(g).slice(-1)[0];
  // the chart is drawn again when its box changes width; only the drawing is replaced
- const chart=h("div",{}),marks=h("p",{class:"muted small"},"Dashed lines show changes: "+series.changes.map(x=>x.day+" "+x.words).join(" · ")+".");
+ const chart=h("div",{class:"chartbox"}),marks=h("p",{class:"muted small"},"Dashed lines show changes: "+series.changes.map(x=>x.day+" "+x.words).join(" · ")+".");
  let wide=0;
  const draw=to=>{const W=Math.round(Math.max(300,Math.min(520,to||520)));if(W===wide)return;wide=W;const svg=window.goalChart(series,W);chart.replaceChildren(svg);marks.hidden=!svg.unlabeled};
  draw();if(window.ResizeObserver)new ResizeObserver(()=>draw(chart.clientWidth)).observe(chart);
@@ -411,7 +411,7 @@ function goalView(g){
  const mine=waitingFor(p=>p.op==="reset"&&p.goal===g.id||p.op==="set"&&p.goal===g.id);
  const chart=chartPanel(g),lead=leadPanel(g,a);
  return h("div",{class:"col"},
-  h("div",{class:"b-row between"},h("div",{},h("h1",{},shortName(g)),h("div",{class:"muted small"},!newest?"No attempts yet":window.conditionWords(newest.conditions)?"Current conditions: "+window.conditionWords(newest.conditions):"Floor and hardware not recorded",g.kind==="standing"?" · always on":"")),
+  h("div",{class:"b-row between"},h("div",{},h("h1",{class:"areatitle t-goals"},window.areaIcon?window.areaIcon("goals"):null,shortName(g)),h("div",{class:"muted small"},!newest?"No attempts yet":window.conditionWords(newest.conditions)?"Current conditions: "+window.conditionWords(newest.conditions):"Floor and hardware not recorded",g.kind==="standing"?" · always on":"")),
    h("button",{"data-key":"setup",onclick:()=>setupDialog(g.id)},"Goal setup")),
   staleNote(),
   sugs.map(x=>{const q=answersTo(x),name=low(g,x.knob);return h("div",{class:"banner"},h("div",{class:"grow"},
@@ -451,7 +451,7 @@ function allView(g){
  cond.value=f.cond;cond.addEventListener("change",()=>set({cond:cond.value}));
  const search=h("input",{type:"search","data-key":"afilter",placeholder:"Filter attempts","aria-label":"Filter attempts"});search.value=f.q;search.addEventListener("input",()=>set({q:search.value}));
  paintChips();paint();
- return h("div",{class:"col"},h("div",{class:"b-row between"},h("h1",{},"All attempts"),h("button",{"data-key":"up",onclick:()=>up()},"← "+shortName(g)+" ",window.dom.kbd("Esc"))),
+ return h("div",{class:"col"},h("div",{class:"b-row between"},h("h1",{class:"areatitle t-goals"},window.areaIcon?window.areaIcon("goals"):null,"All attempts"),h("button",{"data-key":"up",onclick:()=>up()},"← "+shortName(g)+" ",window.dom.kbd("Esc"))),
   unreadNotes(),h("div",{class:"b-row"},chips,cond,search),results)}
 
 // ---- drawing and moving
@@ -463,7 +463,14 @@ function renderGoals(list){
  list.replaceChildren();
  add(list,[r.goal&&!g?h("p",{class:"muted"},"That goal was not found. ",h("button",{class:"link",onclick:()=>go("goals")},"See all goals")):g?(r.all?allView(g):goalView(g)):listView()]);
  const back=inside(list,wantKey||had);wantKey=null;if(back&&!dialogs.length)back.focus();
- window.drawHead();paintDialogs()}
+ window.drawHead();paintDialogs();
+ if(window.justOpened){window.justOpened=false;drawIn(list)}}
+// the rings fill, the long chart is uncovered from the left and the two bars grow; the figures are there from the start
+function drawIn(list){const m=window.motion;if(!m||!list.querySelectorAll)return;
+ for(const c of list.querySelectorAll(".goal-list .dial circle[stroke-dasharray]")){const to=c.getAttribute("stroke-dasharray"),len=to.split(" ")[1];
+  if(len&&c.getAttribute("stroke")==="var(--accent)")m.play(c,[{strokeDasharray:"0 "+len},{strokeDasharray:to}],{duration:400,easing:"ease-out"})}
+ for(const b of list.querySelectorAll(".chartbox"))m.play(b,[{clipPath:"inset(0 100% 0 0)"},{clipPath:"inset(0 0 0 0)"}],{duration:500,easing:"ease-out"});
+ for(const f of list.querySelectorAll(".hbar.against .f"))m.play(f,[{width:"0%"},{width:f.style.width}],{duration:400,easing:"ease-out"})}
 function up(){const r=route();if(!r.goal||!r.all)return false;wantKey="all";go("goals",{goal:r.goal});return true}
 function crumbs(){
  const r=route(),g=r.goal&&loadedIs("goals")?goalOf(r.goal):null;

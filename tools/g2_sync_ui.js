@@ -22,7 +22,7 @@ function openSync(){
  const close=h("button",{autofocus:true,"data-key":"close",onclick:()=>d.close()},"Close");
  add(d,[h("h3",{},"Sync"),line,tried,storage,progress,h("table",{class:"steps"},h("thead",{},h("tr",{},h("th",{},"Step"),h("th",{},"Last worked"),h("th",{class:"secs"},"Seconds"),h("th",{},"State"))),rows),edits,
   h("div",{class:"dlgfoot"},close,send,sync)]);close.focus();
- const cells=new Map();let timer=null,running=false,waiting=0,sending=false,seq=0,before;       // before: the time on the last run's record while none runs
+ const cells=new Map();let bar=null;let timer=null,running=false,waiting=0,sending=false,seq=0,before;       // before: the time on the last run's record while none runs
  const here=()=>open.sync===d;
  const buttons=()=>{send.hidden=!waiting;send.disabled=running||sending;sync.disabled=running||sending};
 
@@ -35,10 +35,20 @@ function openSync(){
    c[3].textContent=t.failed?"■ Failed"+(t.why?": "+G2(t.why):""):t.stale?"▲ Old":"✓ OK";c[3].className=t.failed?"bad":t.stale?"warn":"good"}
   storage.textContent=got.storage?"Pictures use "+got.storage.mb+" of "+got.storage.budget_mb+" MB":"";storage.hidden=!got.storage;
   const p=got.progress;
-  progress.replaceChildren(...(p?[h("div",{},"Step "+p.index+" of "+p.total+": "+stepName(p.step)),h("div",{class:"progress",role:"progressbar","aria-valuemin":"0","aria-valuemax":String(p.total),"aria-valuenow":String(p.done.length)},
-    h("i",{class:"syncpulse",style:"width:"+(100*p.index)/Math.max(1,p.total)+"%"}))]:got.running?[h("div",{},"Starting…")]:[]));
+  drawBar(p,got.running);
+  const now=p&&cells.get(p.step);if(now){now[3].textContent="Copying…";now[3].className="copying"}
   const last=got.last;
   tried.textContent=last&&last.outcome!=="ok"&&!got.running?"Last try "+last.when+": "+G2(last.message):"";tried.hidden=!tried.textContent}
+ // the bar is kept while a sync runs, so that it slides to the next step instead of being made again
+ function drawBar(p,busy){
+  if(!p){bar=null;progress.replaceChildren(...(busy?[h("div",{},"Starting…")]:[]));return}
+  if(!bar){bar={text:h("div",{}),box:h("div",{class:"progress",role:"progressbar","aria-valuemin":"0"}),fill:h("i",{class:"syncpulse"})};bar.box.appendChild(bar.fill);progress.replaceChildren(bar.text,bar.box)}
+  const to=(100*p.index)/Math.max(1,p.total),text="Step "+p.index+" of "+p.total+": "+stepName(p.step);
+  if(bar.text.textContent!==text)bar.text.textContent=text;
+  bar.box.setAttribute("aria-valuemax",String(p.total));bar.box.setAttribute("aria-valuenow",String(p.done.length));
+  bar.fill.style.width=to+"%";
+  if(bar.at!==undefined&&bar.at!==to&&window.motion)window.motion.play(bar.fill,[{width:bar.at+"%"},{width:to+"%"}],{duration:400,easing:"ease"});
+  bar.at=to}
  function drawTop(status,got){
   const y=status.sync,last=got.last,failedTry=last&&last.outcome!=="ok"&&!got.running;       // said on its own line, so not a second time in the headline
   const problems=(y.problems||[]).filter(t=>!(failedTry&&t.startsWith("Last sync: "))).map(G2);

@@ -40,7 +40,72 @@ const from=key=>{if(tab==="bridge")opener=key};
 const returned=()=>{back=opener;opener=null};
 function focusBack(){if(!back)return;const b=[$("#bridge"),$("#top")].flatMap(x=>[...x.querySelectorAll("[data-key]")]).find(x=>x.dataset.key===back);if(b){back=null;b.focus()}}
 
+// ---- each area has its own icon (and colour, tools/g2_bridge_ui.css)
+const ICONS={goals:[["circle",{cx:8,cy:8,r:6.2}],["circle",{cx:8,cy:8,r:2.4}]],
+ recognition:[["path",{d:"M1.5 8S4 3.5 8 3.5 14.5 8 14.5 8 12 12.5 8 12.5 1.5 8 1.5 8Z"}],["circle",{cx:8,cy:8,r:2}]],
+ memory:[["path",{d:"M8 2 14.5 5.2 8 8.4 1.5 5.2ZM1.5 8.2 8 11.4l6.5-3.2M1.5 11 8 14.2l6.5-3.2"}]]};
+window.areaIcon=kind=>s("svg",{class:"areaicon "+kind,width:16,height:16,viewBox:"0 0 16 16",fill:"none",stroke:"currentColor","stroke-width":1.6,"stroke-linejoin":"round","aria-hidden":"true"},(ICONS[kind]||[]).map(([t,a])=>s(t,a)));
+
+// ---- the drawing of G2, from the side: a small one before the name in the header and a large one for the quiet moments. It is decoration only, with fixed colours, and a new element on each call
+const G2={
+ header:[{class:"g2",viewBox:"0 0 48 36",fill:"none","stroke-linecap":"round","stroke-linejoin":"round"},[
+  ["path",{d:"M18 7C18 -1 41 -2 42 17",stroke:"#93a3c2","stroke-width":1.400}],
+  ["path",{d:"M6 21H27",stroke:"#8795bd","stroke-width":3.400}],
+  ["path",{d:"M3.500 28 8 34.500M23.500 28 28 34.500",stroke:"#93a3c2","stroke-width":2.400}],
+  ["path",{d:"M6 21.500 3.500 28M26 21.500 23.500 28",stroke:"#ffd000","stroke-width":3.600}],
+  ["path",{d:"M3 6.500H27V18H5.500Z",fill:"#46536f",stroke:"#46536f","stroke-width":1.200}],
+  ["path",{d:"M3 6.500H27",stroke:"#93a3c2","stroke-width":1.400}],
+  ["path",{d:"M31 17 36.500 13.500 40.500 16.500 36 25",stroke:"#ffd000","stroke-width":3.600}],
+  ["path",{d:"M42 18 39.700 25.500",stroke:"#e6efcf","stroke-width":4.200,"stroke-linecap":"butt"}],
+  ["path",{d:"M46.500 29C43.500 26.500 38 26.500 36.500 29.500 37 33 41 35 44.500 34.200",stroke:"#ffd000","stroke-width":2.400}]]],
+ large:[{class:"g2l",viewBox:"1 0 96 94",fill:"none","stroke-linecap":"round","stroke-linejoin":"round"},[
+  ["g",{class:"leg fr",stroke:"#5d6c8a","stroke-width":3.4},[["g",{class:"shin"},[["path",{d:"M21 66 26 77"}]]],["path",{d:"M20 53 21 66"}]]],
+  ["g",{class:"leg ff",stroke:"#5d6c8a","stroke-width":3.4},[["g",{class:"shin"},[["path",{d:"M57 68 63 79"}]]],["path",{d:"M56 56 57 68"}]]],
+  ["path",{d:"M9 52 21 45 26 50.500H52L57 45 68 50.500 67 55 53 56H24Z",fill:"#8795bd"}],
+  ["path",{d:"M23 41H55L57 46 52 51H26L21 46Z",fill:"#0a0e17",stroke:"#93a3c2","stroke-width":1}],
+  ["g",{class:"leg nr"},[
+   ["g",{class:"shin"},[
+    ["path",{d:"M5 77 16 89",stroke:"#93a3c2","stroke-width":6.400}],
+    ["circle",{cx:16.500,cy:89.500,r:4,fill:"#93a3c2"}],
+    ["path",{d:"M5 77 16 89",stroke:"#0a0e17","stroke-width":4.600}],
+    ["circle",{cx:16.500,cy:89.500,r:3.100,fill:"#0a0e17"}]]],
+   ["path",{d:"M11 56 5.500 76",stroke:"#ffd000","stroke-width":7.500}],
+   ["circle",{cx:11,cy:56.500,r:1.800,fill:"#0a0e17"}],
+   ["circle",{cx:5.500,cy:75.500,r:2.200,fill:"#0a0e17"}]]],
+  ["g",{class:"leg nf"},[
+   ["g",{class:"shin"},[
+    ["path",{d:"M58 77 67 88",stroke:"#93a3c2","stroke-width":6.400}],
+    ["circle",{cx:67.500,cy:88.500,r:4,fill:"#93a3c2"}],
+    ["path",{d:"M58 77 67 88",stroke:"#0a0e17","stroke-width":4.600}],
+    ["circle",{cx:67.500,cy:88.500,r:3.100,fill:"#0a0e17"}]]],
+   ["path",{d:"M64.500 56 58.500 76",stroke:"#ffd000","stroke-width":7.500}],
+   ["circle",{cx:64.500,cy:56.500,r:1.800,fill:"#0a0e17"}],
+   ["circle",{cx:58.500,cy:75.500,r:2.200,fill:"#0a0e17"}]]],
+  ["path",{d:"M9 21.500 55 19.500V40.500H12.500Z",fill:"#0a0e17",stroke:"#93a3c2","stroke-width":1.300}],
+  ["path",{d:"M10 26.500 55 25",stroke:"#93a3c2","stroke-width":1}],
+  ["g",{fill:"#93a3c2"},[["circle",{cx:48,cy:31,r:".9"}],["circle",{cx:51,cy:31,r:".9"}],["circle",{cx:48,cy:34,r:".9"}],["circle",{cx:51,cy:34,r:".9"}]]],
+  ["path",{d:"M66 60 76 62 74 71 66 68Z",fill:"#0a0e17",stroke:"#93a3c2","stroke-width":1}],
+  ["path",{d:"M74 66C80 63 86 63 90 66M74 69C77 75 82 78 87 78",stroke:"#ffd000","stroke-width":4.500}],
+  ["path",{d:"M88 65 93.500 69.500M85 78 91.500 76",stroke:"#93a3c2","stroke-width":5.500}],
+  ["path",{d:"M88 65 93.500 69.500M85 78 91.500 76",stroke:"#0a0e17","stroke-width":3.700}],
+  ["path",{d:"M58 37 71 29 85 37.500 82 44 74 43 71 60H66L68 45 60 43Z",fill:"#ffd000"}],
+  ["path",{d:"M80 43.500 87 45.500 82 65 75 63Z",fill:"#e6efcf",stroke:"#e6efcf","stroke-width":2}],
+  ["path",{d:"M77.500 39 72.500 55",stroke:"#93a3c2","stroke-width":6}],
+  ["path",{d:"M77.500 39 72.500 55",stroke:"#0a0e17","stroke-width":4.400}],
+  ["path",{d:"M42 19V13C42 5 47 2.500 53 2.500 57 2.500 59 4 61 6M77 7C84 11 87 22 87 32L84.500 43",stroke:"#93a3c2","stroke-width":2.200}],
+  ["path",{d:"M62 4V10M65 4.200V10.500M68 4.500V11M71 4.800V11.300M74 5V11.600M77 5.500V11.800",stroke:"#93a3c2","stroke-width":2}],
+  ["path",{d:"M42 20V15M85 42 86.500 36",stroke:"#c9d4ea","stroke-width":3.600,"stroke-linecap":"butt"}]]]};
+const shape=([tag,a,kids])=>s(tag,a,(kids||[]).map(shape));
+window.g2Face=size=>{const d=G2[size];return d?s("svg",{...d[0],"aria-hidden":"true"},d[1].map(shape)):null};
+
 // ---- what needs you
+// the next pictures to label, small, on the first tile; one that cannot be loaded leaves without a trace
+// None are drawn on an old board, where a picture just marked as a person or deleted could show again: only their space is kept
+function shots(){const list=(!over.pictures.error&&over.pictures.newest)||[];if(!list.length)return null;
+ const box=h("span",{class:"shots"});
+ if(stale)return add(box,[list.map(()=>h("i",{}))]);
+ add(box,[list.map(p=>h("img",{src:"/img/"+p.split("/").map(encodeURIComponent).join("/")+"?t="+TOKEN,alt:"",onerror:e=>{e.target.remove();if(!box.querySelector("img"))box.remove()}}))]);
+ return box}
 function needs(){
  const out=[];if(!over||over.error)return out;
  const p=over.pictures,w=over.walls,g=over.goals,e=(status||over.status).edits;
@@ -63,14 +128,67 @@ function failText(what,why){
  return what+" could not be read."+(w?" "+w.charAt(0).toUpperCase()+w.slice(1)+".":"")}
 const failed=(what,part)=>h("p",{class:"bad",role:"alert"},failText(what,part.error));
 
+/* Numbers that are pointed out when they differ from what was last seen: draw() lists them, and each time it shows current numbers the changed ones count over and their row or tile glows.
+   A part that could not be read lists nothing, so its last good number stays remembered; a tile that left because nothing waits is forgotten. */
+let figures=[],board=null,tiles=new Set();
+const fig=(key,value,node,glow,format)=>{figures.push({key,value,node,glow:glow||node,format:format||String});return node};
+const LIT="inset 0 0 0 999px rgba(98,212,255,.16), 0 0 0 1px var(--accent), 0 0 18px 2px rgba(98,212,255,.55)";
+const GLOW=[{boxShadow:LIT,offset:0},{boxShadow:LIT,offset:.4}];
+function pointOut(){const m=window.motion;if(!m)return;
+ const unread=k=>k==="n-label"?over.pictures.error:k==="n-wall"?over.walls.error:k==="n-edits"?(status||over.status).edits.error:over.goals.error;
+ const here=new Set(figures.map(f=>f.key).filter(k=>k.startsWith("n-")));
+ for(const k of tiles)if(!here.has(k)){if(unread(k))here.add(k);else m.forget(k)}
+ tiles=here;
+ for(const f of figures){const old=m.changed(f.key,f.value);if(old===null)continue;m.count(f.node,old,f.value,400,f.format);m.play(f.glow,GLOW,{duration:1200,easing:"ease-out"})}}
+/* G2 walks in each time "All caught up" is reached: the last current board that was looked at did not say it. A board that could not tell (something unreadable, a new setup) changes nothing */
+let caught,wasCaught=false;                  // caught: the drawing on this board, false when something needs you, null when neither
+/* The walk: diagonal pairs of legs take turns, `steps` in all. During a step the body moves `stride` on over the pair that stands, while the other pair lifts and swings forward; in the last step it
+   slows down over half a stride and both pairs meet where they stand at rest. The angles are worked out from where each foot must be, so a foot on the floor stays there. */
+const WALK={ms:1200,steps:6,stride:15,lift:6,crouch:2.5,parts:6};
+const LEGS=[[".nr",0,[11,56.5],[5.5,75.5],[16.5,89.5]],[".ff",0,[56,56],[57,68],[63,79]],[".nf",1,[64.5,56.5],[58.5,75.5],[67.5,88.5]],[".fr",1,[20,53],[21,66],[26,77]]];          // pair, hip, knee, foot
+function bend([hx,hy],[kx,ky],[fx,fy],x,y){          // how far the hip and the knee turn, in degrees, for the foot to be x, y away from where it rests
+ const a=Math.hypot(kx-hx,ky-hy),b=Math.hypot(fx-kx,fy-ky),to=(x,y)=>{const d=Math.min(Math.hypot(x,y),a+b-.001);return[Math.atan2(y,x)+Math.acos((a*a+d*d-b*b)/(2*a*d)),Math.acos((a*a+b*b-d*d)/(2*a*b))]};
+ const [h0,k0]=to(fx-hx,fy-hy),[h1,k1]=to(fx-hx+x,fy-hy+y),deg=180/Math.PI;return[(h1-h0)*deg,(k1-k0)*deg]}
+function walk(){const {steps,stride,lift,crouch,parts}=WALK,body=[],out=[["",body]],legs=LEGS.map(l=>{const hip=[],knee=[];out.push([l[0],hip],[l[0]+" .shin",knee]);return[l,hip,knee]});
+ for(let i=0;i<=steps*parts;i++){
+  const n=Math.min(steps-1,Math.floor(i/parts)),u=i/parts-n,last=n===steps-1,offset=i/(steps*parts);
+  const gone=last?u-u*u/2:u,x=last?stride*(gone-.5):stride*(n+gone-steps+.5),low=crouch*(last?1-u*u*(3-2*u):1)-(last?0:.8*Math.sin(Math.PI*u));
+  body.push({offset,translate:x.toFixed(2)+"px "+low.toFixed(2)+"px",opacity:Math.min(1,offset*4)});
+  for(const [[,pair,hip,knee,foot],turnHip,turnKnee] of legs){
+   const stands=(n+pair+steps)%2===1,swing=u*u*(3-2*u);
+   const at=stands?stride*(.5-gone):last?stride*(swing-.5-gone):stride*(2*swing-.5-gone);
+   const [h,k]=bend(hip,knee,foot,at,-low-(stands?0:lift*Math.sin(Math.PI*u)));
+   turnHip.push({offset,rotate:h.toFixed(2)+"deg"});turnKnee.push({offset,rotate:k.toFixed(2)+"deg"})}}
+ return out}
+function walkIn(){const m=window.motion;if(!m||caught===null||document.visibilityState==="hidden")return;
+ if(caught&&!wasCaught)for(const [part,frames] of walk())m.play(part?caught.querySelector(part):caught,frames,{duration:WALK.ms});
+ wasCaught=!!caught}
+// the preview pictures, one after another; one that arrives late takes its turn while there is still one to take, and a failed one leaves as always
+function fadeShots(m,nodes){const began=Date.now();
+ [...nodes].forEach((img,i)=>{const turn=Math.min(i,5)*90,fade=delay=>m.play(img,[{opacity:0},{opacity:1}],{duration:250,delay,easing:"ease-out",fill:"backwards"});
+  if(img.complete!==false)return fade(turn);
+  img.addEventListener("load",()=>{const late=Date.now()-began;if(img.isConnected&&late<=2000)fade(Math.max(0,turn-late))})})}
+// once per page load: the lines draw from the left and the bars grow, a row after the one above; the numbers and words are there from the start
+function startUp(box){const m=window.motion;if(!m||!m.once("bridge-start"))return;
+ const go=(nodes,row,from,to)=>[...nodes].forEach((n,i)=>m.play(n,[from,to],{duration:400,delay:Math.min(row(i),7)*40,easing:"ease-out",fill:"backwards"}));
+ go(box.querySelectorAll(".trendline"),i=>i,{clipPath:"inset(-10px 100% -10px -10px)"},{clipPath:"inset(-10px -10px -10px -10px)"});
+ const weeks=(over.goals.falls&&over.goals.falls.weeks.length)||1;
+ go(box.querySelectorAll(".falls .fc i"),i=>Math.floor(i/weeks),{transform:"scaleY(0)"},{transform:"scaleY(1)"});
+ go(box.querySelectorAll(".area-rec .hbar .f"),i=>i,{transform:"scaleX(0)"},{transform:"scaleX(1)"});
+ fadeShots(m,box.querySelectorAll(".shots img"))}
+
 function needPanel(){
  const rows=needs(),errs=[["Pictures",over.pictures],["Wall pictures",over.walls],["Suggestions and lessons",over.goals],["Edits waiting",(status||over.status).edits]].filter(x=>x[1].error);
  const unread=(over.goals.unread||[]).map(x=>h("p",{class:"bad",role:"alert"},x[0].toUpperCase()+x.slice(1)+" could not be read."));
+ const tile=x=>{const count=h("span",{class:"count"},x.n),b=h("button",{class:"need"+(x.low?" low":x.id==="label"?" first":""),"data-key":"n-"+x.id,onclick:x.act},count,h("span",{class:"col tight"},h("b",{},x.title),h("span",{class:"small muted"},x.sub)),x.id==="label"?shots():null);
+  fig("n-"+x.id,x.n,count,b);return b};
+ const g2=rows.length||errs.length||unread.length||newSetup()?null:window.g2Face("large");
+ caught=rows.length?false:g2;
  return h("section",{class:"panel col area-need","aria-label":"Needs you"},h("h2",{},"Needs you"),
   over.pictures.filter?h("p",{class:"warnline small",role:"alert"},over.pictures.filter):null,
-  rows.map(x=>h("button",{class:"need"+(x.low?" low":x.id==="label"?" first":""),"data-key":"n-"+x.id,onclick:x.act},h("span",{class:"count"},x.n),h("span",{class:"col tight"},h("b",{},x.title),h("span",{class:"small muted"},x.sub)))),
+  rows.map(tile),
   errs.map(x=>failed(x[0],x[1])),unread,
-  rows.length||errs.length||unread.length?null:h("p",{},newSetup()?"Nothing has been copied from G2 yet. Sync, in the header, copies it.":"✓ All caught up."))}
+  rows.length||errs.length||unread.length?null:newSetup()?h("p",{},"Nothing has been copied from G2 yet. Sync, in the header, copies it."):h("div",{class:"caught"},g2,h("p",{},"✓ All caught up.")))}
 
 // ---- the goals
 function change(g){const t=g.trend;
@@ -131,27 +249,34 @@ function rowLabel(g,i){
 function rowLine(g){
  const p=shares(g.series),x=i=>i/Math.max(1,p.length-1)*100,y=q=>(1-q)*100,end={x1:x(p.length-1),x2:x(p.length-1),y1:y(p[p.length-1]),y2:y(p[p.length-1])};
  const keep={"vector-effect":"non-scaling-stroke",fill:"none"};
+ const line=p.map((q,i)=>x(i)+","+y(q)).join(" "),id="under-"+g.id;
  return s("svg",{class:"trendline",viewBox:"0 0 100 100",preserveAspectRatio:"none","aria-hidden":"true"},
+  s("defs",{},s("linearGradient",{id,x1:0,y1:0,x2:0,y2:1},s("stop",{offset:0,"stop-color":"var(--accent)","stop-opacity":.4}),s("stop",{offset:1,"stop-color":"var(--accent)","stop-opacity":0}))),
+  s("polygon",{points:"0,100 "+line+" 100,100",fill:"url(#"+id+")"}),
   s("line",{x1:0,x2:100,y1:50,y2:50,stroke:"var(--line)","stroke-dasharray":"2 3",...keep}),
-  s("polyline",{points:p.map((q,i)=>x(i)+","+y(q)).join(" "),stroke:"var(--accent)","stroke-width":1.8,"stroke-linejoin":"round",...keep}),
+  s("polyline",{points:line,stroke:"var(--accent)","stroke-width":1.8,"stroke-linejoin":"round",...keep}),
   s("line",{class:"end",...end,stroke:"var(--accent)","stroke-width":5.6,"stroke-linecap":"round",...keep}))}
 function goalRow(g,i){
  const w=rowWords(g),n=g.counted;
  const cell=(cls,label,...kids)=>h("span",{class:"c "+cls},label?h("span",{class:"lbl"},label+" "):null,kids);
  const sub=(wide,narrow)=>[h("span",{class:"sub wide"},wide),h("span",{class:"sub narrow"},narrow)];
- return h("button",{class:"row","data-key":"g-"+g.id,"aria-label":rowLabel(g,i),onclick:()=>go("goals",{goal:g.id})},
+ const figure=h("b",{class:"figure"+(g.trend?"":" few")},w.figure);
+ const row=h("button",{class:"row","data-key":"g-"+g.id,"aria-label":rowLabel(g,i),onclick:()=>go("goals",{goal:g.id})},
   h("span",{class:"c name"},i<9?kbd(String(i+1)):null,h("b",{},short(g))),
-  cell("rate",null,h("b",{class:"figure"+(g.trend?"":" few")},w.figure),sub(w.wide,w.narrow)),
+  cell("rate",null,figure,sub(w.wide,w.narrow)),
   cell("chg",null,h("span",{class:"change "+w.cls},w.change),sub(w.was,w.wasNarrow)),
   h("span",{class:"c line"},g.trend?rowLine(g):h("span",{class:"sub"},"No line yet")),
   n?h("span",{class:"c tally"},h("span",{},h("span",{class:"lbl"},"Succeeded: "),g.last10[0]+" of last "+g.last10[1]+" · "+(g.trend?w.all:g.good)+" of all "+n.toLocaleString("en-US"))):null,
   cell("ten","Last 10 succeeded:",h("span",{},w.ten)),
   cell("all","All time succeeded:",h("span",{},w.all),w.allSub?h("span",{class:"sub"},w.allSub):null),
-  n?cell("fail","Most common failure, last 50:",h("span",{},w.fail)):h("span",{class:"c fail none0"},"–"))}
+  n?cell("fail","Most common failure, last 50:",h("span",{},w.fail)):h("span",{class:"c fail none0"},"–"));
+ if(g.trend)fig("g-"+g.id+"-pct",g.trend.now,figure,row,v=>v+"%");
+ else if(n)fig("g-"+g.id+"-of",g.last50[0],figure,row,v=>v+" of "+g.last50[1]);
+ return row}
 function goalsPanel(){
  const g=over.goals,n=g.error?0:g.goals.length;
  return h("section",{class:"panel area-goals","aria-label":"Goals"},
-  h("div",{class:"b-row between"},h("h2",{},"Goals"),n?h("span",{class:"small muted"},"keys ",kbd("1"),"–",kbd(String(Math.min(9,n)))):h("button",{"data-key":"goals",onclick:()=>go("goals")},"Open →")),
+  h("div",{class:"b-row between"},h("h2",{},areaIcon("goals"),"Goals"),n?h("span",{class:"small muted"},"keys ",kbd("1"),"–",kbd(String(Math.min(9,n)))):h("button",{"data-key":"goals",onclick:()=>go("goals")},"Open →")),
   g.error?failed("Goals",g):g.empty?h("p",{class:"muted"},"No goal data copied from G2 yet."):[
    h("div",{class:"rows"},h("div",{class:"cols","aria-hidden":"true"},COLS.map(c=>h("span",{},c))),g.goals.map(goalRow)),
    h("p",{class:"muted fnote"},"Succeeded: a counted attempt recorded as a success. Trend lines run from 0% to 100%; the dashed line is 50%.")])}
@@ -163,52 +288,63 @@ function fallsPanel(){
  const f=g.falls,max=Math.max(1,...f.goals.flatMap(x=>x.by_week));
  const head=h("div",{class:"b-row between"},h("h2",{},"Falls by week"),h("span",{class:"small muted"},f.total+" in "+f.counted.toLocaleString("en-US")+" counted attempts"+(f.earlier?" · newest "+f.weeks.length+" weeks shown":"")));
  if(!f.goals.length||!f.weeks.length)return add(box,[head,h("p",{class:"muted"},f.total?plural(f.total,"fall")+" without a date.":"No falls recorded.")]);
+ const newest=i=>i===f.weeks.length-1?" last":"",sums=f.by_week||[],most=Math.max(1,...sums);
  return add(box,[head,h("div",{class:"heat falls",role:"table","aria-label":"Falls by goal and week",style:"--weeks:"+f.weeks.length},
-  h("span",{class:"muted small"},"Week of"),f.weeks.map(w=>h("span",{class:"muted wk"},day(w))),h("span",{class:"muted small right"},"All"),
+  h("span",{class:"muted small"},"Week of"),f.weeks.map((w,i)=>h("span",{class:"muted wk"+newest(i),"data-w":i},day(w),newest(i)?h("span",{class:"newest"},"newest"):null)),h("span",{class:"muted small right"},"All"),
+  h("span",{class:"tot lab"},"All falls"),sums.map((v,i)=>h("div",{class:"tot"+newest(i),"data-w":i,title:"All goals, week of "+day(f.weeks[i])+": "+plural(v,"fall")},h("div",{class:"fc"},h("span",{},v||""),h("i",{class:v?null:"none",style:"--h:"+v/most})))),fig("f-all",f.total,h("b",{class:"tot right"},f.total)),h("div",{class:"rule"}),
   f.goals.map(x=>[h("button",{class:"link","data-key":"f-"+x.id,onclick:()=>go("goals",{goal:x.id})},short(x)),
-   x.by_week.map((v,i)=>h("div",{class:"fc",title:short(x)+", week of "+day(f.weeks[i])+": "+plural(v,"fall")},h("span",{},v||""),h("i",{style:"height:"+(v?Math.max(3,20*v/max):1)+"px"+(v?"":";background:var(--line)")}))),
-   h("b",{class:"right"},x.all)]))])}
+   x.by_week.map((v,i)=>h("div",{class:"fc"+newest(i),"data-w":i,title:short(x)+", week of "+day(f.weeks[i])+": "+plural(v,"fall")},h("span",{},v||""),h("i",{style:"height:"+(v?Math.max(3,20*v/max):1)+"px"+(v?"":";background:var(--line)")}))),
+   fig("f-"+x.id,x.all,h("b",{class:"right"},x.all))]))])}
 
 function recognitionPanel(){
  const p=over.pictures;
- const box=h("section",{class:"panel col area-rec","aria-label":"Recognition"},h("div",{class:"b-row between"},h("h2",{},"Recognition"),h("button",{"data-key":"recog",onclick:()=>go("recognition")},"Open →")));
+ const box=h("section",{class:"panel col area-rec","aria-label":"Recognition"},h("div",{class:"b-row between"},h("h2",{},areaIcon("recognition"),"Recognition"),h("button",{"data-key":"recog",onclick:()=>go("recognition")},"Open →")));
  const w=[over.walls.error?failed("Wall pictures",over.walls):null,over.rooms.error?h("p",{class:"bad",role:"alert"},"Room names could not be read."):null];
  if(p.error)return add(box,[failed("Pictures",p),w]);
  const top=p.objects.slice(0,tall()?8:5);
- return add(box,[h("div",{class:"b-row"},h("span",{class:"big"},p.objects.length),h("span",{class:"muted small"},p.objects.length===1?"object name":"object names",h("br"),p.labeled+" labeled · "+p.to_label+" to label")),
-  top.length?h("div",{},top.map(o=>h("div",{class:"hbar objbar"},h("span",{class:"small"},o.name),h("span",{class:"t","aria-hidden":"true"},h("span",{class:"f",style:"width:"+Math.max(3,100*o.n/top[0].n)+"%"})),h("b",{class:"small"},o.n)))):h("p",{class:"muted"},"No named pictures yet."),w])}
+ const names=h("span",{class:"big"},p.objects.length),done=h("span",{},p.labeled+" labeled"),left=h("span",{},p.to_label+" to label");
+ const sum=h("div",{class:"b-row"},names,h("span",{class:"muted small"},p.objects.length===1?"object name":"object names",h("br"),done," · ",left));
+ fig("r-names",p.objects.length,names,sum);fig("r-done",p.labeled,done,sum,v=>v+" labeled");fig("r-left",p.to_label,left,sum,v=>v+" to label");
+ const bar=o=>{const n=h("b",{class:"small"},o.n),row=h("div",{class:"hbar objbar"},h("span",{class:"small"},o.name),h("span",{class:"t","aria-hidden":"true"},h("span",{class:"f",style:"width:"+Math.max(3,100*o.n/top[0].n)+"%"})),n);fig("r-o-"+o.folder,o.n,n,row);return row};
+ return add(box,[sum,
+  top.length?h("div",{},top.map(bar)):h("p",{class:"muted"},"No named pictures yet."),w])}
 
 function memoryPanel(){
  const m=over.memory;
- const box=h("section",{class:"panel col area-mem","aria-label":"Memory"},h("div",{class:"b-row between"},h("h2",{},"Memory"),h("button",{"data-key":"memory",onclick:()=>go("facts")},"Open →")));
+ const box=h("section",{class:"panel col area-mem","aria-label":"Memory"},h("div",{class:"b-row between"},h("h2",{},areaIcon("memory"),"Memory"),h("button",{"data-key":"memory",onclick:()=>go("facts")},"Open →")));
  if(m.error)return add(box,[failed("Memory",m)]);
  if(m.empty)return add(box,[h("p",{class:"muted"},"No memory copied from G2 yet.")]);
  return add(box,[h("div",{class:"b-row between stats"},[["facts",m.facts,m.facts===1?"fact":"facts"],["exchanges",m.conversations,m.conversations===1?"conversation":"conversations"],["observations",m.observations,m.observations===1?"observation":"observations"]].map(([view,n,t])=>
-   h("button",{class:"stat","data-key":"m-"+view,onclick:()=>go(view)},h("span",{class:"big"},n),h("span",{class:"small muted"},t)))),
+   {const big=h("span",{class:"big"},n),b=h("button",{class:"stat","data-key":"m-"+view,onclick:()=>go(view)},big,h("span",{class:"small muted"},t));fig("m-"+view,n,big,b);return b})),
   h("div",{class:"small muted"},plural(m.core,"core fact")+" · at most "+m.max_facts+" facts")])}
 
 function draw(){
  const main=$("#bridge"),had=document.activeElement&&main.contains(document.activeElement)?document.activeElement.dataset.key:null;
  const needKeys=()=>[...main.querySelectorAll("[data-key]")].map(x=>x.dataset.key).filter(k=>k.startsWith("n-"));
  const at=had?needKeys().indexOf(had):-1;
- main.replaceChildren();
+ main.replaceChildren();figures=[];board=null;
  if(!over){main.append(h("p",{class:"muted"},"Loading…"));return}
  if(over.error){main.append(h("p",{class:"bad",role:"alert"},failText("The first screen",over.error)),h("button",{onclick:()=>show_()},"Try again"));return}
  // until the new answer is here the old board stays in place (and the focus with it), dimmed and said to be old
  if(stale)main.append(h("p",{class:"warnline updating",role:"status"},"Updating… the counts below are from before."));
- main.append(h("div",{class:stale?"board stale":"board","aria-busy":stale?"true":null},needPanel(),goalsPanel(),fallsPanel(),recognitionPanel(),memoryPanel()));
+ board=h("div",{class:stale?"board stale":"board","aria-busy":stale?"true":null},needPanel(),goalsPanel(),fallsPanel(),recognitionPanel(),memoryPanel());main.append(board);
  refocus(main,had);
  // the Needs you item that had the focus is gone: the one now in its place, else the one above, else the first goal
  const keys=[...main.querySelectorAll("[data-key]")].map(x=>x.dataset.key);
- if(at>=0&&!keys.includes(had)){const left=needKeys();refocus(main,left[Math.min(at,left.length-1)]||keys.find(k=>k.startsWith("g-")))}}
+ if(at>=0&&!keys.includes(had)){const left=needKeys();refocus(main,left[Math.min(at,left.length-1)]||keys.find(k=>k.startsWith("g-")))}
+ if(!stale){pointOut();walkIn()}}
 function refocus(box,key){if(!key)return;const b=[...box.querySelectorAll("[data-key]")].find(x=>x.dataset.key===key);if(b)b.focus()}
 
 async function show_(){
  const mine=++seq;draw();drawHead();focusBack();
  let got;try{got=await api("/api/overview")}catch(e){got={error:e instanceof TypeError?"the review page's server did not answer":e.message}}
  if(mine!==seq||tab!=="bridge")return;                                   // the answer for a screen that was left is dropped
+ const dimmed=stale;
  over=got;stale=false;if(got.status){status=got.status;headSeq++}
- draw();drawHead();focusBack();back=null;watchSync()}
+ draw();drawHead();focusBack();back=null;watchSync();
+ if(!board)return;
+ if(dimmed&&window.motion)window.motion.play(board,[{opacity:.4},{opacity:1}],{duration:200});       // the board that was shown dimmed brightens
+ startUp(board)}
 
 // ---- the header, on every view
 async function refreshHeader(){
@@ -251,6 +387,15 @@ function headerTools(){
    lamp(level),syncWords(y),e&&e.waiting?h("span",{class:"tag"},"↑ "+e.waiting+" to send"):null),
   h("button",{"data-key":"trash",onclick:()=>go("trash")},"Trash"+(t&&!t.error?" "+t.items:""))]}
 
+/* The line under the header fills once in green when a sync that was seen running ends well. Any other readable end forgets it, seen or not, so it is never celebrated later */
+let headStatus=null,sawSync=false,green=null;
+const FILL=[{offset:0,opacity:1,transform:"scaleX(0)",easing:"ease-out"},{offset:.357,opacity:1,transform:"scaleX(1)",easing:"linear"},{offset:.714,opacity:1,transform:"scaleX(1)",easing:"ease-in"},{offset:1,opacity:0,transform:"scaleX(1)"}];
+function syncEnd(head){const y=status&&status.sync;if(status===headStatus)return;headStatus=status;
+ if(!y||y.error)return;
+ if(y.running){sawSync=true;if(green){green.cancel();green=null}return}
+ if(sawSync&&y.level==="ok"&&window.motion)green=window.motion.play(head,FILL,{duration:1400,pseudoElement:"::before"});
+ sawSync=false}
+
 window.drawHead=function(){
  const head=$("#top"),had=document.activeElement&&head.contains(document.activeElement)?document.activeElement.dataset.key:null;
  let where;
@@ -260,7 +405,9 @@ window.drawHead=function(){
   const trail=tab==="goals"&&window.goalArea?window.goalArea.crumbs():null;
   where=h("nav",{class:"b-row","aria-label":"Where you are"},h("button",{"data-key":"back",onclick:()=>go("bridge")},"← Bridge ",trail&&trail.length>2?null:kbd("Esc")),
    trail?trail.map(([text,act],i)=>[i?h("span",{class:"muted"},"/"):null,act?h("button",{class:"link","data-key":"crumb-"+i,onclick:act},text):h("span",{class:"muted"},text)]):h("span",{class:"muted"},area===name||area==="Memory"?area:area+" / "+name))}
- head.replaceChildren();add(head,[h("span",{class:"brand"},"G2 · BRIDGE"),where,h("span",{class:"spacer"}),headerTools()]);
+ if(head.classList)head.classList[status&&status.sync.running?"add":"remove"]("syncing");
+ syncEnd(head);
+ head.replaceChildren();add(head,[h("span",{class:"brand"},window.g2Face("header"),"G2 · BRIDGE"),where,h("span",{class:"spacer"}),headerTools()]);
  refocus(head,had)};
 
 // ---- Find anything: tasks, then areas, then views, then goals, objects and rooms
@@ -272,16 +419,17 @@ function index(){
  for(const [k,n] of TABS)if(!["trash","sync","label","wlabel","recognition"].includes(k))out.push([n,"View",()=>go(k)]);       // those are listed above
  out.push(["Bridge","View",()=>go("bridge")]);
  for(const f of factTexts)out.push([f.fact,"Fact",()=>go("facts",{q:f.fact})]);
- if(over&&!over.error){
+ const data=stale&&listed||over;
+ if(data&&!data.error){const over=data;
   if(!over.goals.error)for(const g of over.goals.goals)out.push([short(g),"Goal",()=>go("goals",{goal:g.id}),g.title]);
   if(!over.pictures.error)for(const o of over.pictures.objects)out.push([o.name,"Object",()=>go("recognition",{folder:o.folder,as:o.name})]);
   if(!over.rooms.error)for(const r of over.rooms.names)out.push([r,"Room",()=>go("recognition",{room:r,at:"rooms"})])}
  return out}
 
-let factTexts=[];
+let factTexts=[],listed=null;
 function search(){
  if(document.querySelector("dialog[open]"))return;
- factTexts=[];
+ factTexts=[];listed=null;
  const was=document.activeElement,key=(was&&was.dataset&&was.dataset.key)||"find";
  const input=h("input",{type:"search",placeholder:"Goal, object, room, fact, view or task","aria-label":"Find anything",autocomplete:"off",autofocus:true});
  const list=h("div",{class:"sugg"});let hi=0,found=[],picked=false;
@@ -302,10 +450,10 @@ function search(){
  const repaint=change=>{const sel=found[hi];change();paint();
   const at=sel?found.findIndex(r=>r[0]===sel[0]&&r[1]===sel[1]):-1;if(at>0&&at!==hi){hi=at;paint()}};
  api("/api/list?kind=facts").then(got=>{if(d.isConnected&&Array.isArray(got))repaint(()=>{factTexts=got})}).catch(()=>{});
- api("/api/overview").then(got=>{if(!d.isConnected||got.error)return;repaint(()=>{over=got})}).catch(()=>{})}
+ api("/api/overview").then(got=>{if(!d.isConnected||got.error)return;repaint(()=>{if(stale)listed=got;else over=got})}).catch(()=>{})}
 
 // the header's height, for what has to stay clear of it; none once it scrolls away with the page (narrow windows)
-if(window.ResizeObserver)new ResizeObserver(()=>{const t=$("#top");document.documentElement.style.setProperty("--headh",getComputedStyle(t).position==="static"?"0px":t.offsetHeight+"px")}).observe($("#top"));
+if(window.ResizeObserver)new ResizeObserver(()=>{const t=$("#top");document.documentElement.style.setProperty("--headh",getComputedStyle(t).position!=="sticky"?"0px":t.offsetHeight+"px")}).observe($("#top"));
 window.refreshHeader=refreshHeader;
 window.dom={h,s,add,kbd,plural,pct,day};window.words={outcome:word,ended};window.lessonKeeps={all:keptLessons,add:keepLesson};
 window.bridge={show:show_,leave:()=>{stale=true},search,from,returned,dial,short,goalIds:()=>over&&!over.error&&!over.goals.error?over.goals.goals.map(g=>g.id):[]};

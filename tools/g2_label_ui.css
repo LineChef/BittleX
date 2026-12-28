@@ -19,7 +19,7 @@
 .lab .strip button{text-align:center;padding:4px 2px;line-height:1.25;font-size:12px;white-space:nowrap}
 .strip button span{display:block}
 .strip button b{display:block;font-size:14px}
-.lab .strip button.half{border:2px dashed var(--warn)}
+.lab .strip button.half{border:2px dashed var(--warn);padding:3px 1px}
 .lab .strip button.fin{color:var(--muted)}
 .lab .strip button[aria-current=true]{border-color:var(--accent);background:var(--glow);box-shadow:inset 0 -3px var(--accent)}
 .labcols{display:grid;grid-template-columns:minmax(0,1fr) 290px;gap:12px;align-items:start}
@@ -95,3 +95,14 @@ dialog .thumbs img{display:block;width:100%;aspect-ratio:4/3;object-fit:cover}
  .pics{grid-template-columns:repeat(auto-fill,minmax(140px,1fr))}
  .keys,.lab button kbd{display:none}
 }
+
+/* buttons answer softly, and darken the moment they are pressed; a picture card answers at once */
+.lab button{transition:background-color .12s,border-color .12s}
+.lab button:active:not(:disabled){filter:brightness(.82);transition:none}
+.lab .side,.lab .panel.done{box-shadow:inset 0 1px rgba(255,255,255,.07),0 10px 30px rgba(0,0,0,.28)}
+.tick{display:inline-block}
+/* each area's icon and line at the title of its own screen */
+.areatitle{width:fit-content;display:flex;align-items:center;gap:8px;align-self:flex-start;border-top:2px solid var(--area);padding-top:6px}
+.areatitle svg{flex:none;width:16px;height:16px;color:var(--area)}
+.areatitle.t-goals{--area:var(--accent)}.areatitle.t-recognition{--area:var(--violet,#b9a6ff)}.areatitle.t-memory{--area:var(--orchid,#f0a3dc)}
+#view.goalarea .dial svg text.v{font-family:var(--num,inherit)}

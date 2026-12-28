@@ -16,13 +16,15 @@ button{font:inherit;cursor:pointer}
 /* the message never lies over a button: in a dialog it takes its own line at the end, and on a page there is room to scroll everything above it */
 dialog .toast{position:static;transform:none;margin:12px auto 0;max-width:100%}body:has(>.toast[style*=flex]){padding-bottom:96px}
 .toast button{font:inherit;cursor:pointer;background:var(--bg);color:var(--text);border:1px solid var(--line);border-radius:8px;padding:6px 12px}
+.toast .tline{position:absolute;left:10px;right:10px;bottom:2px;height:3px;border-radius:2px;background:var(--bg);opacity:.6;transform:scaleX(0);transform-origin:left;pointer-events:none}
 /*BRIDGE_CSS*/
 /*LABEL_CSS*/
 /*RECOG_CSS*/
 </style></head><body><header class="top" id="top"></header><main id="bridge"></main><div class="wrap" id="view" hidden>
 <div id="list"></div></div>
-<div class="toast" id="toast"><span id="toastmsg"></span><button id="undo">Undo</button></div>
+<div class="toast" id="toast"><span id="toastmsg"></span><button id="undo">Undo</button><i class="tline" aria-hidden="true"></i></div>
 <script>
+/*MOTION_UI*/
 const TOKEN="__TOKEN__";const TABS=[["facts","Facts"],["exchanges","Conversations"],["observations","Observations"],["goals","Goals"],["sync","Sync"],["trash","Trash"],["recognition","Recognition"],["label","Label new pictures"],["wlabel","Label wall pictures"]];
 let data=[],undoFn=null,timer=null;
 let tab="bridge";      // startViews reads the address
@@ -37,8 +39,15 @@ function notDeleted(got){const r=got.refused||[],n=r.length,left=got.failed||0;
  return(n?" Not deleted: "+r.join(", ")+". "+(n===1?"An older picture with the same name is":"Older pictures with the same names are")+" already in the Trash. To delete "+(n===1?"this one":"these")+", the Trash has to be emptied first, which erases everything in it for good.":"")+
   (left?" "+left+(left===1?" picture":" pictures")+" could not be moved and "+(left===1?"is":"are")+" still here.":"")}
 function el(tag,cls,text){const e=document.createElement(tag);if(cls)e.className=cls;if(text!==undefined)e.textContent=text;return e}
-function toast(msg,undo){clearTimeout(window.ct);window.ct=setTimeout(()=>window.refreshHeader(),1500);toastBox.querySelector("#toastmsg").textContent=msg;undoFn=undo||null;toastBox.querySelector("#undo").style.display=undo?"":"none";toastBox.style.display="flex";placeToast();clearTimeout(timer);timer=setTimeout(()=>toastBox.style.display="none",9000)}
+function toast(msg,undo){clearTimeout(window.ct);window.ct=setTimeout(()=>window.refreshHeader(),1500);toastBox.querySelector("#toastmsg").textContent=msg;undoFn=undo||null;toastBox.querySelector("#undo").style.display=undo?"":"none";toastBox.style.display="flex";placeToast();clearTimeout(timer);showToast(!!undo)}
 const toastBox=$("#toast");
+// a new message rises in, with a line that runs out as long as Undo stays. Started here and nowhere else: a message that is only moved does not play again
+let toastMoves=[];
+function showToast(undo){for(const a of toastMoves)a.cancel();const m=window.motion;
+ toastMoves=m?[m.play(toastBox,[{opacity:0,translate:"0 8px"},{opacity:1,translate:"0 0"}],180),undo?m.play(toastBox.querySelector(".tline"),[{transform:"scaleX(1)"},{transform:"scaleX(0)"}],9000):null].filter(Boolean):[];
+ timer=setTimeout(leaveToast,9000)}
+function leaveToast(){const gone=()=>{toastBox.style.display="none"};const a=window.motion&&window.motion.play(toastBox,[{opacity:1},{opacity:0}],120);
+ if(!a)return gone();toastMoves.push(a);a.onfinish=gone;timer=setTimeout(gone,150)}
 // an open dialog makes everything outside it dim and out of reach: the message with Undo moves into the dialog on top, and back when it closes
 function placeToast(){const host=[...document.querySelectorAll("dialog[open]")].pop()||document.body;const foot=host.querySelector(':scope>.dlgfoot');if(toastBox.parentNode!==host||foot&&toastBox.nextElementSibling!==foot)host.insertBefore(toastBox,foot)}
 document.addEventListener("close",placeToast,true);
@@ -71,6 +80,6 @@ PAGE = PAGE.replace("/*MEMORY_UI*/", (Path(__file__).resolve().parent / "g2_memo
 PAGE = PAGE.replace("/*SYNC_UI*/", (Path(__file__).resolve().parent / "g2_sync_ui.js").read_text())              # the Sync and Trash dialogs
 
 
-for _mark, _file in (("/*BRIDGE_CSS*/", "g2_bridge_ui.css"), ("/*VIEWS_UI*/", "g2_views_ui.js"), ("/*BRIDGE_UI*/", "g2_bridge_ui.js"), ("/*LABEL_CSS*/", "g2_label_ui.css"), ("/*LABEL_UI*/", "g2_label_ui.js"),
+for _mark, _file in (("/*MOTION_UI*/", "g2_motion_ui.js"), ("/*BRIDGE_CSS*/", "g2_bridge_ui.css"), ("/*VIEWS_UI*/", "g2_views_ui.js"), ("/*BRIDGE_UI*/", "g2_bridge_ui.js"), ("/*LABEL_CSS*/", "g2_label_ui.css"), ("/*LABEL_UI*/", "g2_label_ui.js"),
                      ("/*RECOG_CSS*/", "g2_recog_ui.css"), ("/*RECOG_UI*/", "g2_recog_ui.js"), ("/*WALL_UI*/", "g2_wall_ui.js")):          # the first screen, and moving between it and the views
     PAGE = PAGE.replace(_mark, (Path(__file__).resolve().parent / _file).read_text())
