@@ -1,4 +1,6 @@
 from pi_pipeline.link.check_serial import _firstmove, _JOINTS, _burst, _feedback_check
+from pi_pipeline.link import check_serial
+from pi_pipeline.tests._own_sleep import replace_sleep
 
 
 class FakeLink:
@@ -71,7 +73,7 @@ def test_firstmove_full_run_sends_balance_and_walk(monkeypatch):
 def test_burst_sends_token_then_rests_in_one_connection(monkeypatch):
     lk = FakeLink()
     slept = []
-    monkeypatch.setattr("time.sleep", lambda s: slept.append(s))
+    replace_sleep(monkeypatch, check_serial, slept.append)
     _burst(lk, "kwkR", 1.5)
     assert lk.sent == ["kwkR", "d"]   # exactly two sends, no second connect()/reboot
     assert slept == [1.5]
@@ -265,7 +267,7 @@ def test_allmoves_bell_and_lead_time_are_controllable(monkeypatch, capsys):
     lk = FakeLink()
     monkeypatch.setattr("builtins.input", lambda *_: "")
     slept = []
-    monkeypatch.setattr("time.sleep", lambda s: slept.append(s))
+    replace_sleep(monkeypatch, check_serial, slept.append)
     _allmoves(lk, hold=0.0, recovery_hold=0.0, skip_recovery=True,
              announce_s=2.0, bell=True)
     out = capsys.readouterr().out

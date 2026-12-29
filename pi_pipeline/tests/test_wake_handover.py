@@ -3,8 +3,23 @@ import json
 import queue
 import types
 
+import pytest
+
 from pi_pipeline.voice.stt import VoskSTT
 from pi_pipeline.voice.wake_word import VoskWakeWord
+
+
+_feeders = []                                           # (stream, thread) of every pretend microphone still to be stopped
+
+
+@pytest.fixture(autouse=True)
+def _no_mic_left_running():
+    """A feeder thread that outlives its test keeps calling `time.sleep` for the rest of the run."""
+    yield
+    while _feeders:
+        stream, thread = _feeders.pop()
+        stream.stopped_feeding = True
+        thread.join(2.0)
 
 
 class _Stream:
@@ -20,7 +35,9 @@ class _Stream:
             while not self.closed and not getattr(self, "stopped_feeding", False):
                 self.cb(b"\x00" * 8, 4, None, None)
                 time.sleep(0.002)
-        threading.Thread(target=feed, daemon=True).start()
+        thread = threading.Thread(target=feed, daemon=True)
+        _feeders.append((self, thread))
+        thread.start()
 
     def stop(self):
         pass

@@ -8,6 +8,7 @@ import pytest
 
 from pi_pipeline.explore_session import SharedParts
 from pi_pipeline.goals import inprocess as ip
+from pi_pipeline.tests.test_wake_handover import _no_mic_left_running    # noqa: F401 -- the voice-loop test here uses that file's pretend microphone
 
 
 @pytest.fixture(autouse=True)

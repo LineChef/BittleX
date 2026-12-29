@@ -8,6 +8,7 @@ from PIL import Image
 
 from pi_pipeline.behavior import ball_chase as bc
 from pi_pipeline.vision import ball_finder as bf
+from pi_pipeline.tests._own_sleep import replace_sleep
 
 
 import pytest as _pytest_lb
@@ -663,7 +664,7 @@ def test_the_standing_flow_sends_nothing_extra_before_a_move_or_at_session_start
 def test_the_session_start_reads_the_pose_once_and_waits_a_fixed_time(monkeypatch):
     import types
     waits = []
-    monkeypatch.setattr(bc.time, "sleep", lambda s: waits.append(s))
+    replace_sleep(monkeypatch, bc, waits.append)
     writes, sent = [], []
     row = ",\t".join(str(v) for v in [0] * 8 + [67, 67, 77, 77, -47, -47, -53, -53]).encode()          # the rest pose
     ser = types.SimpleNamespace(in_waiting=len(row), reset_input_buffer=lambda: None, write=lambda b: writes.append(b), read=lambda n: row)

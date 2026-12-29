@@ -13,6 +13,7 @@ from pi_pipeline.behavior import ball_chase as chase
 from pi_pipeline.behavior import scripted_skill as ss
 from pi_pipeline.link import imu_print
 from pi_pipeline.power import battery
+from pi_pipeline.tests._own_sleep import replace_sleep
 
 ROOT = Path(__file__).resolve().parents[2]
 
@@ -198,7 +199,7 @@ def test_a_send_function_without_the_check_is_caught_by_the_rule(tmp_path, monke
 def test_a_restand_is_followed_by_an_idle_before_the_send(rig, monkeypatch):
     import json
     sleeps: list = []
-    monkeypatch.setattr(ss.time, "sleep", lambda s: sleeps.append(s))
+    replace_sleep(monkeypatch, ss, sleeps.append)
     out, events, _ = rig((1.0, -1.0), stand_age=12.0)
     assert 1.5 in sleeps                                                              # the default idle, after the re-stand and before the script
     assert json.load(open(out["path"]))["pre_throw"]["sag_check"]["idle_s"] == 1.5
@@ -207,7 +208,7 @@ def test_a_restand_is_followed_by_an_idle_before_the_send(rig, monkeypatch):
 
 def test_no_idle_without_a_restand_or_with_the_switch_off(rig, monkeypatch):
     sleeps: list = []
-    monkeypatch.setattr(ss.time, "sleep", lambda s: sleeps.append(s))
+    replace_sleep(monkeypatch, ss, sleeps.append)
     rig((1.0, -1.0), stand_age=3.0)
     assert 1.5 not in sleeps
     monkeypatch.setenv("G2_PRETHROW_IDLE_S", "0")
