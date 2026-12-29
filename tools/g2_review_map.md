@@ -28,7 +28,7 @@ The screens, one script each: `g2_bridge_ui.js`, `g2_goals_ui.js`, `g2_label_ui.
 ## Rules for changing data
 
 - Opening a page or view changes no file.
-- Nothing joins training except through Confirm. A picture with a person, or one the filter could not check, never does.
+- Nothing joins training except through Confirm. A picture with a person, one the filter could not check, or one with no camera result (`g2_labeling.no_camera_result`) never does; one already there stays.
 - Delete takes the training copy along. Restore brings it back only if there was one.
 - A method that changes pictures, records or training is marked `@changes`, and is added to `ACTIONS` in `test_g2_action_faults.py`. A new unfinished-step kind (`owed.json`) needs a check in `usable`.
 - A memory record is found by what it says. G2 reuses numbers.

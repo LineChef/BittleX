@@ -158,23 +158,9 @@ def picture_numbers(pictures: list[dict]) -> dict:
             "taken_out": sum(1 for p, q in states if q is None and p.get("group") == "named" and p.get("taken_out"))}
 
 
-def no_camera_result(picture: Path) -> str:
-    """For the first screen only, stricter than tools/g2_labeling.details_problem: "" only when the details file holds a result of the camera's detector (a "detections" list).
-    An empty list is not one in a picture saved by the ball chase (it writes [] without the detector's result; "distance_in" stays when such a picture is renamed by hand), nor in a
-    file with a "note", which none of the code that saves pictures writes."""
-    try:
-        d = json.loads(Path(picture).with_suffix(".json").read_text())
-        found = d["detections"]
-        if not isinstance(found, list) or not found and (d.get("named_by") == "ball_chase" or "distance_in" in d or "note" in d):
-            return "G2's camera did not check it for a person"
-    except Exception:  # noqa: BLE001 -- missing, unreadable or not the camera's form
-        return "it has no camera result that can be read"
-    return ""
-
-
 def newest_waiting(pictures: list[dict], problem, n: int = 3) -> list[str]:
     """The newest waiting pictures that may be shown on the first screen: waiting as unnamed or named (so not marked as a person), passed by the clean-up filter, and with nothing
-    against them (`problem(picture)`: "" when there is nothing; the page asks tools/g2_labeling.details_problem and then `no_camera_result`)."""
+    against them (`problem(picture)`: "" when there is nothing; the page asks `details_problem` and then `no_camera_result`, both in tools/g2_labeling.py)."""
     out: list[str] = []
     for p in sorted(pictures, key=lambda p: when(p.get("time")) or datetime.min, reverse=True):
         if len(out) == n:

@@ -498,3 +498,126 @@ def test_pins_and_limits_of_the_wrong_shape_are_said_to_be_unreadable(tmp_path, 
 def test_a_whole_file_write_leaves_no_temporary_file(tmp_path):
     L.write(tmp_path / "a.json", {"x": 1})
     assert [p.name for p in tmp_path.iterdir()] == ["a.json"]
+
+
+# ---- a picture G2's camera never checked for a person cannot join training; one already there stays
+
+def uncheck(w, rel, how):
+    """Take the camera's result away from a picture, in one of the ways it can be missing."""
+    side = (w.cache / rel).with_suffix(".json")
+    d = json.loads(side.read_text())
+    if how == "no file":
+        side.unlink()
+        return
+    if how == "no list":
+        d.pop("detections", None)
+    else:
+        d.update({"detections": [], **{"ball chase": {"named_by": "ball_chase"}, "distance": {"distance_in": 4}, "note": {"note": "added by hand"}}[how]})
+    side.write_text(json.dumps(d))
+
+
+@pytest.mark.parametrize("how", ["no file", "no list", "ball chase", "distance", "note"])
+def test_confirm_leaves_a_picture_never_checked_for_a_person_waiting(w, how):
+    a, b = w.day(2)
+    w.page.name([a, b], "mug")
+    if how != "no file":                                                           # without its file a picture has no time, so it leaves the outing
+        uncheck(w, f"named/mug/{a}", how)
+    review = w.page.review(w.outing()["id"])
+    if how == "no file":                                                           # gone between the question and Confirm: judged again
+        uncheck(w, f"named/mug/{a}", how)
+    else:
+        assert review["add"] == 1 and [r["why"] for r in review["not_added"]] == [L.NEVER_CHECKED + " (stays waiting)"]
+    out = w.page.confirm(w.outing()["id"] if how != "no file" else review_outing(w, b), review["ids"])
+    assert out["added"] == 1 and w.agree() == 1
+    assert w.training() == sorted([f"mug/{b}", f"mug/{b[:-3]}json"]) and list(w.record()) == [f"named/mug/{b}"]
+    with pytest.raises(R.base.Refusal, match=L.NEVER_CHECKED):
+        w.app.promote_pictures([f"named/mug/{a}"])
+    assert list(w.record()) == [f"named/mug/{b}"]
+
+
+def review_outing(w, picture):
+    return next(o["id"] for o in w.page.data()["outings"] if picture in [p["id"] for p in o["pictures"]])
+
+
+@pytest.mark.parametrize("how", ["no file", "no list", "ball chase", "note"])
+def test_one_already_in_training_without_a_camera_result_stays_and_comes_back(w, how):
+    a, b = w.day(2)
+    w.page.name([a, b], "mug")
+    w.confirm()
+    rel = f"named/mug/{a}"
+    uncheck(w, rel, how)                                                           # as pictures added before the rule are
+    have = [f for f in w.training() if how != "no file" or f != f"mug/{a[:-3]}json"]
+    ids = [a]
+    w.page.delete(ids, labeled=True)
+    assert rel not in w.record()
+    w.app.restore_pictures([rel])
+    assert set(have) <= set(w.training()) and rel in w.record()
+    w.page.person(ids, labeled=True)
+    assert rel not in w.record()
+    w.page.person(ids, labeled=True)
+    assert set(have) <= set(w.training()) and rel in w.record()
+    w.app.name_pictures([rel], "cup")
+    assert f"named/cup/{a}" in w.record() and f"cup/{a}" in w.training()
+
+
+def test_random_actions_never_give_an_unchecked_picture_a_training_copy_it_did_not_have(tmp_path_factory, monkeypatch):
+    for seed in range(150):
+        with monkeypatch.context() as m:
+            w, rng, log = World(tmp_path_factory.mktemp(f"c{seed}"), m), random.Random(seed), []
+            names = w.day(3)
+            w.page.name(names, "mug")
+            have = lambda: {Path(f).name for f in w.training() if f.endswith(".jpg")}          # noqa: E731
+            here = lambda n: next(iter(sorted(str(f.relative_to(w.cache)) for f in w.cache.rglob(n))), None)   # noqa: E731
+            ever = set()
+            for _ in range(16):
+                n = rng.choice(names)
+                rel, before = here(n), have()
+                step = rng.choice(("uncheck", "uncheck", "check", "confirm", "confirm", "add", "promote", "out", "delete", "restore", "person", "rename"))
+                log.append(f"{step} {n}")
+                try:
+                    if step == "uncheck" and rel:
+                        side = (w.cache / rel).with_suffix(".json")
+                        if side.exists():
+                            uncheck(w, rel, rng.choice(("no file", "no list", "ball chase", "note")))
+                    elif step == "check" and rel:
+                        (w.cache / rel).with_suffix(".json").write_text(json.dumps({"time": "2026-12-20 11:40:00", "name": "mug", "detections": []}))
+                    elif step == "confirm":
+                        o = rng.choice(w.page.data()["outings"])
+                        w.page.confirm(o["id"], w.page.review(o["id"])["ids"])
+                    elif step == "add":
+                        w.page.add_confirm(w.page.add_review([n])["ids"])
+                    elif step in ("promote", "out") and rel:
+                        w.app.promote_pictures([rel], step == "promote")
+                    elif step == "delete" and rel:
+                        w.app.trash_pictures([rel])
+                    elif step == "restore" and not rel:
+                        w.page.restore([n])
+                    elif step == "person":
+                        w.page.person([n], labeled=True)
+                    elif step == "rename" and rel:
+                        w.app.name_pictures([rel], rng.choice(("mug", "cup")))
+                except (R.base.Refusal, ValueError, IndexError):
+                    log.append("  refused")
+                for gained in have() - before - ever:
+                    assert L.no_camera_result(w.cache / here(gained)) == "", (seed, log)
+                if step not in ("delete", "person", "out"):
+                    assert before <= have(), (seed, log)
+                ever |= have()
+
+
+def test_the_question_and_the_finished_panel_say_why_a_picture_still_waits(w):
+    a, b, c, d = w.day(4)
+    w.page.name([a, b, c], "mug")
+    for x in (a, b):
+        uncheck(w, f"named/mug/{x}", "no list")
+    held = [{"name": "mug", "why": L.NEVER_CHECKED + " (stays waiting)"}] * 2
+    review = w.page.review(w.outing()["id"])                                       # a mix: one joins, two are held, one has no name
+    assert review["add"] == 1 and review["not_added"] == held and review["waiting"] == 3
+    out = w.confirm()
+    assert out["added"] == 1 and out["not_added"] == held and out["waiting_here"] == 3 == w.agree()
+    review = w.page.review(w.outing()["id"])                                       # only held pictures left to add
+    assert review["add"] == 0 and review["ids"] == [] and review["not_added"] == held and review["waiting"] == 3
+    out = w.confirm()
+    assert out["added"] == 0 and out["batch"] is None and out["not_added"] == held and out["waiting_here"] == 3 == w.agree()
+    shown = {p["id"]: p["unchecked"] for p in w.outing()["pictures"]}
+    assert shown == {a: True, b: True, d: False}

@@ -145,7 +145,8 @@ function update(){
  const count=s=>l.filter(q=>q.state===s).length,named=count("named"),ppl=count("person"),del=count("gone");
  parts.tally.textContent=named+" named, not confirmed · "+plural(ppl,"person","people")+" · "+del+" deleted · "+count("unnamed")+" not named · room: "+(o.room||"not set");
  parts.confirm.disabled=!(named+ppl+del);
- parts.preview.textContent="Cursor: "+clock(p.time)+". "+(p.state==="gone"?"Deleted.":p.tags.length?"Detector sees: "+p.tags.join(", ")+".":"Detector sees nothing it knows.")}
+ parts.preview.textContent="Cursor: "+clock(p.time)+". "+(p.state==="gone"?"Deleted.":p.tags.length?"Detector sees: "+p.tags.join(", ")+".":nothingSeen(p))}
+function nothingSeen(p){return p.unchecked?"G2's camera never checked it for a person.":"Detector sees nothing it knows."}
 function paintCard(c,p,m){
  const gone=p.state==="gone",done=p.state==="named"||p.state==="person";
  c.className="pic"+(done?" named":"")+(gone?" gone":"");
@@ -185,7 +186,7 @@ function enlarge(id){
    const what=gone?"Deleted":p.state==="person"?"A person: not for training":p.state==="named"?p.name+", not confirmed":"Not named";
    return[h("img",{class:"big-img",src:src(p),alt:what+", "+clock(p.time)}),
     h("table",{class:"facts"},[["Name",what],["Taken",p.time?day(p.time)+", "+clock(p.time):"No date"],["G2 guesses",p.state==="unnamed"?p.guess:""]].filter(x=>x[1]).map(([k,v])=>h("tr",{},h("th",{},k),h("td",{},v)))),
-    gone?null:p.tags.length?h("div",{class:"chips"},h("span",{class:"muted"},"Detector sees:"),p.tags.map(t=>h("button",{"data-key":"tag-"+t,"aria-label":"Remove the tag "+t+" as wrong",title:"Wrong? Remove this tag",onclick:()=>untag(pid,t,repaint)},t+" ×"))):h("p",{class:"muted small"},"The detector sees nothing it knows.")]}})}
+    gone?null:p.tags.length?h("div",{class:"chips"},h("span",{class:"muted"},"Detector sees:"),p.tags.map(t=>h("button",{"data-key":"tag-"+t,"aria-label":"Remove the tag "+t+" as wrong",title:"Wrong? Remove this tag",onclick:()=>untag(pid,t,repaint)},t+" ×"))):h("p",{class:"muted small"},p.unchecked?nothingSeen(p):"The detector sees nothing it knows.")]}})}
 function untag(id,label,repaint){
  const run=restore=>send(()=>api("/api/pictures/label",{path:byId(id).path,label,restore}));
  const p=byId(id);p.tags=p.tags.filter(t=>t!==label);repaint();

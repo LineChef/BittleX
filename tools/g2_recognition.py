@@ -9,7 +9,7 @@ import json
 from pathlib import Path
 
 import g2_overview
-from g2_labeling import OPEN, UNREADABLE, base, details_problem, stray_copies, training_pictures
+from g2_labeling import NEVER_CHECKED, OPEN, UNREADABLE, base, details_problem, no_camera_result, stray_copies, training_pictures
 
 STORAGE_WARN = 0.9          # the storage line shows only above this share of the budget
 
@@ -39,6 +39,8 @@ def why_not(p: dict, marks: set, skip: set, folder: Path) -> str:
         return "near-duplicate"
     if p.get("status") == "rejected":
         return "filtered: " + (p.get("reason") or "set aside by the clean-up")
+    if no_camera_result(folder / p["path"]):
+        return NEVER_CHECKED
     if p["path"] in skip:
         return "taken out by hand"
     try:

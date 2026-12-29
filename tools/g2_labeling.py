@@ -461,6 +461,7 @@ def _sidecar(path: Path) -> dict:
 NOT_PERSON = ("dog", "cat")              # as tools/curate_exploration.Config: any other detection this sure counts as a person
 PERSON_SCORE = 0.40
 UNREADABLE = "its details file could not be read"
+NEVER_CHECKED = "G2's camera never checked it for a person"
 
 
 def details_problem(picture: Path) -> str:
@@ -483,6 +484,20 @@ def details_problem(picture: Path) -> str:
     return ""
 
 
+def no_camera_result(picture: Path) -> str:
+    """NEVER_CHECKED unless the details file holds a result of the camera's detector (a "detections" list): `details_problem` also answers "" when nobody looked. An empty list is not a result in a
+    picture saved by the ball chase (it writes [] without the detector's result; "distance_in" stays when such a picture is renamed by hand), nor in a file with a "note", which none of the code
+    that saves pictures writes. It decides what may join training and what the first screen may show; a picture already in training stays there."""
+    try:
+        d = json.loads(Path(picture).with_suffix(".json").read_text())
+        found = d["detections"]
+        if isinstance(found, list) and (found or not (d.get("named_by") == "ball_chase" or "distance_in" in d or "note" in d)):
+            return ""
+    except Exception:  # noqa: BLE001 -- missing, unreadable or not the camera's form
+        pass
+    return NEVER_CHECKED
+
+
 def not_addable(p: dict, cache: Path, marks: set) -> tuple[str, bool] | None:
     """Why this labeled picture may not join training, and whether it keeps waiting because nothing could judge it; None when it may. Only a picture the filter judged and passed may be added."""
     if p["path"] in marks:
@@ -494,7 +509,8 @@ def not_addable(p: dict, cache: Path, marks: set) -> tuple[str, bool] | None:
         return ("a near-duplicate of another picture of it" if status == "duplicate" else "G2's camera saw a person in it" if status == "people" else p.get("reason") or "set aside by the clean-up"), False
     if status not in ("kept", "weak"):
         return "the clean-up filter could not check it", True
-    return None
+    never = no_camera_result(cache / p["path"])
+    return (never, True) if never else None
 
 
 # ---- what follows a move to the Trash, a restore, a rename, and a person flag (each is called by App around the move itself)
@@ -795,13 +811,14 @@ class Labeling:
                     aside.append({"id": ids[p["path"]], "path": p["path"], "why": p.get("reason") or ""})
                 elif p.get("gone"):
                     if p.get("shown"):
-                        shown.append({"id": base(p["path"]), "path": p["path"], "time": p.get("time"), "state": "gone", "name": "", "tags": [], "guess": "", "cut_off": False})
+                        shown.append({"id": base(p["path"]), "path": p["path"], "time": p.get("time"), "state": "gone", "name": "", "tags": [], "guess": "", "cut_off": False, "unchecked": False})
                 elif q in OPEN:
                     waiting += 1
                     guess = (p.get("guess") or {}).get("label") if isinstance(p.get("guess"), dict) else None
                     shown.append({"id": ids[p["path"]], "path": p["path"], "time": p.get("time"), "state": q, "name": (p.get("name") or p.get("folder") or "") if q == "named" else "",
                                   "tags": [t for t in p.get("detector") or [] if t != "person"], "guess": guess if guess and p.get("guess_verdict") != "wrong" else "",
-                                  "cut_off": bool(p.get("cut_off"))})
+                                  "cut_off": bool(p.get("cut_off")),
+                                  "unchecked": not p.get("detector") and bool(no_camera_result(f.cache / p["path"]))})
             done = sum(1 for p in group if p.get("closed") or (p.get("gone") and not p.get("shown")))
             if not (shown or done):
                 continue
@@ -1261,7 +1278,7 @@ class Labeling:
         return {"names": [{"name": k, "n": v, "already": has_now(training, k, plan["add"]), "new": norm(k) not in known and not has_now(training, k, plan["add"])} for k, v in names.items()], "add": len(plan["add"]),
                 "not_added": [{"name": p.get("name") or "", "why": why} for p, why in plan["kept"]] + [{"name": p.get("name") or "", "why": why + " (stays waiting)"} for p, why in plan["unchecked"]],
                 "filter": self.app.filter_words(items), "person": len(plan["person"]), "deleted": len(plan["gone"]),
-                "waiting": len(plan["unnamed"]), "room": self._room_of(group),
+                "waiting": len(plan["unnamed"]) + len(plan["unchecked"]), "room": self._room_of(group),
                 "ids": [ids[p["path"]] for p in plan["add"] + plan["person"] + [k[0] for k in plan["kept"]]]}
 
     @changes("objects")
@@ -1291,7 +1308,7 @@ class Labeling:
             batch = self._batch([p["path"] for p in added])
             after = self.data()
             return {"added": len(added), "names": dict(Counter(p.get("name") or p.get("folder") for p in added)), "person": len(person), "failed": failed,
-                    "not_added": [{"name": p.get("name") or "", "why": why} for p, why in kept], "deleted": len(plan["gone"]),
+                    "not_added": [{"name": p.get("name") or "", "why": why} for p, why in kept] + [{"name": p.get("name") or "", "why": why + " (stays waiting)"} for p, why in plan["unchecked"]], "deleted": len(plan["gone"]),
                     "waiting_here": next((o["waiting"] for o in after["outings"] if o["id"] == str(outing)), 0), "batch": batch, "counts": after["counts"]}
 
     def tell(self, batch: str, send_names, load) -> dict:

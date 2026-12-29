@@ -276,7 +276,7 @@ class App(MemoryActions, WallActions, PictureActions, TrashActions):
 
         def problem(p: dict) -> str:
             f = base.CACHE / p["path"]
-            return base.labeling().details_problem(f) or O.no_camera_result(f)
+            return base.labeling().details_problem(f) or base.labeling().no_camera_result(f)
 
         return {"pictures": pictures, "problem": problem, "walls": walls, "goals": goals, "memory": memory, "rooms": rooms, "sync": sync, "edits": edits, "trash": trash}
 
