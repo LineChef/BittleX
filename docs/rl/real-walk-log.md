@@ -785,3 +785,13 @@ Tile walks with the arm and the raised claw, 2026-12-15 and 2026-12-16 (kitchen 
 - Walk: the ARM_TILE learned walk played on every straight walk on the tile label, with the claw raised to the arm profile's walking height (50 degrees); the claw had snagged on the tile at the firmware walking angle before it was raised.
 - Turns: every arc turn (`kwkL` / `kwkR`) played the raised-claw turn on the tile label. The owner confirmed by eye that the claw stayed raised on both the walks and the turns.
 - Open: the logs show five of five turns ended within about a second by the board's own stand, set off by a byte the Pi sent while the turn skill played; tile heading drift is not measured yet.
+
+Basket goal in evening light, 2026-12-28 (hardwood, commit 76db8cdd, four sessions between 7:38 and 8:17 PM):
+- Result: three throws, no makes, no falls. Session d47a65ad ended without finding the tub (no throw). Session 654c7606: one throw, missed. Session b57c7e88: two throws, the first missed, the second probably missed (no puck in the tub in the one picture of it, the puck on the floor later), then the tub was not found again. Session 5e63fc01 was stopped before a throw.
+- Light: the camera's own median reading was 47, 56 and 52 in the first three sessions, against 82 on Dec 26. Every picture was brightened in software.
+- Tub readings in the reviewed pictures: 0 of 12 in d47a65ad; 42 right, 11 missed, 2 false in 654c7606; 39 right, 16 missed, 8 false in b57c7e88.
+- A narrow lamp fixed to G2 for b57c7e88: 35 right, 9 missed, 8 false while its spot was visible (to 8:09 PM), 4 right, 7 missed, 0 false after it. Distance and angle differed, so this is not a clean comparison. The false tubs were a pet bed (5), a shoe (2) and boots (1).
+- Time: about 10.5 of the 19.6 minutes of b57c7e88 went on searching for the tub. Three searches (58 s, 66 s and 4 min 15 s) began when the tub vanished right after a forward walk.
+- Line-up limits of 3 degrees and 0.5 inch (from the second session on): in 654c7606 a reading of 16.5 inches and 3.7 degrees was refused twice; the first cost 39 s, the second was followed by a lost tub. In b57c7e88 the limits made about 5 s of difference.
+- Follow-up throw without a lie-down: used once (second throw of b57c7e88), with a stand-up because the pose could not be read. Aligned to lob about 13 s.
+- Pack: 86 to 66 percent over the 20 minutes of b57c7e88 at rest; one reading of 31 percent came just after a pick-up, under load.
